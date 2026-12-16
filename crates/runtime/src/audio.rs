@@ -2,6 +2,12 @@
 //! output callback, then fill caller-owned interleaved stereo blocks.
 use anyhow::{Context, Result, ensure};
 use std::f32::consts::FRAC_PI_2;
+#[cfg(feature = "audio-device")]
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+    mpsc::{self, SyncSender, TrySendError},
+};
 
 #[derive(Clone)]
 struct Voice {
@@ -57,6 +63,10 @@ impl AudioMixer {
             "invalid audio pan"
         );
         let (rate, samples) = decode_wav(bytes, self.max_frames_per_voice)?;
+        self.push_voice(rate, samples, gain, pan)
+    }
+
+    fn push_voice(&mut self, rate: u32, samples: Vec<[f32; 2]>, gain: f32, pan: f32) -> Result<()> {
         let resident = self
             .voices
             .iter()
@@ -112,6 +122,183 @@ impl AudioMixer {
     pub fn clear(&mut self) {
         self.voices.clear();
     }
+}
+
+/// Optional CPAL output stream. WAV decoding and channel handoff happen on the
+/// caller. Its bounded channel keeps sample preparation out of the device callback.
+#[cfg(feature = "audio-device")]
+pub struct AudioOutput {
+    sender: SyncSender<Voice>,
+    decoded_bytes: Arc<AtomicUsize>,
+    rate: u32,
+    _stream: cpal::Stream,
+}
+
+#[cfg(feature = "audio-device")]
+impl AudioOutput {
+    /// Opens the system default output stream. Unsupported sample formats fail
+    /// with a diagnostic instead of panicking.
+    pub fn open(max_voices: usize) -> Result<Self> {
+        use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+        let host = cpal::default_host();
+        let device = host
+            .default_output_device()
+            .context("no default audio output device")?;
+        let supported = device.default_output_config()?;
+        let channels = usize::from(supported.channels());
+        ensure!(channels > 0, "audio device has no channels");
+        let rate = supported.sample_rate();
+        let config: cpal::StreamConfig = supported.into();
+        let format = supported.sample_format();
+        let (sender, receiver) = mpsc::sync_channel::<Voice>(128);
+        let decoded_bytes = Arc::new(AtomicUsize::new(0));
+        let error = |error| eprintln!("Rgine audio output failed: {error}");
+        let stream = match format {
+            cpal::SampleFormat::F32 => device.build_output_stream(
+                config,
+                callback::<f32>(receiver, rate, channels, max_voices, decoded_bytes.clone())?,
+                error,
+                None,
+            )?,
+            cpal::SampleFormat::I16 => device.build_output_stream(
+                config,
+                callback::<i16>(receiver, rate, channels, max_voices, decoded_bytes.clone())?,
+                error,
+                None,
+            )?,
+            cpal::SampleFormat::U16 => device.build_output_stream(
+                config,
+                callback::<u16>(receiver, rate, channels, max_voices, decoded_bytes.clone())?,
+                error,
+                None,
+            )?,
+            _ => anyhow::bail!("unsupported output format {format}"),
+        };
+        stream.play()?;
+        Ok(Self {
+            sender,
+            decoded_bytes,
+            rate,
+            _stream: stream,
+        })
+    }
+
+    /// Decodes and sends a voice. Returns an error if the handoff queue is full.
+    pub fn play_wav(&self, bytes: &[u8], gain: f32, pan: f32) -> Result<()> {
+        ensure!(
+            gain.is_finite() && (0.0..=4.0).contains(&gain),
+            "invalid audio gain"
+        );
+        ensure!(
+            pan.is_finite() && (-1.0..=1.0).contains(&pan),
+            "invalid audio pan"
+        );
+        let (rate, samples) = decode_wav(bytes, 384_000 * 60 * 10)?;
+        let bytes = samples.len() * 8;
+        let mut used = self.decoded_bytes.load(Ordering::Acquire);
+        loop {
+            let Some(next) = used
+                .checked_add(bytes)
+                .filter(|next| *next <= 128 * 1024 * 1024)
+            else {
+                anyhow::bail!("audio memory limit reached");
+            };
+            match self.decoded_bytes.compare_exchange_weak(
+                used,
+                next,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break,
+                Err(actual) => used = actual,
+            }
+        }
+        let angle = (pan + 1.0) * FRAC_PI_2 * 0.5;
+        let voice = Voice {
+            samples,
+            cursor: 0.0,
+            step: f64::from(rate) / f64::from(self.rate),
+            left: gain * angle.cos(),
+            right: gain * angle.sin(),
+        };
+        match self.sender.try_send(voice) {
+            Ok(()) => Ok(()),
+            Err(TrySendError::Full(voice)) => {
+                self.decoded_bytes
+                    .fetch_sub(voice.samples.len() * 8, Ordering::AcqRel);
+                anyhow::bail!("audio command queue is full")
+            }
+            Err(TrySendError::Disconnected(voice)) => {
+                self.decoded_bytes
+                    .fetch_sub(voice.samples.len() * 8, Ordering::AcqRel);
+                anyhow::bail!("audio output stopped")
+            }
+        }
+    }
+}
+
+#[cfg(feature = "audio-device")]
+fn callback<T>(
+    receiver: std::sync::mpsc::Receiver<Voice>,
+    rate: u32,
+    channels: usize,
+    max_voices: usize,
+    decoded_bytes: Arc<AtomicUsize>,
+) -> Result<impl FnMut(&mut [T], &cpal::OutputCallbackInfo) + Send + 'static>
+where
+    T: cpal::SizedSample + cpal::FromSample<f32>,
+{
+    let mut mixer = AudioMixer::new(rate, max_voices)?;
+    Ok(move |output: &mut [T], _: &cpal::OutputCallbackInfo| {
+        while let Ok(voice) = receiver.try_recv() {
+            let resident = mixer
+                .voices
+                .iter()
+                .map(|voice| voice.samples.len() * 8)
+                .sum::<usize>();
+            if mixer.voices.len() < mixer.max_voices
+                && resident.saturating_add(voice.samples.len() * 8) <= mixer.max_decoded_bytes
+            {
+                mixer.voices.push(voice);
+            } else {
+                decoded_bytes.fetch_sub(voice.samples.len() * 8, Ordering::AcqRel);
+            }
+        }
+        let frames = output.len() / channels;
+        let mut block = [[0.0; 2]; 256];
+        let before = mixer
+            .voices
+            .iter()
+            .map(|voice| voice.samples.len() * 8)
+            .sum::<usize>();
+        let mut offset = 0;
+        while offset < frames {
+            let count = (frames - offset).min(block.len());
+            mixer.render(&mut block[..count]);
+            for frame in 0..count {
+                for channel in 0..channels {
+                    let sample = if channels == 1 {
+                        (block[frame][0] + block[frame][1]) * 0.5
+                    } else if channel == 0 {
+                        block[frame][0]
+                    } else if channel == 1 {
+                        block[frame][1]
+                    } else {
+                        0.0
+                    };
+                    output[(offset + frame) * channels + channel] = T::from_sample(sample);
+                }
+            }
+            offset += count;
+        }
+        let after = mixer
+            .voices
+            .iter()
+            .map(|voice| voice.samples.len() * 8)
+            .sum::<usize>();
+        decoded_bytes.fetch_sub(before - after, Ordering::AcqRel);
+        output[frames * channels..].fill(T::from_sample(0.0));
+    })
 }
 
 fn word(bytes: &[u8], at: usize) -> Result<u16> {
