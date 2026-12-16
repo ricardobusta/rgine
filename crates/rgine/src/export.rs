@@ -158,6 +158,7 @@ impl WebBuild<'_> {
         let artifact_engine = artifact_engine(&engine);
         let index = json!({"revision":project.revision,"name":manifest.name,"files":files,"stream":stream,
         "assets":manifest.assets,"actions":manifest.actions,"engine":artifact_engine,"saveId":manifest.save_id,
+        "localization":manifest.localization,
         "buildProfile":if development {"development"} else {"release"}});
         fs::write(root.join("project.json"), serde_json::to_vec(&index)?)?;
 

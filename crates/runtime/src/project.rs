@@ -17,6 +17,8 @@ pub struct Manifest {
     pub pixel: Option<crate::PixelGrid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub save_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub localization: Option<Localization>,
     pub name: String,
     pub description: String,
     pub entry: String,
@@ -30,6 +32,30 @@ pub struct Manifest {
     pub cook: BTreeMap<CookTarget, CookProfile>,
     #[serde(default)]
     pub tests: BTreeMap<String, String>,
+}
+
+/// Game-owned UI message catalogs. The fallback catalog supplies keys omitted
+/// by the selected locale; markup can refer to keys with `data-l10n`.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Localization {
+    pub default: String,
+    pub fallback: String,
+    pub locales: BTreeMap<String, Locale>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Locale {
+    pub direction: TextDirection,
+    pub messages: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum TextDirection {
+    Ltr,
+    Rtl,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -290,6 +316,36 @@ pub(crate) fn valid_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"_:-.".contains(&c))
+}
+
+fn valid_locale(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .split('-')
+            .all(|part| !part.is_empty() && part.bytes().all(|c| c.is_ascii_alphanumeric()))
+}
+
+fn validate_localization(localization: Option<&Localization>) -> Result<()> {
+    let Some(localization) = localization else {
+        return Ok(());
+    };
+    for locale in localization.locales.keys() {
+        ensure!(valid_locale(locale), "invalid locale tag {locale:?}");
+    }
+    ensure!(
+        localization.locales.contains_key(&localization.default),
+        "localization default locale is missing"
+    );
+    ensure!(
+        localization.locales.contains_key(&localization.fallback),
+        "localization fallback locale is missing"
+    );
+    for (tag, locale) in &localization.locales {
+        check_names(locale.messages.keys())
+            .with_context(|| format!("invalid localization messages for {tag}"))?;
+    }
+    Ok(())
 }
 
 fn check_names<'a>(names: impl Iterator<Item = &'a String>) -> Result<()> {
@@ -611,6 +667,7 @@ impl Project {
             manifest.save_id.as_deref().is_none_or(valid_id),
             "invalid save_id"
         );
+        validate_localization(manifest.localization.as_ref())?;
         ensure!(
             manifest.scenes.contains_key(&manifest.entry),
             "missing entry scene {}",

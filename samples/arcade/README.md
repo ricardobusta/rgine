@@ -37,6 +37,8 @@ node tools/test-arcade.mjs http://127.0.0.1:8732
 
 `tools/check` includes all nine headless routes. The browser test uses Chrome with the Playwright dependency in the CI workflow. It checks the pixel grid, rendered landmarks, wins, retries, menu, portrait sizing and simultaneous touch. Screenshots go to `.rgine/captures/`. Tests use a controlled frame clock. Actual frame rate and physical phone usability need separate measurements.
 
+The menu has small English, Arabic and Japanese catalogs. Open the preview with `?locale=ar` or `?locale=ja` to inspect right-to-left direction, CJK text, and English fallback for untranslated keys. This verifies browser text behavior; shipped font assets and physical-device rendering are not covered yet.
+
 ## Inspect performance
 
 Press **F3** in the live preview, or open it with `?stats=1`. The overlay reports frame timing, CPU update plus UI time, render submission, triangles and engine-managed asset bytes. Switching from the menu to Sky Steps should release the menu atlas. For a fixed replay with GPU timestamps where available, run `target/debug/rgine --project samples/arcade profile --scenario leap --warmup 3 --frames 70 --render`. See the [measurement notes](../../docs/verification.md#asset-cooking-and-memory-checks).

@@ -166,6 +166,8 @@ Author UI with real `.html` and `.css` files within a documented subset, compile
 
 Expose the full viewport and safe content insets independently so world views and scrims can fill the display while interactive UI fits the safe area. Preserve gameplay coordinates across UI reflow. The production UI needs locale variants, fallback font assets, shaping and bidirectional text. Use a modal stack with focus ownership and route Back/Escape to the topmost modal first. Allow previews to set viewport, scale, insets, locale, and pointer type for inspection and tests.
 
+The browser HUD supports game-owned inline message catalogs in `game.toml`. Set `localization.default`, `localization.fallback`, and locale entries with `direction` and a `messages` table. Mark leaf text elements with `data-l10n="key"`; a missing key in the selected catalog uses the fallback catalog. A `?locale=TAG` query parameter selects a configured locale for previews and browser exports. The host sets the HUD's `lang` and `dir` attributes so browser shaping and bidirectional layout can apply. Keep fallback entries complete for every key used by the HUD. This currently covers the browser host; native UI, bundled font selection, font fallback verification and a game-facing runtime locale switch remain open.
+
 Use a live scene/component tree, screenshot, and property schema to make world composition as easy for agents to inspect and change as HTML. A structured importer can map selected layout elements of an existing HTML prototype to UI or 2D scene entities using declared mappings. The first UI spike tests a representative existing prototype and reports CSS, JavaScript, and browser behaviors that need mapping or a different embedding strategy.
 
 ## Asset ownership and cooking
