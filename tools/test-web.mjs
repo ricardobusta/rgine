@@ -16,6 +16,19 @@ try {
     browser = await chromium.launch({channel:"chrome", headless:true});
     for (const mode of ["default","webgl2"]) {
         const page = await browser.newPage({viewport:{width:800,height:500},hasTouch:true});
+        await page.addInitScript(()=>{
+            window.audioProbe={decoded:0,started:0};
+            const decode=AudioContext.prototype.decodeAudioData;
+            AudioContext.prototype.decodeAudioData=function(...args){
+                audioProbe.decoded++;
+                return decode.apply(this,args);
+            };
+            const start=AudioBufferSourceNode.prototype.start;
+            AudioBufferSourceNode.prototype.start=function(...args){
+                audioProbe.started++;
+                return start.apply(this,args);
+            };
+        });
         const errors = [];
         page.on("pageerror", error => errors.push(String(error)));
         page.on("console", message => {
@@ -50,6 +63,9 @@ try {
         await page.keyboard.press("ArrowLeft");
         await page.waitForFunction(() => document.querySelector("canvas").dataset.audio === "running", null, {timeout:5000});
         assert.equal(await bound("column").innerText(), "0");
+        await page.waitForTimeout(80);
+        assert.deepEqual(await page.evaluate(()=>audioProbe),{decoded:1,started:1},
+            "one simulation sound event must decode and play only once");
         await page.touchscreen.tap(436,100);
         await page.waitForFunction(() => document.querySelector("[data-bind=column]")?.innerText === "3", null, {timeout:3000});
         assert.equal(await bound("centerX").innerText(), "437");
