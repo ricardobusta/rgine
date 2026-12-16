@@ -26,6 +26,8 @@ Play [Sunwake](samples/sunwake/README.md) to try a complete first-person game wi
 
 Try [Pocket Orchard](samples/pocket-orchard/README.md) for accelerated progression, capped offline accrual, versioned save migration, and deterministic fake service outcomes. Its browser probe checks persistence and reward handling on WebGPU and WebGL2.
 
+Try [Target Run](samples/target-run/README.md) for a compact first-person aiming and cooldown loop, scheduled target reuse, pause/retry, and a saved high score.
+
 Use `rgine --project PATH cook --target web` to prepare [target-specific PNG and WAV variants](docs/architecture.md#project-profiles) in the project's ignored cache. The MCP equivalent is `asset_cook`. Browser exports use these settings automatically. Preview and web builds [fetch scene media on demand](docs/architecture.md#loading-a-bundle-on-demand). Run `rgine --project PATH test --scenario NAME --target web` to replay against cooked files in the native simulator.
 
 ## Try a scene change while playing

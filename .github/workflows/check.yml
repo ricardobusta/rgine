@@ -62,3 +62,11 @@ jobs:
         shell: bash
       - run: target/debug/rgine --project samples/pocket-orchard export --development --output target/pocket-orchard
       - run: node tools/test-orchard.mjs target/pocket-orchard
+      - run: target/debug/rgine --project samples/target-run validate
+      - run: |
+          for scenario in aiming combat pause_retry save_restore; do
+            target/debug/rgine --project samples/target-run test --scenario "$scenario"
+          done
+        shell: bash
+      - run: target/debug/rgine --project samples/target-run export --development --output target/target-run
+      - run: node tools/test-target-run.mjs target/target-run

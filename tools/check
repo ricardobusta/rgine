@@ -19,6 +19,10 @@ target/debug/rgine --project samples/pocket-orchard validate
 for scenario in growth offline provider clock_rollback save_migration; do
     target/debug/rgine --project samples/pocket-orchard test --scenario "$scenario"
 done
+target/debug/rgine --project samples/target-run validate
+for scenario in aiming combat pause_retry save_restore; do
+    target/debug/rgine --project samples/target-run test --scenario "$scenario"
+done
 for scenario in jump push aim command drive quest leap kart grove; do
     target/debug/rgine --project samples/arcade test --scenario "$scenario"
 done
