@@ -1,0 +1,30 @@
+version = 1
+name = "Sunwake"
+description = "Recover the Dawn and Tide prisms on a floating terrace. Return their light to the brass beacon. The crossing replay covers the full route."
+save_id = "rgine.sunwake"
+entry = "title"
+actions = ["start", "restart", "interact"]
+
+[scenes]
+title = "title.json"
+court = "court.json"
+sunrise = "sunrise.json"
+
+[prefabs]
+prism = "prism.json"
+
+[tests]
+crossing = "crossing.json"
+resume = "resume.json"
+
+[assets]
+terrace = { path = "terrace.rgm" }
+dawn = { path = "dawn.rgm" }
+tide = { path = "tide.rgm" }
+lens = { path = "lens.rgm" }
+sun = { path = "sun.rgm" }
+chime = { path = "chime.wav" }
+awaken = { path = "awaken.wav" }
+ui-title = { path = "title.html" }
+ui-court = { path = "court.html" }
+ui-sunrise = { path = "sunrise.html" }

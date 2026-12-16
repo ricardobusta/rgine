@@ -1,0 +1,100 @@
+# Agent workflow and MCP contract
+
+Status **Partially implemented** · The stdio server implements project inspection, revisioned single and multi-file edits, a fixed-tick preview, scenarios, profiling, and asynchronous test/profile/cook/export jobs. A real Codex app-server probe verified project linking, guide discovery, editing, reload, tests, profiles and a pinned release ZIP. Codex app-server also submitted, polled and cancelled jobs and returned Metal timings from direct and queued profiles.
+
+## Connection and discovery
+
+One engine checkout can serve multiple games pinned to the same commit; each game gets its own MCP entry bound to that project root. If games need different engine commits at the same time, use separate Git worktrees or a future side-by-side version launcher.
+
+Keep the engine and game checkouts in separate repositories. To connect a sibling checkout, run `rgine --project ../game link --engine-path .` from the engine checkout. The command writes `rgine.lock` with the engine origin and full commit ID, stores the absolute local checkout path under ignored `.rgine/local.toml`, and creates an ignored project-scoped `.codex/config.toml` entry that launches the selected engine CLI with `mcp` and the game project path. It also adds those machine-local files to the game's `.gitignore`. If the project already has a lock for another commit, pass `--update-pin` to change it explicitly. If the engine checkout is dirty, commit it or pass `--allow-engine-override` for development; this records its diff hash in reports and enables the override for this project's MCP entry. Codex loads project MCP configuration only for trusted projects, so trust the project after reviewing the generated server command. The MCP server binds to one project root per session and does not copy project content into the engine repository. Log to stderr and reserve stdout for the protocol. [Codex MCP project configuration](https://developers.openai.com/codex/extend/mcp), [MCP transports](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports), [MCP Rust SDK](https://github.com/modelcontextprotocol/rust-sdk).
+
+The selected game's ignored `.rgine/` directory is its local generated workspace. MCP screenshots go in `.rgine/captures/`, and revisioned-edit journals go in `.rgine/transactions/`; generated caches, logs, profiles, temporary staging, and builds use their corresponding subdirectories. Keep the authored project and its original assets outside this directory. The engine creates the directory layout and ignore entry on first write. Keep `.rgine/transactions` until all pending edits have been recovered. Removing the generated directory discards retry history and any journal needed for recovery.
+
+Release exports require a clean checkout at the project pin. Use `export --development` for local browser playtests, and combine it with `--allow-engine-override` only when intentionally testing dirty engine changes.
+
+Expose three discovery paths so a fresh agent can work from the engine's actual schemas and state. MCP resources carry project context and API definitions. Tools perform queries and actions with typed inputs and outputs. Prompts provide reusable workflows users can select, such as changing gameplay, adding a scene, or diagnosing a frame regression. Include a generated project `AGENTS.md` pointing to the same versioned instructions and CLI commands for clients that surface MCP context differently. [MCP resources](https://modelcontextprotocol.io/specification/2025-11-25/server/resources), [MCP tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools), [MCP prompts](https://modelcontextprotocol.io/specification/2025-11-25/server/prompts).
+
+| Proposed resource | Content |
+| --- | --- |
+| `rgine://project/guide` | Game purpose, entry scenes, project conventions, available modules, approved test/build commands, and project-specific instructions |
+| `rgine://project/schemas` | Versioned schemas, component types, UI bindings, script API declarations, and minimal examples |
+| `rgine://project/project` | Compact project summary with entry scene and declared scene, prefab, asset and test IDs |
+| `rgine://project/prefabs`, `rgine://project/prefabs/{id}` | Prefab catalog or one parsed prefab component definition |
+| `rgine://project/assets`, `rgine://project/assets/{id}` | Asset catalog or one registered asset and its dependencies |
+| `rgine://project/tests`, `rgine://project/tests/{id}` | Scenario catalog or one parsed replay fixture |
+| `rgine://project/capabilities` | Target and module requirements, current profile, runtime capabilities, and export readiness |
+| `rgine://project/scenes/{id}` | Scene hierarchy, properties, asset dependencies, and links to source files |
+| `rgine://session/{id}/diagnostics` | Latest applied revision, reload failures, logs, and bounded summaries of captures |
+
+The current server exposes the project summary, guide, schemas, manifest, capabilities, scenes, prefabs, assets and replay scenarios as resources. Aggregate views are also available through `project_inspect` with the same names; the `/ID` views provide one scene, prefab, asset or scenario. Its capability resource lists the actual tool operations, Rhai and registered HTML source-edit limits, preview mode, persistence backends, web exporter, and optional GPU timestamp support. Session diagnostics and pagination for larger catalogs are not available yet.
+
+Version domain schemas and structured results independently of MCP transport negotiation. List large catalogs with filters and pagination. Keep essential context retrievable through a `project_inspect` tool for hosts with limited resource presentation. Provide source locations and stable IDs in tool results. Prefer small typed queries with drill-down links for larger render captures, logs, and reports.
+
+List game-defined content schemas and fixture parameters in the project guide. A fixture can set viewport, insets, locale, input events, a controlled calendar, and fake provider results. Expose the applied parameters and report structured output such as a puzzle solution result or an economy timeline through the existing test commands.
+
+## Tool surface
+
+| Tool | Input and observable result |
+| --- | --- |
+| `project_inspect` | Request project summary, schemas, scenes, prefabs, assets, tests, or target capabilities. Return the requested view and current source revision. |
+| `project_plan_batch`, `project_apply_batch` | Review and commit changes across scenes, prefabs, Rhai scripts and HUDs. Inspect authored coordinates in `source-scenes/ID` and resolved coordinates in `scenes/ID`. |
+| `project_plan_edit`, `project_apply_edit` | Validate and commit a typed edit to an existing scene JSON field with an expected revision and operation ID. |
+| `project_plan_prefab_edit`, `project_apply_prefab_edit` | Validate and commit a typed edit to an existing prefab component field with an expected revision and operation ID. |
+| `project_read_source` | Read the current contents and source revision of a registered Rhai scene script or `ui-*` HTML asset. |
+| `project_plan_source`, `project_apply_source` | Validate and atomically commit a full update to a scene's Rhai script or a registered `ui-*` HTML asset. Return source hashes, changed content, and old/new project revisions. A malformed Rhai edit fails during planning before it can replace a live file. Reload after applying to activate the validated revision. |
+| `preview_start`, `preview_reload`, `preview_stop` | Select a scene, profile, seed, or source revision. Report session ID, actual backend, applied revision, and status. |
+| `preview_step`, `preview_input`, `preview_snapshot` | Advance fixed ticks, inject declared game actions, inspect selected entities and UI, or capture a frame. Return applied revision and tick, state summary, and artifact references. |
+| `test_run` | Run a named scenario in the native simulator. Omit `target` for source replay, or supply a `cookTargets` value to test the derived files and see `bundleReads` with count and bytes. |
+| `profile_run` | Benchmark a named scenario with warmup and measured frames. Set `render` for offscreen submission timing, asset memory and supported GPU timestamps. Results include `renderRequested`, `renderAvailable`, `renderError`, backend and adapter. If no compatible graphics adapter exists, CPU samples still succeed and GPU metrics are null. Other renderer initialization errors remain failures. Check `gpuTimestampSupported` and `gpuTimestampCoverage` before interpreting `gpuMs`. The `render_passes` scope includes planar reflections, sky and the main pass. |
+| `asset_cook` | Prepare a local bundle from the current project using a target from `cookTargets`. Return source revision, byte totals, settings, bundle digest, local index path, hits and misses. The `bootstrapBytes` and `bootstrapFiles` fields describe the initial content set before additional script-driven requests. See [profiles](architecture.md#project-profiles). |
+| `import_plan`, `import_apply` | Preview or apply an authorized conversion plan. Return provenance, mappings, warnings, and actionable diagnostics. |
+| `build_export`, `job_status`, `job_cancel` | Queue a revision-pinned web-static or itch HTML5 export under `.rgine/builds`. Poll progress or request cancellation before publication. A completed job reports its artifact and a readable immutable `rgine://project/builds/JOB/project.json` manifest. Release builds require a clean matching engine pin. |
+| `job_start`, `job_status`, `job_cancel` | Queue revision-pinned `test`, `profile`, or `cook` operations. Poll by the returned job ID. Duplicate operation IDs are idempotent for identical input in the current MCP session. |
+
+`project_read_source` returns the current text, byte count, BLAKE3 hash, and project revision for a scene's registered Rhai script or an HTML file referenced by a `ui-*` asset. The source editor accepts complete updates up to 1 MiB for those same files. Planning parses the candidate project before a commit. Applying requires the source revision returned by the plan and a unique operation ID; a retry with the same request returns the committed result. `preview_reload` activates the new revision after validation. Cook profiles are authored in `game.toml`. The `asset_cook` tool writes generated cache data only. General source-engine import remains planned.
+
+Agent-authored scripts and UI can be edited as source files and validated through the same CLI/MCP commands. Scene and prefab JSON fields use typed edits. Prefab plans validate the complete project after resolving prefab references in scenes. Distinguish a source/document edit from a transient preview action in results.
+
+## Editing several files together
+
+Use `project_plan_batch` with an ordered `changes` array. For example, this batch changes the placement and lighting of a prefab instance and adjusts the prefab color in a separate file. Try it on a disposable copy of `fixtures/contracts`.
+
+```json
+{
+  "changes": [
+    {"op":"add_entity","scene":"board","entity":{"id":"stand","position":[0.2,0,0]}},
+    {"op":"reparent","scene":"board","id":"cat","parent":"stand"},
+    {"op":"set_lighting","scene":"board","lighting":{"ambient":[0.3,0.3,0.4],"sunlight":[0.7,0.5,0.4],"direction":[0,1,1]}},
+    {"op":"prefab_field","prefab":"piece","pointer":"/color/0","value":180}
+  ]
+}
+```
+
+Inspect `files`, the per-change diffs, `revision` and `nextRevision`. Call `project_apply_batch` with the exact input object under `batch`, both revision strings and a unique `operation` such as `board-setup-1`. An unchanged retry returns the original receipt. Use `preview_reload` and compare `appliedRevision` with `nextRevision`. Browser previews follow saved revisions automatically.
+
+For the CLI, save the input as `changes.json`. Run `rgine --project PATH plan changes.json`, review the result, then run `rgine --project PATH apply changes.json --revision OLD --next-revision NEW --operation board-setup-1`. Replace OLD and NEW with the two returned hashes. `rgine schemas` includes the same `batch` and `batchCommit` schemas available via MCP.
+
+- A batch has 1–256 changes. `add_entity` appends a complete entity. `replace_entity` replaces the entity matching the supplied entity ID. `remove_entity` uses an ID and does not cascade. `move_entity` changes document order by placing the ID before another ID or at the end if `before` is omitted.
+- `set_position` changes local coordinates. `reparent` keeps local coordinates and detaches if `parent` is null or omitted. `set_lighting` replaces the [lighting settings](architecture.md#scene-transforms-and-lighting).
+- `scene_field` and `prefab_field` replace an existing JSON pointer. `source` replaces a registered Rhai script or UI file using `path` and `content` once per path. The planner resolves IDs in order and checks all references in the final project. A missing parent, cycle or script compile error rejects the batch before any source write.
+- Engine readers and writers coordinate through a project lock. Each source replacement is atomic. Other programs that ignore the lock may see intermediate files. After a process interruption, retry the same request or run `rgine --project PATH recover`. Recovery finalizes a complete write or restores the previous bytes of a partial one. An unexpected file change stops recovery. Preserve the outside edit separately, reconcile the conflicting file with the intended before or after version and retry recovery.
+
+## Trying a parameter change
+
+Use `preview_start` once. Call `project_plan_edit` with the scene ID, JSON pointer and new value, then `project_apply_edit` with the same edit, planned revision and a fresh operation ID. Call `preview_reload` and compare `appliedRevision` with the plan's `nextRevision`. Check a gameplay value or advance with `preview_input` to prove that the script used the new parameter. A script that reads parameters only on entry can keep a stale value. See [Rhai reload handling](architecture.md#live-browser-preview).
+
+For a playable view, run `rgine --project PATH preview` from the engine checkout. A browser tab automatically picks up saved edits, including MCP writes. The browser and the headless MCP runner each own their own simulation state. An MCP step or screenshot targets the headless runner.
+
+## Mutation and execution rules
+
+- Bind each server to the configured project root. Validate paths, symlinks and archive entries before resolving writes. Give tools explicit capabilities and constrain build/test commands to supported project operations. Treat asset metadata and source-engine documents as data. The developer client decides who may invoke allowed operations. Include the MCP endpoint and preview controls only in developer tooling.
+- Serialize write transactions across project command clients. Validate against source revisions or content hashes and surface concurrent manual edits as conflicts. Use staging and a recoverable commit journal for multi-file operations. Retried operation IDs resolve to the same committed result for the same request. A failed or cancelled operation cleans staging unless a commit has already completed, in which case it reports the committed revision.
+- Track source revision and applied runtime revision separately. Include diagnostic code, location, and plain-language message on failures. Keep build and preview sessions scoped to explicit inputs and make long jobs pollable. Cancellation is best effort after an external compiler or packager begins.
+- Treat execution of game content as a development capability. Use an engine-created runner process with script budgets and a restricted gameplay API. Keep arbitrary shell execution, credentials, and remote publishing outside the MCP tool surface.
+
+## Acceptance workflow
+
+1. Codex discovers the project guide, schemas, standalone scene, asset catalog and replay fixture. It reads a gameplay script and UI through `project_read_source`, starts the preview with a known seed, and notes the source and applied revisions.
+2. It makes a reversible interaction-rule or HUD edit, validates it, and asks the preview to reload. It checks the returned revision and confirms that a malformed edit leaves the current preview playable.
+3. It replays movement, inspection, and pickup actions, reads inventory and dialogue state, and captures a frame. It runs the regression fixture and a short performance check by name.
+4. It exports to the agreed playtest target and reports the diff, test results, actual graphics profile, and build artifact. A human can run the same workflow with the CLI.

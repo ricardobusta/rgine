@@ -1,0 +1,323 @@
+//! Offline cooking only. Cache metadata stays out of the player and shipped packages.
+mod media;
+use crate::jobs::Progress;
+
+use crate::workspace::{Workspace, atomic_write};
+use anyhow::{Context, Result, ensure};
+use rgine_runtime::{CookProfile, CookTarget, Manifest, Project, Sources, dependencies};
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+    sync::Arc,
+};
+
+// Include only the conversion code and pinned codec versions. Moving the project,
+// touching an unrelated scene, or rebuilding the CLI must not invalidate variants.
+fn importer() -> String {
+    let mut h = blake3::Hasher::new();
+    h.update(b"rgine-cook-v1");
+    h.update(include_bytes!("cook/media.rs"));
+    h.update(include_bytes!("../../runtime/src/assets.rs"));
+    h.update(include_bytes!("../../../Cargo.lock"));
+    h.finalize().to_hex().to_string()
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    pub target: CookTarget,
+}
+
+pub struct Bundle {
+    pub stream: Value,
+    pub manifest: Manifest,
+    pub sources: Sources,
+    pub report: Value,
+}
+
+pub fn parse_target(value: &str) -> Result<CookTarget, String> {
+    serde_json::from_value(json!(value)).map_err(|err| err.to_string())
+}
+
+enum Transform {
+    Texture,
+    Audio,
+    Copy,
+}
+impl Transform {
+    fn select(path: &str, p: CookProfile) -> Self {
+        if path.ends_with(".png") && (p.png_max_edge.is_some() || p.png_compression.is_some()) {
+            Self::Texture
+        } else if path.ends_with(".wav")
+            && (p.wav_max_hz.is_some() || p.wav_mono || p.wav_bits.is_some())
+        {
+            Self::Audio
+        } else {
+            Self::Copy
+        }
+    }
+    fn settings(&self, p: CookProfile) -> Value {
+        match self {
+            Self::Texture => {
+                json!({"type":"png","maxEdge":p.png_max_edge,"compression":p.png_compression})
+            }
+            Self::Audio => {
+                json!({"type":"wav","maxHz":p.wav_max_hz,"mono":p.wav_mono,"bits":p.wav_bits})
+            }
+            Self::Copy => json!({"type":"copy"}),
+        }
+    }
+}
+
+fn digest(bytes: &[u8]) -> String {
+    blake3::hash(bytes).to_hex().to_string()
+}
+
+// Keep raw, content-addressed blobs separate from lookup records. The blob is
+// durable before its key becomes visible. A damaged or missing pair is a miss.
+fn lookup(cache: &Path, key: &str) -> Option<Arc<[u8]>> {
+    let index = cache.join(format!("{key}.key"));
+    let metadata = index.symlink_metadata().ok()?;
+    if !metadata.is_file() || metadata.len() != 64 {
+        return None;
+    }
+    let entry = fs::read(index).ok()?;
+    if entry.len() != 64 {
+        return None;
+    }
+    let (hash, check) = entry.split_at(32);
+    if blake3::hash(&[key.as_bytes(), hash].concat()).as_bytes() != check {
+        return None;
+    }
+    let hash = blake3::Hash::from_bytes(hash.try_into().ok()?);
+    let path = cache.join(format!("{}.blob", hash.to_hex()));
+    if !path.symlink_metadata().ok()?.is_file() {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    (blake3::hash(&bytes) == hash).then(|| bytes.into())
+}
+
+fn store_blob(cache: &Path, bytes: &[u8]) -> Result<String> {
+    let hash = digest(bytes);
+    let path = cache.join(format!("{hash}.blob"));
+    if !path
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64)
+        || !fs::read(&path).is_ok_and(|existing| existing == bytes)
+    {
+        atomic_write(&path, bytes)?;
+    }
+    Ok(hash)
+}
+
+fn store(cache: &Path, key: &str, bytes: &[u8]) -> Result<()> {
+    let hash = blake3::Hash::from_hex(store_blob(cache, bytes)?)?;
+    let check = blake3::hash(&[key.as_bytes(), hash.as_bytes()].concat());
+    let record = [hash.as_bytes().as_slice(), check.as_bytes().as_slice()].concat();
+    atomic_write(&cache.join(format!("{key}.key")), &record)
+}
+
+pub fn run(workspace: &Workspace, project: &Project, target: CookTarget) -> Result<Bundle> {
+    run_with_progress(workspace, project, target, &Progress::default())
+}
+
+pub fn run_with_progress(
+    workspace: &Workspace,
+    project: &Project,
+    target: CookTarget,
+    progress: &Progress,
+) -> Result<Bundle> {
+    progress.step("cook", 0, 0)?;
+    let (mut manifest, mut sources) = project.cook()?;
+    let cache = workspace.artifacts()?.join("cache");
+    let profile = project
+        .manifest
+        .cook
+        .get(&target)
+        .copied()
+        .unwrap_or_default();
+    let version = importer();
+    // Multiple IDs (e.g. UI layouts) can refer to one file. Union their dependency graphs.
+    let mut inputs = BTreeMap::<String, BTreeSet<String>>::new();
+    for (id, asset) in &manifest.assets {
+        inputs
+            .entry(asset.path.clone())
+            .or_default()
+            .extend(dependencies(&manifest.assets, id)?);
+    }
+    let mut hits = 0;
+    let mut misses = 0;
+    let mut source_bytes = 0u64;
+    let mut asset_bytes = 0u64;
+    let mut variants = BTreeMap::new();
+    let total = inputs.len() as u64;
+    for (path, ids) in inputs {
+        progress.step("cook", variants.len() as u64, total)?;
+        let transform = Transform::select(&path, profile);
+        let settings = transform.settings(profile);
+        let mut graph = BTreeMap::new();
+        for id in ids {
+            let asset = &manifest.assets[&id];
+            graph.insert(
+                id,
+                (
+                    &asset.dependencies,
+                    project.source_hash(&asset.path).to_hex().to_string(),
+                    Transform::select(&asset.path, profile).settings(profile),
+                ),
+            );
+        }
+        let source = project.source_hash(&path).to_hex().to_string();
+        let key = digest(&serde_json::to_vec(&(
+            &version, target, &source, &settings, graph,
+        ))?);
+        let input = &project.sources[&path];
+        let bytes: Arc<[u8]> = if matches!(transform, Transform::Copy) {
+            input.clone()
+        } else if let Some(cached) = lookup(&cache, &key) {
+            hits += 1;
+            cached
+        } else {
+            misses += 1;
+            let output = match transform {
+                Transform::Texture => media::texture(input, profile),
+                Transform::Audio => media::audio(input, profile),
+                Transform::Copy => unreachable!(),
+            }
+            .with_context(|| format!("cook {target:?} asset {path}"))?;
+            store(&cache, &key, &output)?;
+            output.into()
+        };
+        if matches!(transform, Transform::Texture) {
+            for scene in project.scenes.values() {
+                if let Some(id) = &scene.atlas
+                    && manifest.assets[id].path == path
+                    && profile
+                        .png_max_edge
+                        .is_some_and(|limit| scene.atlas_size.iter().any(|n| *n > limit))
+                {
+                    manifest.assets.get_mut(id).unwrap().sprite_grid = Some(scene.atlas_size);
+                }
+            }
+        }
+        source_bytes += input.len() as u64;
+        asset_bytes += bytes.len() as u64;
+        variants.insert(
+            path.clone(),
+            json!({"key":key,"source":source,"inputBytes":input.len(),
+            "outputBytes":bytes.len(),"settings":settings}),
+        );
+        sources.insert(path, bytes);
+    }
+    sources.insert(
+        "game.toml".into(),
+        toml::to_string(&manifest)?.into_bytes().into(),
+    );
+    // Re-open exactly what a player will receive, including resized atlas metadata.
+    let cooked = Project::read_cached(Some(project), |path| {
+        sources.get(path).cloned().context("missing cooked file")
+    })?;
+    let mut files = BTreeMap::new();
+    for (path, bytes) in &cooked.sources {
+        progress.step("index", files.len() as u64, cooked.sources.len() as u64)?;
+        let hash = if variants
+            .get(path)
+            .is_some_and(|entry| entry["settings"]["type"] != "copy")
+        {
+            cooked.source_hash(path).to_hex().to_string()
+        } else {
+            store_blob(&cache, bytes)?
+        };
+        files.insert(path, hash);
+    }
+    let stream = cooked.stream_plan()?;
+    let index = json!({"version":1,"importer":version,"target":target,"files":files,"grids":stream["grids"],"materialGrids":stream["materialGrids"],"variants":variants});
+    let data = serde_json::to_vec(&index)?;
+    let bundle = digest(&data);
+    let location = cache.join(format!("{bundle}.json"));
+    atomic_write(&location, &data)?;
+    ensure!(
+        cooked.manifest.cook.is_empty(),
+        "build settings leaked into runtime manifest"
+    );
+    let report = json!({"target":target,"revision":project.revision,"profile":profile,
+        "bootstrapBytes":stream["bootstrapBytes"],"bootstrapFiles":stream["bootstrapFiles"],
+        "bundle":bundle,"index":location,"files":files.len(),"assets":variants.len(),
+        "sourceAssetBytes":source_bytes,"cookedAssetBytes":asset_bytes,
+        "hits":hits,"misses":misses,"copied":variants.len()-hits-misses});
+    Ok(Bundle {
+        stream,
+        manifest,
+        sources: cooked.sources,
+        report,
+    })
+}
+
+pub fn test(
+    workspace: &Workspace,
+    scenario: &str,
+    seed: Option<u32>,
+    target: Option<CookTarget>,
+) -> Result<Value> {
+    test_project(
+        workspace,
+        workspace.load()?,
+        scenario,
+        seed,
+        target,
+        &Progress::default(),
+    )
+}
+
+pub fn test_project(
+    workspace: &Workspace,
+    project: Project,
+    scenario: &str,
+    seed: Option<u32>,
+    target: Option<CookTarget>,
+    progress: &Progress,
+) -> Result<Value> {
+    use std::{cell::Cell, rc::Rc};
+    let tick = |done, total| progress.step("replay", done, total);
+    let route = project
+        .tests
+        .get(scenario)
+        .with_context(|| format!("unknown scenario {scenario}"))?
+        .clone();
+    let Some(target) = target else {
+        return rgine_runtime::replay_with_progress(project, scenario, &route, seed, tick);
+    };
+    let report = run_with_progress(workspace, &project, target, progress)?.report;
+    drop(project);
+    let path = Path::new(report["index"].as_str().context("missing cook index")?);
+    let data = fs::read(path)?;
+    ensure!(
+        digest(&data) == report["bundle"],
+        "invalid cook index digest"
+    );
+    let index = serde_json::from_slice(&data)?;
+    let cache = path.parent().context("missing cache directory")?.to_owned();
+    let reads = Rc::new(Cell::new((0u64, 0u64)));
+    let counters = reads.clone();
+    let player = Project::from_bundle(&index, move |key| {
+        let file = cache.join(format!("{}.blob", key.to_hex()));
+        ensure!(
+            file.symlink_metadata()?.is_file(),
+            "expected a regular cooked blob"
+        );
+        let data = fs::read(file)?;
+        let (n, total) = counters.get();
+        counters.set((n + 1, total + data.len() as u64));
+        Ok(data.into())
+    })?;
+    let mut output = rgine_runtime::replay_with_progress(player, scenario, &route, seed, tick)?;
+    output["cook"] = report;
+    let (count, bytes) = reads.get();
+    output["bundleReads"] = json!({"count":count,"bytes":bytes});
+    Ok(output)
+}

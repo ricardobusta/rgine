@@ -1,0 +1,16 @@
+# Mesh buffers can look like text to Git's initial byte scan.
+*.rgm binary
+*.png binary
+*.wav binary
+*.wasm binary
+
+# Keep script entry points executable in Unix shells on all checkouts.
+tools/build-web text eol=lf
+tools/cargo text eol=lf
+tools/check text eol=lf
+tools/serve-web text eol=lf
+
+# Retain the upstream package's original line endings and formatting.
+vendor/rhai/** -text whitespace=cr-at-eol
+vendor/rhai/src/ast/stmt.rs whitespace=cr-at-eol,-blank-at-eol
+vendor/rhai/src/api/definitions/builtin-functions.d.rhai whitespace=cr-at-eol,-blank-at-eol

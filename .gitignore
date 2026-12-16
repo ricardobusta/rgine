@@ -1,0 +1,9 @@
+/.toolchain/
+/target/
+# Local compatibility workbench; do not include in engine releases.
+/references/
+**/.codex/config.toml
+**/*-rgine/
+.DS_Store
+**/.rgine/
+**/__pycache__/

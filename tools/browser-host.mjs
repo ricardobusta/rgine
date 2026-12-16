@@ -1,0 +1,20 @@
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { extname, join } from "node:path";
+
+export async function hostBuild(directory) {
+    const types = {".html":"text/html", ".js":"text/javascript", ".wasm":"application/wasm", ".json":"application/json"};
+    const server = createServer(async (req, res) => {
+        const name = new URL(req.url, "http://localhost").pathname.slice(1) || "index.html";
+        if (!/^[a-zA-Z0-9_-]+(?:\.[a-z]+)?$/.test(name)) return res.writeHead(404).end();
+        try {
+            const bytes = await readFile(join(directory, name));
+            res.writeHead(200, {"content-type":types[extname(name)] ?? "application/octet-stream"}).end(bytes);
+        } catch {
+            res.writeHead(404).end();
+        }
+    });
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    const base = "http://127.0.0.1:" + server.address().port;
+    return {server, base};
+}

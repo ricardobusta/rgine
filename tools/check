@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+python3 tools/check-tree.py
+tools/cargo fmt --all --check
+python3 tools/licenses.py
+tools/cargo clippy --locked --workspace --all-targets -- -D warnings
+tools/cargo test --locked --workspace
+tools/cargo build --locked -p rgine
+python3 tools/test-mcp.py
+python3 tools/test-batch.py
+python3 tools/test-jobs.py
+python3 tools/test-cook.py
+target/debug/rgine --project samples/sunwake test --scenario crossing
+target/debug/rgine --project samples/sunwake test --scenario resume
+target/debug/rgine --project samples/verdant-walk validate
+target/debug/rgine --project samples/verdant-walk test --scenario walk
+for scenario in jump push aim command drive quest leap kart grove; do
+    target/debug/rgine --project samples/arcade test --scenario "$scenario"
+done

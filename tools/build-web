@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+# Rust panic locations can include absolute paths to the checkout and registry.
+# Encoded flags preserve spaces in paths. Put the more specific mapping last.
+registry=${CARGO_HOME:-"$HOME/.cargo"}
+if [ -x .toolchain/cargo/bin/cargo ]; then
+    registry="$PWD/.toolchain/cargo"
+fi
+separator=$(printf '\037')
+flags=${CARGO_ENCODED_RUSTFLAGS:-$(printf '%s' "${RUSTFLAGS:-}" | tr ' ' '\037')}
+export CARGO_ENCODED_RUSTFLAGS="${flags:+$flags$separator}--remap-path-prefix=$PWD=/engine${separator}--remap-path-prefix=$registry=/cargo"
+tools/cargo build --locked --release --target wasm32-unknown-unknown -p rgine-render
+if [ -x .toolchain/cargo/bin/wasm-bindgen ]; then
+    export PATH="$PWD/.toolchain/cargo/bin:$PATH"
+fi
+wasm-bindgen --target web --no-typescript --out-dir target/web-host target/wasm32-unknown-unknown/release/rgine_render.wasm
+python3 tools/licenses.py target/web-host/NOTICES.txt

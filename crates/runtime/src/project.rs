@@ -1,0 +1,1047 @@
+use crate::{Input, Script};
+use anyhow::{Context, Result, ensure};
+use schemars::{JsonSchema, schema_for};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+use std::sync::Arc;
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    pub version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_budget_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixel: Option<crate::PixelGrid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save_id: Option<String>,
+    pub name: String,
+    pub description: String,
+    pub entry: String,
+    pub actions: Vec<String>,
+    pub scenes: BTreeMap<String, String>,
+    #[serde(default)]
+    pub prefabs: BTreeMap<String, String>,
+    #[serde(default)]
+    pub assets: BTreeMap<String, Asset>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub cook: BTreeMap<CookTarget, CookProfile>,
+    #[serde(default)]
+    pub tests: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Asset {
+    pub path: String,
+    /// Source coordinate space when an atlas is cooked at reduced resolution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sprite_grid: Option<[u32; 2]>,
+    #[serde(default)]
+    pub dependencies: Vec<String>,
+}
+
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum CookTarget {
+    Web,
+    Windows,
+    Macos,
+    Linux,
+    Android,
+    Ios,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum PngCompression {
+    Fast,
+    Balanced,
+    High,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct CookProfile {
+    pub png_max_edge: Option<u32>,
+    pub png_compression: Option<PngCompression>,
+    pub wav_max_hz: Option<u32>,
+    pub wav_mono: bool,
+    pub wav_bits: Option<u8>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Scene {
+    pub version: u32,
+    pub id: String,
+    pub script: String,
+    #[serde(default)]
+    pub atlas: Option<String>,
+    /// Optional scene-wide albedo texture atlas used by RGM2 meshes.
+    #[serde(default)]
+    pub material_atlas: Option<String>,
+    /// Extra filtered levels. Atlas tiles need padding for the coarsest level.
+    #[serde(default)]
+    pub material_mips: u8,
+    /// Optional horizontal reflection plane in world space.
+    #[serde(default)]
+    pub water_reflection_y: Option<f32>,
+    /// Maximum lateral displacement of cutout foliage in world units.
+    #[serde(default)]
+    pub foliage_wind: f32,
+    #[serde(skip)]
+    pub material_atlas_size: [u32; 2],
+    #[serde(skip)]
+    pub atlas_size: [u32; 2],
+    #[serde(default)]
+    pub data: BTreeMap<String, Value>,
+    #[serde(default)]
+    pub spawn: [f32; 3],
+    #[serde(default)]
+    pub yaw: f32,
+    #[serde(default)]
+    pub fixed_camera: bool,
+    #[serde(default)]
+    pub min_horizontal_fov: f32,
+    #[serde(default = "default_speed")]
+    pub move_speed: f32,
+    #[serde(default)]
+    pub ambient: [f32; 3],
+    #[serde(default)]
+    pub lighting: Lighting,
+    /// Top and horizon sky colours in linear RGB.
+    #[serde(default)]
+    pub sky: Option<[[f32; 3]; 2]>,
+    /// Optional atmospheric scattering and drifting cloud layer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub atmosphere: Option<Atmosphere>,
+    /// Fog start and end distances in world units.
+    #[serde(default)]
+    pub fog: Option<[f32; 2]>,
+    #[serde(default)]
+    pub required: Vec<String>,
+    #[serde(default)]
+    pub streamed: Vec<String>,
+    #[serde(default)]
+    pub entities: Vec<Entity>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Atmosphere {
+    pub scattering: f32,
+    pub clouds: f32,
+}
+
+/// Linear RGB factors applied to geometry. Direction points towards the light.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Lighting {
+    pub ambient: [f32; 3],
+    pub sunlight: [f32; 3],
+    pub direction: [f32; 3],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shadows: Option<DirectionalShadows>,
+}
+
+/// A fixed orthographic shadow volume. The radius is half its width in world units.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DirectionalShadows {
+    pub center: [f32; 3],
+    pub radius: f32,
+    pub resolution: u32,
+    pub strength: f32,
+}
+
+impl Default for Lighting {
+    fn default() -> Self {
+        Self {
+            ambient: [1.; 3],
+            sunlight: [0.; 3],
+            direction: [0., 1., 0.],
+            shadows: None,
+        }
+    }
+}
+
+fn default_speed() -> f32 {
+    3.0
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Entity {
+    pub id: String,
+    #[serde(default)]
+    pub movable: bool,
+    pub position: [f32; 3],
+    #[serde(default)]
+    pub prefab: Option<String>,
+    #[serde(default)]
+    pub parent: Option<String>,
+    #[serde(default)]
+    pub components: Components,
+}
+
+#[derive(Clone, Default, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Components {
+    pub bounds: Option<[f32; 3]>,
+    pub color: Option<[u8; 3]>,
+    pub solid: Option<bool>,
+    pub asset: Option<String>,
+    #[serde(default)]
+    pub material: Material,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pbr: Option<Pbr>,
+    #[serde(default)]
+    pub properties: BTreeMap<String, Value>,
+}
+
+/// Scalar metallic-roughness model for solid surfaces.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Pbr {
+    pub roughness: f32,
+    #[serde(default)]
+    pub metallic: f32,
+    /// Optional height range derived from linear albedo luminance, in world units.
+    #[serde(default)]
+    pub relief: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Material {
+    #[default]
+    VertexColor,
+    Water,
+    Cascade,
+    Foliage,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Scenario {
+    pub seed: u32,
+    pub steps: Vec<Step>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Step {
+    #[serde(default)]
+    pub input: Input,
+    #[serde(default = "one_tick")]
+    pub ticks: u32,
+    #[serde(default)]
+    pub expect: BTreeMap<String, Value>,
+}
+
+fn one_tick() -> u32 {
+    1
+}
+
+pub type Sources = BTreeMap<String, Arc<[u8]>>;
+type BlobReader = Box<dyn Fn(blake3::Hash) -> Result<Arc<[u8]>>>;
+
+/// Metadata emitted after a full authoring-time validation. Players can compile
+/// all scene logic without fetching inactive meshes, atlases, sounds or HUDs.
+#[derive(Serialize, Deserialize)]
+pub struct StreamIndex {
+    pub files: BTreeMap<String, String>,
+    pub grids: BTreeMap<String, [u32; 2]>,
+    #[serde(default, rename = "materialGrids")]
+    pub material_grids: BTreeMap<String, [u32; 2]>,
+}
+
+pub struct Project {
+    pub manifest: Manifest,
+    pub revision: String,
+    pub scenes: BTreeMap<String, Scene>,
+    pub tests: BTreeMap<String, Scenario>,
+    pub scripts: BTreeMap<String, Rc<Script>>,
+    pub sources: Sources,
+    source_hashes: BTreeMap<String, blake3::Hash>,
+    deferred: BTreeSet<String>,
+    provider: Option<BlobReader>,
+}
+
+pub fn schemas() -> Value {
+    json!({
+        "game.toml": schema_for!(Manifest),
+        "scene": schema_for!(Scene),
+        "prefab": schema_for!(Components),
+        "scenario": schema_for!(Scenario),
+        "input": schema_for!(Input),
+    })
+}
+
+pub(crate) fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_:-.".contains(&c))
+}
+
+fn check_names<'a>(names: impl Iterator<Item = &'a String>) -> Result<()> {
+    let mut ids = BTreeSet::new();
+    for id in names {
+        ensure!(valid_id(id), "invalid stable ID {id:?}");
+        ensure!(ids.insert(id), "duplicate ID {id}");
+    }
+    Ok(())
+}
+
+fn resolve_entities(scene: &mut Scene, prefabs: &BTreeMap<String, Components>) -> Result<()> {
+    check_names(scene.entities.iter().map(|e| &e.id))?;
+    let indices: BTreeMap<_, _> = scene
+        .entities
+        .iter()
+        .enumerate()
+        .map(|(index, entity)| (entity.id.clone(), index))
+        .collect();
+    // Resolve once from local source coordinates. An iterative walk keeps deeply
+    // nested, out-of-order documents off the native and Wasm call stacks.
+    let mut resolved = vec![false; scene.entities.len()];
+    let mut visiting = vec![false; scene.entities.len()];
+    let mut chain = Vec::new();
+    for index in 0..scene.entities.len() {
+        let mut current = index;
+        let mut offset = loop {
+            let entity = &scene.entities[current];
+            if resolved[current] {
+                break entity.position;
+            }
+            ensure!(!visiting[current], "parent cycle at {}", entity.id);
+            visiting[current] = true;
+            chain.push(current);
+            let Some(id) = &entity.parent else {
+                break [0.; 3];
+            };
+            current = *indices
+                .get(id)
+                .with_context(|| format!("{}: missing parent {id}", entity.id))?;
+            ensure!(
+                !scene.entities[current].movable,
+                "{}: movable parent {id} cannot anchor children",
+                entity.id
+            );
+        };
+        while let Some(i) = chain.pop() {
+            let entity = &mut scene.entities[i];
+            for (coordinate, parent) in entity.position.iter_mut().zip(offset) {
+                *coordinate += parent;
+                ensure!(
+                    coordinate.is_finite(),
+                    "{}: invalid world position",
+                    entity.id
+                );
+            }
+            offset = entity.position;
+            resolved[i] = true;
+            visiting[i] = false;
+        }
+    }
+    for entity in &mut scene.entities {
+        let components = &mut entity.components;
+        if let Some(id) = &entity.prefab {
+            let base = prefabs
+                .get(id)
+                .with_context(|| format!("{}: missing prefab {id}", entity.id))?;
+            components.bounds = components.bounds.or(base.bounds);
+            components.color = components.color.or(base.color);
+            components.solid = components.solid.or(base.solid);
+            components.asset = components.asset.clone().or_else(|| base.asset.clone());
+            components.pbr = components.pbr.or(base.pbr);
+            if components.material == Material::VertexColor {
+                components.material = base.material;
+            }
+            for (key, value) in &base.properties {
+                components
+                    .properties
+                    .entry(key.clone())
+                    .or_insert_with(|| value.clone());
+            }
+        }
+        if let Some(size) = components.bounds {
+            ensure!(
+                size.iter().all(|v| v.is_finite() && *v > 0.),
+                "{}: invalid bounds",
+                entity.id
+            );
+        } else {
+            ensure!(
+                components.solid != Some(true),
+                "{}: solid needs bounds",
+                entity.id
+            );
+        }
+        if let Some(asset) = &components.asset
+            && !scene.required.contains(asset)
+        {
+            scene.required.push(asset.clone());
+        }
+    }
+    Ok(())
+}
+
+impl Project {
+    /// A local player can read a verified blob directly when a lease is acquired.
+    /// Authoring keeps full inputs. Browser hosts instead handle AssetRequest.
+    pub fn from_bundle(
+        index: &StreamIndex,
+        read: impl Fn(blake3::Hash) -> Result<Arc<[u8]>> + 'static,
+    ) -> Result<Self> {
+        let mut project = Self::read_indexed(None, Some(index), |path| {
+            let digest = index
+                .files
+                .get(path)
+                .with_context(|| format!("missing document {path}"))?;
+            read(blake3::Hash::from_hex(digest)?)
+        })?;
+        project.provider = Some(Box::new(read));
+        Ok(project)
+    }
+
+    pub(crate) fn needs_transfer(&self, path: &str) -> bool {
+        self.provider.is_none() && !self.sources.contains_key(path)
+    }
+
+    pub(crate) fn asset_source(&self, path: &str) -> Result<Arc<[u8]>> {
+        if let Some(source) = self.sources.get(path) {
+            return Ok(source.clone());
+        }
+        let read = self.provider.as_ref().context("no asset provider")?;
+        let digest = *self
+            .source_hashes
+            .get(path)
+            .context("unknown asset source")?;
+        let bytes = read(digest).with_context(|| format!("loading {path}"))?;
+        ensure!(
+            blake3::hash(&bytes) == digest,
+            "content hash mismatch for {path}"
+        );
+        Ok(bytes)
+    }
+
+    pub fn stream_plan(&self) -> Result<Value> {
+        let mut start = BTreeSet::from(["game.toml".to_owned()]);
+        start.extend(self.manifest.scenes.values().cloned());
+        start.extend(self.manifest.prefabs.values().cloned());
+        start.extend(self.manifest.tests.values().cloned());
+        start.extend(self.scenes.values().map(|s| s.script.clone()));
+        let documents = start.clone();
+        for id in &self.scenes[&self.manifest.entry].required {
+            for dep in dependencies(&self.manifest.assets, id)? {
+                start.insert(self.manifest.assets[&dep].path.clone());
+            }
+        }
+        let grids: BTreeMap<_, _> = self
+            .scenes
+            .values()
+            .filter_map(|s| s.atlas.as_ref().map(|id| (id, s.atlas_size)))
+            .collect();
+        let material_grids: BTreeMap<_, _> = self
+            .scenes
+            .values()
+            .filter_map(|s| {
+                s.material_atlas
+                    .as_ref()
+                    .map(|id| (id, s.material_atlas_size))
+            })
+            .collect();
+        let mut unique = BTreeMap::new();
+        for path in &start {
+            let bytes = self
+                .sources
+                .get(path)
+                .with_context(|| format!("cannot size unloaded bootstrap source {path}"))?;
+            unique.insert(
+                self.source_hash(path).to_hex().to_string(),
+                bytes.len() as u64,
+            );
+        }
+        let bytes = unique.values().sum::<u64>();
+        Ok(
+            json!({"bootstrap":start,"bootstrapBytes":bytes,"bootstrapFiles":unique.len(),"documents":documents,"grids":grids,"materialGrids":material_grids}),
+        )
+    }
+
+    /// Attach a transfer batch without changing the revision. A bad digest
+    /// rejects the entire batch before a single payload can become visible.
+    pub fn supply(&mut self, incoming: Sources) -> Result<()> {
+        for (path, bytes) in &incoming {
+            ensure!(
+                self.deferred.contains(path),
+                "unexpected deferred source {path}"
+            );
+            ensure!(
+                blake3::hash(bytes) == self.source_hash(path),
+                "content hash mismatch for {path}"
+            );
+        }
+        self.sources.extend(incoming);
+        Ok(())
+    }
+
+    pub fn discard_transfers(&mut self) {
+        if self.sources.len() + self.deferred.len() > self.source_hashes.len() {
+            self.sources.retain(|name, _| !self.deferred.contains(name));
+        }
+    }
+
+    pub fn is_deferred(&self, path: &str) -> bool {
+        self.deferred.contains(path)
+    }
+
+    pub fn transfer_bytes(&self) -> usize {
+        self.sources
+            .iter()
+            .filter(|(path, _)| self.deferred.contains(*path))
+            .map(|(_, data)| data.len())
+            .sum()
+    }
+    // A single reader is shared by disk projects, candidate edits and cooked bundles.
+    pub fn read(mut read: impl FnMut(&str) -> Result<Vec<u8>>) -> Result<Self> {
+        Self::read_cached(None, |name| Ok(read(name)?.into()))
+    }
+
+    pub fn source_hash(&self, name: &str) -> blake3::Hash {
+        self.source_hashes[name]
+    }
+
+    /// Reuse immutable inputs from a previous successful revision. The reader
+    /// still resolves the complete candidate graph, including new dependencies.
+    pub fn read_cached(
+        previous: Option<&Self>,
+        read: impl FnMut(&str) -> Result<Arc<[u8]>>,
+    ) -> Result<Self> {
+        Self::read_indexed(previous, None, read)
+    }
+
+    pub fn read_indexed(
+        previous: Option<&Self>,
+        index: Option<&StreamIndex>,
+        mut read: impl FnMut(&str) -> Result<Arc<[u8]>>,
+    ) -> Result<Self> {
+        let mut sources = BTreeMap::<String, Arc<[u8]>>::new();
+        let old_source = |path: &str| previous.and_then(|p| p.sources.get(path));
+        let unchanged = |path: &str, bytes: &Arc<[u8]>| {
+            old_source(path).is_some_and(|old| Arc::ptr_eq(old, bytes))
+        };
+        let validate_path = |path: &str| -> Result<()> {
+            ensure!(
+                !path.contains(['\\', ':'])
+                    && !path
+                        .split('/')
+                        .next()
+                        .is_some_and(|root| root.eq_ignore_ascii_case(".rgine"))
+                    && path
+                        .split('/')
+                        .all(|p| !p.is_empty() && p != "." && p != ".."),
+                "expected project-relative path, got {path:?}"
+            );
+            Ok(())
+        };
+        let mut load = |path: &str| -> Result<Arc<[u8]>> {
+            validate_path(path)?;
+            if let Some(bytes) = sources.get(path) {
+                return Ok(bytes.clone());
+            }
+            let mut bytes = read(path).with_context(|| path.to_owned())?;
+            if let Some(old) = old_source(path)
+                && (Arc::ptr_eq(old, &bytes) || *old == bytes)
+            {
+                bytes = old.clone();
+            }
+            sources.insert(path.into(), bytes.clone());
+            Ok(bytes)
+        };
+        let manifest: Manifest =
+            toml::from_str(std::str::from_utf8(&load("game.toml")?)?).context("game.toml")?;
+        ensure!(manifest.version == 1, "unsupported game.toml version");
+        for (target, profile) in &manifest.cook {
+            ensure!(
+                profile.png_max_edge.is_none_or(|n| (1..=8192).contains(&n)),
+                "game.toml: {target:?} png_max_edge must be in [1,8192]"
+            );
+            ensure!(
+                profile
+                    .wav_max_hz
+                    .is_none_or(|n| (8000..=192000).contains(&n)),
+                "game.toml: {target:?} wav_max_hz must be in [8000,192000]"
+            );
+            ensure!(
+                matches!(profile.wav_bits, None | Some(8 | 16)),
+                "game.toml: {target:?} wav_bits must be 8 or 16"
+            );
+        }
+        if let Some(pixel) = manifest.pixel {
+            ensure!(
+                pixel.width > 0 && pixel.height > 0,
+                "game.toml: pixel dimensions must be positive"
+            );
+        }
+        ensure!(
+            manifest.save_id.as_deref().is_none_or(valid_id),
+            "invalid save_id"
+        );
+        ensure!(
+            manifest.scenes.contains_key(&manifest.entry),
+            "missing entry scene {}",
+            manifest.entry
+        );
+        check_names(manifest.actions.iter())?;
+        check_names(manifest.tests.keys())?;
+        check_names(manifest.scenes.keys())?;
+        check_names(manifest.prefabs.keys())?;
+        check_names(manifest.assets.keys())?;
+        for (id, asset) in &manifest.assets {
+            dependencies(&manifest.assets, id)?;
+            if index.is_some() {
+                validate_path(&asset.path)?;
+                continue;
+            }
+            let bytes = load(&asset.path)?;
+            if asset.path.ends_with(".rgm")
+                && !(unchanged(&asset.path, &bytes)
+                    && previous.is_some_and(|p| {
+                        p.manifest
+                            .assets
+                            .get(id)
+                            .is_some_and(|a| a.path == asset.path)
+                    }))
+            {
+                crate::Mesh::decode(&bytes).with_context(|| asset.path.clone())?;
+            }
+        }
+        let mut prefabs = BTreeMap::new();
+        for (id, path) in &manifest.prefabs {
+            let prefab: Components =
+                serde_json::from_slice(&load(path)?).with_context(|| path.clone())?;
+            prefabs.insert(id.clone(), prefab);
+        }
+        let mut scenes = BTreeMap::new();
+        let mut scripts = BTreeMap::new();
+        for (id, path) in &manifest.scenes {
+            let mut scene: Scene =
+                serde_json::from_slice(&load(path)?).with_context(|| path.clone())?;
+            ensure!(
+                scene.version == 1 && scene.id == *id,
+                "{path}: expected scene {id} version 1"
+            );
+            let light = scene.lighting;
+            ensure!(
+                light
+                    .ambient
+                    .iter()
+                    .chain(&light.sunlight)
+                    .chain(&scene.ambient)
+                    .all(|n| (0.0..=1.0).contains(n)),
+                "{path}: lighting and background RGB values must be in [0,1]"
+            );
+            let length = glam::Vec3::from_array(light.direction).length();
+            if let Some(map) = light.shadows {
+                ensure!(
+                    map.center.iter().all(|v| v.is_finite())
+                        && (0.01..=1.0e6).contains(&map.radius)
+                        && (0.0..=1.0).contains(&map.strength)
+                        && map.resolution.is_power_of_two()
+                        && (128..=4096).contains(&map.resolution),
+                    "{path}: shadows require a finite center, radius in [0.01,1000000], strength in [0,1] and a power-of-two resolution from 128 to 4096"
+                );
+            }
+            ensure!(
+                scene.material_mips <= 8
+                    && (scene.material_mips == 0 || scene.material_atlas.is_some()),
+                "{path}: material_mips requires an atlas and at most 8 extra levels"
+            );
+            ensure!(
+                scene.foliage_wind.is_finite()
+                    && scene.foliage_wind >= 0.
+                    && scene.water_reflection_y.is_none_or(f32::is_finite),
+                "{path}: invalid foliage wind or water reflection height"
+            );
+            if let Some(sky) = scene.sky {
+                ensure!(
+                    sky.iter().flatten().all(|v| (0.0..=1.0).contains(v)),
+                    "{path}: sky RGB values must be in [0,1]"
+                );
+            }
+            if let Some(atmosphere) = scene.atmosphere {
+                ensure!(
+                    scene.sky.is_some()
+                        && (0.0..=1.0).contains(&atmosphere.scattering)
+                        && (0.0..=1.0).contains(&atmosphere.clouds),
+                    "{path}: atmosphere requires a sky and scattering and clouds in [0,1]"
+                );
+            }
+            if let Some(fog) = scene.fog {
+                ensure!(
+                    fog.iter().all(|v| v.is_finite()) && fog[0] >= 0.0 && fog[1] > fog[0],
+                    "{path}: fog end must be greater than its non-negative start"
+                );
+            }
+            ensure!(
+                length.is_finite() && length > 1e-6,
+                "{path}: invalid light direction"
+            );
+            resolve_entities(&mut scene, &prefabs).with_context(|| path.clone())?;
+            for entity in &scene.entities {
+                if let Some(pbr) = entity.components.pbr {
+                    let mesh = entity
+                        .components
+                        .asset
+                        .as_ref()
+                        .and_then(|id| manifest.assets.get(id))
+                        .is_some_and(|a| a.path.ends_with(".rgm"));
+                    ensure!(
+                        entity.components.material == Material::VertexColor
+                            && (mesh
+                                || (entity.components.color.is_some()
+                                    && entity.components.bounds.is_some())),
+                        "{path}: {} needs a solid mesh or coloured box for PBR",
+                        entity.id
+                    );
+                    ensure!(
+                        (0.0..=1.0).contains(&pbr.roughness)
+                            && (0.0..=1.0).contains(&pbr.metallic)
+                            && (0.0..=1.0).contains(&pbr.relief),
+                        "{path}: {} PBR roughness, metallic and relief must be in [0,1]",
+                        entity.id
+                    );
+                }
+                if matches!(
+                    entity.components.material,
+                    Material::Water | Material::Cascade
+                ) {
+                    ensure!(
+                        !entity.movable,
+                        "{path}: water material requires a static mesh (including cascades)"
+                    );
+                    ensure!(
+                        entity
+                            .components
+                            .asset
+                            .as_deref()
+                            .is_some_and(|asset| manifest
+                                .assets
+                                .get(asset)
+                                .is_some_and(|a| a.path.ends_with(".rgm"))),
+                        "{path}: water material requires an RGM mesh asset"
+                    );
+                }
+                if entity.components.material == Material::Foliage {
+                    ensure!(
+                        entity.components.asset.as_deref().is_some_and(|asset| {
+                            manifest
+                                .assets
+                                .get(asset)
+                                .is_some_and(|a| a.path.ends_with(".rgm"))
+                        }) && scene.material_atlas.is_some(),
+                        "{path}: foliage material requires a mesh and scene material atlas"
+                    );
+                }
+            }
+            let hud = format!("ui-{id}");
+            if manifest.assets.contains_key(&hud) && !scene.required.contains(&hud) {
+                scene.required.push(hud);
+            }
+            for entity in scene.entities.iter().filter(|e| e.movable) {
+                ensure!(
+                    entity.components.bounds.is_none()
+                        && entity
+                            .components
+                            .asset
+                            .as_ref()
+                            .and_then(|id| manifest.assets.get(id))
+                            .is_some_and(|a| a.path.ends_with(".rgm")),
+                    "{}: movable visuals require a mesh asset and script-owned collision",
+                    entity.id
+                );
+            }
+            if let Some(id) = &scene.atlas {
+                let asset = manifest
+                    .assets
+                    .get(id)
+                    .with_context(|| format!("{path}: missing atlas {id}"))?;
+                ensure!(asset.path.ends_with(".png"), "{path}: expected a PNG atlas");
+                if let Some(index) = index {
+                    scene.atlas_size = *index
+                        .grids
+                        .get(id)
+                        .with_context(|| format!("{path}: missing atlas grid {id}"))?;
+                    ensure!(
+                        scene.atlas_size.iter().all(|n| (1..=2048).contains(n)),
+                        "{path}: invalid atlas grid"
+                    );
+                    ensure!(
+                        asset
+                            .sprite_grid
+                            .is_none_or(|size| size == scene.atlas_size),
+                        "{path}: atlas grid mismatch"
+                    );
+                } else {
+                    let bytes = load(&asset.path)?;
+                    let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+                    let info = decoder.read_info().with_context(|| asset.path.clone())?;
+                    let (w, h) = info.info().size();
+                    ensure!(
+                        w <= 2048 && h <= 2048 && info.info().animation_control.is_none(),
+                        "{path}: portable atlas must be static and at most 2048 pixels per side"
+                    );
+                    scene.atlas_size = asset.sprite_grid.unwrap_or([w, h]);
+                    let [x, y] = scene.atlas_size;
+                    ensure!(
+                        x >= w && y >= h && x <= 2048 && y <= 2048,
+                        "{path}: invalid sprite_grid"
+                    );
+                }
+                if !scene.required.contains(id) {
+                    scene.required.push(id.clone());
+                }
+            }
+            if let Some(id) = &scene.material_atlas {
+                let asset = manifest
+                    .assets
+                    .get(id)
+                    .with_context(|| format!("{path}: missing material atlas {id}"))?;
+                ensure!(
+                    asset.path.ends_with(".png"),
+                    "{path}: material atlas must be PNG"
+                );
+                if let Some(index) = index {
+                    scene.material_atlas_size =
+                        *index.material_grids.get(id).with_context(|| {
+                            format!("{path}: missing material atlas dimensions {id}")
+                        })?;
+                    let [w, h] = scene.material_atlas_size;
+                    ensure!(
+                        (1..=8192).contains(&w) && (1..=8192).contains(&h),
+                        "{path}: invalid material atlas dimensions"
+                    );
+                } else {
+                    let bytes = load(&asset.path)?;
+                    let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+                    let info = decoder.read_info().with_context(|| asset.path.clone())?;
+                    let (w, h) = info.info().size();
+                    ensure!(
+                        w <= 8192 && h <= 8192 && info.info().animation_control.is_none(),
+                        "{path}: material atlas must be a static PNG up to 8192 pixels per side"
+                    );
+                    scene.material_atlas_size = [w, h];
+                }
+                if !scene.required.contains(id) {
+                    scene.required.push(id.clone());
+                }
+            }
+            ensure!(
+                (0.0..=150.0).contains(&scene.min_horizontal_fov),
+                "{path}: min_horizontal_fov must be in [0,150] degrees"
+            );
+            ensure!(
+                (0.0..=120.0).contains(&scene.move_speed),
+                "{path}: move_speed must be in [0,120]"
+            );
+            for asset in scene.required.iter().chain(&scene.streamed) {
+                ensure!(
+                    manifest.assets.contains_key(asset),
+                    "{path}: unknown asset {asset}"
+                );
+            }
+            let source = load(&scene.script)?;
+            let cached = previous
+                .filter(|p| {
+                    unchanged(&scene.script, &source)
+                        && p.scenes.get(id).is_some_and(|s| s.script == scene.script)
+                })
+                .and_then(|p| p.scripts.get(id));
+            let script = match cached {
+                Some(script) => script.clone(),
+                None => Rc::new(
+                    Script::compile(std::str::from_utf8(&source)?)
+                        .with_context(|| scene.script.clone())?,
+                ),
+            };
+            scripts.insert(id.clone(), script);
+            scenes.insert(id.clone(), scene);
+        }
+        let mut tests = BTreeMap::new();
+        for (name, path) in &manifest.tests {
+            let scenario: Scenario =
+                serde_json::from_slice(&load(path)?).with_context(|| path.clone())?;
+            ensure!(
+                !scenario.steps.is_empty() && scenario.steps.iter().any(|s| !s.expect.is_empty()),
+                "{path}: a scenario needs at least one assertion"
+            );
+            let mut ticks = 0_u64;
+            for step in &scenario.steps {
+                ticks += u64::from(step.ticks);
+                ensure!(
+                    step.ticks > 0 && ticks <= 1_000_000,
+                    "{path}: invalid replay length"
+                );
+                step.input
+                    .validate(&manifest)
+                    .with_context(|| path.clone())?;
+                for key in step.expect.keys() {
+                    ensure!(
+                        key.starts_with('/'),
+                        "{path}: expected JSON pointer at {key}"
+                    );
+                }
+            }
+            tests.insert(name.clone(), scenario);
+        }
+        let mut hash = blake3::Hasher::new();
+        let mut source_hashes = BTreeMap::new();
+        for (path, bytes) in &sources {
+            let digest = previous
+                .filter(|_| unchanged(path, bytes))
+                .map_or_else(|| blake3::hash(bytes), |p| p.source_hash(path));
+            source_hashes.insert(path.clone(), digest);
+        }
+        let mut deferred = BTreeSet::new();
+        if let Some(index) = index {
+            for asset in manifest.assets.values() {
+                if !sources.contains_key(&asset.path) {
+                    deferred.insert(asset.path.clone());
+                    let value = index
+                        .files
+                        .get(&asset.path)
+                        .with_context(|| format!("missing bundle entry {}", asset.path))?;
+                    source_hashes.insert(asset.path.clone(), blake3::Hash::from_hex(value)?);
+                }
+            }
+            ensure!(
+                source_hashes.len() == index.files.len(),
+                "bundle inventory mismatch"
+            );
+        }
+        for (path, digest) in &source_hashes {
+            if let Some(index) = index {
+                ensure!(
+                    index
+                        .files
+                        .get(path)
+                        .is_some_and(|s| s == digest.to_hex().as_str()),
+                    "content hash mismatch for {path}"
+                );
+            }
+            hash.update(path.as_bytes())
+                .update(&[0])
+                .update(digest.as_bytes());
+        }
+        Ok(Self {
+            provider: None,
+            deferred,
+            manifest,
+            revision: hash.finalize().to_hex().to_string(),
+            sources,
+            source_hashes,
+            scripts,
+            scenes,
+            tests,
+        })
+    }
+
+    pub fn guide(&self) -> String {
+        format!(
+            "# {}\n\n{}\n\nEntry scene: {}. Actions: {}.\nScenes: {}.\nPrefabs: {}.\nAssets: {}.\nScenarios: {}.\n\n## Agent workflow\n\n- Read `rgine://project/schemas` and inspect the project with `project_inspect`. Use its `assets`, `prefabs`, `tests`, `scenes/ID`, `prefabs/ID`, `assets/ID`, and `tests/ID` views to find content and fixtures.\n- Read a registered gameplay script or `ui-*` HTML file with `project_read_source` before changing it. Use `project_plan_source` and `project_apply_source` for source edits. For entity collections, parenting, lighting or coordinated changes, inspect `source-scenes/ID` for local positions and overrides, then use `project_plan_batch` and `project_apply_batch` with the same batch and both returned revisions. `scenes/ID` shows world positions and inherited components. Use `project_plan_edit` and `project_apply_edit` for scene JSON fields, or `project_plan_prefab_edit` and `project_apply_prefab_edit` for prefab component fields. Apply the exact planned revision and a unique operation ID.\n- Start a preview with `preview_start`, reload validated changes with `preview_reload`, and check the returned `appliedRevision`. Use `preview_snapshot` to inspect state and `preview_input` or `preview_step` to advance the simulation. Verify the changed behavior. Refresh cached scene parameters from `event.data` on both `enter` and `reload` in Rhai.\n- For a separate playable browser session, run `rgine --project PATH preview` from the engine checkout after `tools/build-web`. The tab automatically reloads saved changes.\n- Run each relevant named scenario with `test_run`. Pass its optional `target` to replay cooked content in the native simulator and inspect `bundleReads`. Use `profile_run` for a repeatable CPU or optional render profile.\n- Inspect the manifest's cook settings and use `asset_cook` with a target from `cookTargets` to prepare the bundle and compare asset bytes. `bootstrapBytes` covers the initial content set.\n- For long runs, submit `job_start` with the inspected revision, a fresh operation ID and a test, profile or cook task. Use `build_export` for a web-static or itch-html5-zip target and explicit development or release profile. Poll `job_status` by jobId until terminal. Request `job_cancel` to stop early. Read the successful build result’s `manifestUri` to verify the exported revision.\n\nFrom the project folder, run `rgine validate`, then `rgine test --scenario NAME`. Use `rgine://project/capabilities` to check the available runner, export and profiling features.\n",
+            self.manifest.name,
+            self.manifest.description,
+            self.manifest.entry,
+            self.manifest.actions.join(", "),
+            self.manifest
+                .scenes
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", "),
+            self.manifest
+                .prefabs
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", "),
+            self.manifest
+                .assets
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", "),
+            self.tests.keys().cloned().collect::<Vec<_>>().join(", ")
+        )
+    }
+
+    pub fn cook(&self) -> Result<(Manifest, Sources)> {
+        let mut manifest = self.manifest.clone();
+        manifest.cook.clear();
+        manifest.tests.clear();
+        let mut used = BTreeSet::new();
+        for scene in self.scenes.values() {
+            for asset in scene.required.iter().chain(&scene.streamed) {
+                used.extend(dependencies(&manifest.assets, asset)?);
+            }
+        }
+        manifest.assets.retain(|key, _| used.contains(key));
+        manifest.prefabs.retain(|key, _| {
+            self.scenes.values().any(|scene| {
+                scene
+                    .entities
+                    .iter()
+                    .any(|entity| entity.prefab.as_ref() == Some(key))
+            })
+        });
+        let game = toml::to_string(&manifest)?;
+        let cooked = Self::read_cached(Some(self), |path| {
+            if path == "game.toml" {
+                return Ok(game.as_bytes().into());
+            }
+            Ok(self
+                .sources
+                .get(path)
+                .context("missing cook source")?
+                .clone())
+        })?;
+        Ok((manifest, cooked.sources))
+    }
+}
+
+pub fn dependencies(assets: &BTreeMap<String, Asset>, id: &str) -> Result<BTreeSet<String>> {
+    fn visit(
+        assets: &BTreeMap<String, Asset>,
+        id: &str,
+        stack: &mut BTreeSet<String>,
+        done: &mut BTreeSet<String>,
+    ) -> Result<()> {
+        if done.contains(id) {
+            return Ok(());
+        }
+        ensure!(
+            stack.len() < 128 && stack.insert(id.to_string()),
+            "asset cycle or excessive depth at {id}"
+        );
+        for next in &assets
+            .get(id)
+            .with_context(|| format!("unknown asset {id}"))?
+            .dependencies
+        {
+            visit(assets, next, stack, done)?;
+        }
+        stack.remove(id);
+        done.insert(id.to_string());
+        Ok(())
+    }
+    let mut result = BTreeSet::new();
+    visit(assets, id, &mut BTreeSet::new(), &mut result)?;
+    Ok(result)
+}

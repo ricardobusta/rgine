@@ -1,0 +1,179 @@
+use anyhow::{Context, Result, ensure};
+use rgine_runtime::{Input, Project, Session};
+use serde_json::{Value, json};
+use std::time::Instant;
+
+pub fn profile(
+    project: Project,
+    name: &str,
+    warmup: u32,
+    frames: u32,
+    render: bool,
+) -> Result<Value> {
+    measure(
+        project,
+        name,
+        warmup,
+        frames,
+        render,
+        &crate::jobs::Progress::default(),
+    )
+}
+
+pub fn measure(
+    project: Project,
+    name: &str,
+    warmup: u32,
+    frames: u32,
+    render: bool,
+    progress: &crate::jobs::Progress,
+) -> Result<Value> {
+    ensure!(
+        (1..=100_000).contains(&frames) && warmup <= 100_000,
+        "profile frame count out of bounds"
+    );
+    let scenario = project.tests.get(name).context("unknown scenario")?.clone();
+    let mut session = Session::start(project, scenario.seed)?;
+    let mut samples = Vec::with_capacity(frames as usize);
+    let mut rendering = Vec::with_capacity(frames as usize);
+    let resolution = [session.frame.viewport.width, session.frame.viewport.height];
+    let (mut offscreen, render_error) = if render {
+        match rgine_render::Offscreen::with_size(frames, resolution) {
+            Ok(renderer) => (Some(renderer), None),
+            Err(error)
+                if error
+                    .downcast_ref::<rgine_render::AdapterUnavailable>()
+                    .is_some() =>
+            {
+                (None, Some(error.to_string()))
+            }
+            Err(error) => return Err(error),
+        }
+    } else {
+        (None, None)
+    };
+    let mut peak_gpu = rgine_render::GpuAssets::default();
+    let mut peak_triangles = 0;
+    let mut peak_bytes = 0;
+    let (mut step, mut elapsed) = (0, 0);
+    let started = Instant::now();
+    for index in 0..warmup + frames {
+        if index % 16 == 0 {
+            progress.step("profile", index.into(), (warmup + frames).into())?;
+        }
+        if step == scenario.steps.len() {
+            session = Session::start(session.project, scenario.seed)?;
+            step = 0;
+        }
+        let current = &scenario.steps[step];
+        let held = Input {
+            movement: current.input.movement,
+            ..Default::default()
+        };
+        let input = if elapsed == 0 { &current.input } else { &held };
+        let start = Instant::now();
+        session.step(input)?;
+        let update_us = start.elapsed().as_secs_f64() * 1_000_000.;
+        if let Some(renderer) = &mut offscreen {
+            let (triangles, submission) = renderer.draw(&session, index.checked_sub(warmup))?;
+            if index >= warmup {
+                rendering.push(submission.as_secs_f64() * 1_000_000.);
+                peak_triangles = peak_triangles.max(triangles);
+                let gpu = renderer.gpu_assets();
+                if gpu.bytes() > peak_gpu.bytes() {
+                    peak_gpu = gpu;
+                }
+            }
+        }
+        if index >= warmup {
+            samples.push(update_us);
+            peak_bytes = peak_bytes.max(session.assets.resident_bytes());
+        }
+        elapsed += 1;
+        if elapsed == current.ticks {
+            step += 1;
+            elapsed = 0;
+        }
+    }
+    let gpu = if let Some(renderer) = &mut offscreen {
+        renderer.finish()?
+    } else {
+        vec![]
+    };
+    let gpu_timestamp_supported = offscreen
+        .as_ref()
+        .is_some_and(rgine_render::Offscreen::timestamps_supported);
+    let gpu_timestamp_coverage =
+        gpu_timestamp_supported.then_some(gpu.len() as f64 / f64::from(frames));
+    let elapsed_ms = started.elapsed().as_secs_f64() * 1000.;
+    let backend = offscreen.as_ref().map_or_else(
+        || if render { "unavailable" } else { "headless" },
+        |r| r.backend.as_str(),
+    );
+    let adapter = offscreen.as_ref().map(|r| &r.adapter);
+    Ok(
+        json!({"scenario":name,"revision":session.project.revision,"seed":scenario.seed,
+        "backend":backend,"adapter":adapter,"renderRequested":render,"renderAvailable":offscreen.is_some(),
+        "renderError":render_error,"resolution":render.then_some(resolution),"os":std::env::consts::OS,"arch":std::env::consts::ARCH,
+        "build":if cfg!(debug_assertions){"debug"}else{"release"},
+        "frames":frames,"warmup":warmup,"elapsedMs":elapsed_ms,
+        "cpuUpdateUs":stats(samples),"cpuRenderSubmitUs":stats(rendering),"peakTriangles":peak_triangles,"peakResidentBytes":peak_bytes,
+        "peakGpuAssetBytes":render.then_some(peak_gpu.bytes()),"gpuAssetsAtPeak":render.then_some(peak_gpu),
+        "gpuTimingScope":"render_passes","gpuTimestampSupported":gpu_timestamp_supported,"gpuTimestampCoverage":gpu_timestamp_coverage,
+        "gpuMs":stats(gpu),"assets":session.assets.report()}),
+    )
+}
+
+fn stats(mut samples: Vec<f64>) -> Value {
+    if samples.is_empty() {
+        return Value::Null;
+    }
+    samples.sort_by(f64::total_cmp);
+    let p = |v: usize| samples[(samples.len() * v).div_ceil(100) - 1];
+    json!({"median":p(50),"p95":p(95),"max":p(100),"samples":samples.len()})
+}
+
+pub fn compare(before: Value, after: Value) -> Result<Value> {
+    for field in [
+        "scenario",
+        "seed",
+        "backend",
+        "adapter",
+        "resolution",
+        "os",
+        "arch",
+        "build",
+        "frames",
+        "warmup",
+    ] {
+        ensure!(
+            before.get(field).is_some() && before[field] == after[field],
+            "incompatible profiles: {field}"
+        );
+    }
+    if !before["gpuMs"].is_null() || !after["gpuMs"].is_null() {
+        ensure!(
+            before["gpuTimingScope"] == after["gpuTimingScope"],
+            "incompatible GPU timing scopes"
+        );
+    }
+    let mut deltas = json!({});
+    for metric in ["cpuUpdateUs", "cpuRenderSubmitUs", "gpuMs"] {
+        if metric != "cpuUpdateUs" && before[metric].is_null() && after[metric].is_null() {
+            continue;
+        }
+        for field in ["median", "p95", "max"] {
+            let old = before[metric][field].as_f64().context("invalid baseline")?;
+            let new = after[metric][field]
+                .as_f64()
+                .context("invalid measurement")?;
+            deltas[metric][field] = json!(new - old);
+        }
+    }
+    for metric in ["peakTriangles", "peakResidentBytes", "peakGpuAssetBytes"] {
+        if let (Some(old), Some(new)) = (before[metric].as_i64(), after[metric].as_i64()) {
+            deltas[metric] = json!(new - old);
+        }
+    }
+    Ok(json!({"delta":deltas, "before":before["revision"],"after":after["revision"]}))
+}

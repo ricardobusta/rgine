@@ -1,2 +1,49 @@
-# rgine
-RGine headless MCP game engine experiment
+# Rgine
+
+Rgine is an AI-first game engine. Codex or another MCP client should be able to inspect a project, make reviewed changes, preview them, run standalone scenarios, profile performance, and export a build. The runtime is written in Rust and is designed to grow from small 2D projects to high-end 3D workloads through optional modules and platform profiles.
+
+The engine owns its schemas, fixtures, samples, documentation, and tests. The design documents record proposed defaults and open decisions. Read the [contributor and agent rules](AGENTS.md) before changing the engine.
+
+| Document | What it covers |
+| --- | --- |
+| [Product design](docs/design.md) | Requirements, standalone samples, and staged feature scope |
+| [Architecture](docs/architecture.md) | Runtime, module boundaries, scripting, graphics, scenes, UI, assets, saves, and builds |
+| [Agent workflow and MCP contract](docs/mcp.md) | Project discovery, edits, preview, tests, profiling, and export through MCP |
+| [Asset import and migration](docs/migration.md) | Format conversion, versioned adapters, and behavior mapping |
+| [Testing and profiling](docs/verification.md) | Test layers, replay guarantees, profiling commands, and proposed performance budgets |
+| [Implementation checklist](docs/checklist.md) | Ordered work and acceptance gates |
+| [Design interview](docs/interview.md) | Open engine decisions and proposed defaults |
+
+Each game project keeps generated local engine data under its ignored `.rgine/` directory, like Unity's `Library`. This includes import/cook caches, temporary staging, build packages, captures, profiles, logs, and MCP edit journals. Original assets and import/build settings stay in the game repository. See the [generated-workspace and asset-cooking contract](docs/architecture.md#per-project-generated-workspace).
+
+Start with the [product design](docs/design.md) and the [design interview](docs/interview.md).
+
+Open [Pocket Arcade](samples/arcade/README.md) for nine tiny genre demos. It opts into a configurable 256 × 224 pixel grid for a retro-console look. For a standard-resolution 3D showcase, try [Verdant Reach](samples/verdant-walk/README.md), a first-person walk through a sunlit meadow with a pond, flowers, trees and a waterfall overlook. The engine enables pixel-grid scaling only when a game declares `[pixel]` in its own `game.toml`.
+
+Play [Sunwake](samples/sunwake/README.md) to try a complete first-person game with checkpoints, sound and a deterministic replay. The [sample report](samples/sunwake/report.md) includes export sizes, image checks and CPU timings.
+
+Use `rgine --project PATH cook --target web` to prepare [target-specific PNG and WAV variants](docs/architecture.md#project-profiles) in the project's ignored cache. The MCP equivalent is `asset_cook`. Browser exports use these settings automatically. Preview and web builds [fetch scene media on demand](docs/architecture.md#loading-a-bundle-on-demand). Run `rgine --project PATH test --scenario NAME --target web` to replay against cooked files in the native simulator.
+
+## Try a scene change while playing
+
+From the engine checkout, build the CLI and browser host once, then open the local URL printed by the preview command.
+
+```sh
+tools/cargo build --locked -p rgine
+tools/build-web
+target/debug/rgine --project fixtures/contracts preview
+```
+
+For a game, substitute its directory for `fixtures/contracts`. The preview checks registered files every 100 ms. Save a scene, prefab, Rhai script or HTML HUD to update the running tab. For example, in a portrait window select the fourth column of the sample, then change `data.columns` in `board.json` from 4 to 5. The center coordinate changes and the selection stays put. Restore the value to 4 when done.
+
+For [coordinated edits](docs/mcp.md#editing-several-files-together), use `project_plan_batch` and `project_apply_batch` in MCP or `rgine plan` and `rgine apply` on the CLI. One revision can cover entity placement, parenting, [3D lighting](docs/architecture.md#scene-transforms-and-lighting), prefabs, scripts and HUDs.
+
+Press **F3** in a live preview or add `?stats=1` to see frame timing, GPU pass timing on supported WebGPU devices, triangle count and active CPU/GPU asset sizes. Use `--port 8000` for a stable local URL. Ctrl+C stops the host. The [reload contract](docs/architecture.md#live-browser-preview) explains how to refresh script parameters while preserving player progress. [Local measurements](docs/verification.md#scene-edit-latency) cover the browser and MCP workflows.
+
+## Using an engine checkout with a game project
+
+Keep the game and engine in separate repositories. For local development, sibling checkouts work: configure Codex's MCP server to run the CLI from the engine checkout and pass the game directory as `--project`. The project lockfile pins the canonical engine repository and full Git commit ID; local filesystem paths are ignored. The engine tools operate on that game project without moving its files into the engine repo. See [the MCP connection setup](docs/mcp.md#connection-and-discovery) and [version resolution design](docs/architecture.md#engine-and-project-repositories).
+
+From the engine checkout, `rgine --project ../game link --engine-path .` creates the pin and local Codex MCP configuration. Use `--update-pin` only when intentionally upgrading the engine commit. A dirty checkout needs the explicit `--allow-engine-override` flag for development work. Mark local browser playtests with `export --development`; release exports require the exact clean commit in `rgine.lock`.
+
+Run `tools/check` for formatting, license review, Clippy, runtime contracts, and MCP integration. Use `tools/build-web` to build the portable browser runtime. For local iteration, `rgine export --development` writes to `.rgine/builds/web` by default; add `--itch` to create `.rgine/builds/itch-html5.zip` with `index.html` at the ZIP root. See the [web and itch.io target](docs/architecture.md#graphics-and-export-targets) and [license policy](docs/architecture.md#dependency-licenses) before adding a dependency.

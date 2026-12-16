@@ -1,0 +1,81 @@
+version = 1
+name = "Pocket Arcade"
+description = "Nine short genre demos. Select 1 to 9. WASD or arrows move, Space acts, R restarts, Escape returns. Run the replay named for each scene."
+entry = "menu"
+actions = ["1","2","3","4","5","6","7","8","9","jump","restart","Escape","start"]
+
+[pixel]
+width = 256
+height = 224
+lock = "expand"
+
+[cook.web]
+png_compression = "high"
+wav_max_hz = 16000
+wav_bits = 8
+
+[cook.android]
+png_compression = "balanced"
+wav_mono = true
+wav_max_hz = 22050
+
+[cook.ios]
+png_compression = "balanced"
+wav_mono = true
+wav_max_hz = 22050
+
+[scenes]
+menu = "menu.json"
+jump = "jump.json"
+push = "push.json"
+aim = "aim.json"
+command = "command.json"
+drive = "drive.json"
+quest = "quest.json"
+leap = "leap.json"
+kart = "kart.json"
+grove = "grove.json"
+
+[tests]
+jump = "jump-route.json"
+push = "push-route.json"
+aim = "aim-route.json"
+command = "command-route.json"
+drive = "drive-route.json"
+quest = "quest-route.json"
+
+leap = "leap-route.json"
+kart = "kart-route.json"
+grove = "grove-route.json"
+
+[assets]
+isles = { path = "isles.rgm" }
+fox = { path = "fox.rgm" }
+shade = { path = "shade.rgm" }
+course = { path = "course.rgm" }
+car = { path = "car.rgm" }
+garden = { path = "garden.rgm" }
+slime = { path = "slime.rgm" }
+pulse = { path = "pulse.rgm" }
+key = { path = "key.rgm" }
+left = {path="left.rgm"}
+middle = {path="middle.rgm"}
+right = {path="right.rgm"}
+atlas = { path = "atlas.png" }
+jump-art = { path = "jump.png" }
+push-art = { path = "push.png" }
+drive-art = { path = "drive.png" }
+command-art = { path = "command.png" }
+quest-art = { path = "quest.png" }
+pop = { path = "pop.wav" }
+clear = { path = "clear.wav" }
+ui-menu = { path = "menu.html" }
+ui-jump = { path = "play.html" }
+ui-push = { path = "play.html" }
+ui-aim = { path = "play.html" }
+ui-command = { path = "play.html" }
+ui-drive = { path = "play.html" }
+ui-quest = { path = "play.html" }
+ui-leap = { path = "play.html" }
+ui-kart = { path = "play.html" }
+ui-grove = { path = "play.html" }

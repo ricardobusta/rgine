@@ -1,0 +1,3 @@
+# Rgine Cargo patch
+
+Rhai 1.27.0 is licensed under MIT OR Apache-2.0. The upstream package lists `smartstring` as a nonoptional dependency even when the `compact_str` backend is selected. Rgine makes `smartstring` optional, keeps it in upstream default features, and changes its `std` propagation to conditional. Rgine disables Rhai default features and explicitly selects the same `std` and random-hash features plus `compact_str`. This keeps the smartstring MPL dependency out of Rgine's resolved license graph while preserving Rhai's upstream default behavior for consumers who select that feature set. The engine test suite exercises the selected script configuration.

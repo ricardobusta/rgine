@@ -1,0 +1,63 @@
+{
+  "id": "title",
+  "version": 1,
+  "spawn": [
+    -3.25,
+    0.93,
+    4.7
+  ],
+  "script": "title.rhai",
+  "fixed_camera": true,
+  "min_horizontal_fov": 68,
+  "required": [
+    "ui-title"
+  ],
+  "entities": [
+    {
+      "id": "terrace",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "components": {
+        "asset": "terrace"
+      }
+    },
+    {
+      "id": "dawn",
+      "position": [
+        -2,
+        1.45,
+        -1
+      ],
+      "components": {
+        "asset": "dawn"
+      },
+      "prefab": "prism"
+    },
+    {
+      "id": "tide",
+      "position": [
+        2,
+        1.45,
+        -1
+      ],
+      "components": {
+        "asset": "tide"
+      },
+      "prefab": "prism"
+    },
+    {
+      "id": "lens",
+      "position": [
+        0,
+        1.52,
+        -5.6
+      ],
+      "components": {
+        "asset": "lens"
+      }
+    }
+  ]
+}

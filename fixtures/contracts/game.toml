@@ -1,0 +1,22 @@
+version = 1
+name = "Rgine contract probes"
+description = "Exercise pointer placement, responsive layout, controlled time and transactional save behavior."
+entry = "board"
+actions = ["bank", "claim", "retry", "bad_transition", "ArrowLeft"]
+
+[scenes]
+board = "board.json"
+bank = "bank.json"
+
+[prefabs]
+piece = "piece.json"
+
+[assets.ui-board]
+path = "board.html"
+
+[assets.click]
+path = "click.wav"
+
+[tests]
+reflow = "reflow.json"
+offline = "offline.json"

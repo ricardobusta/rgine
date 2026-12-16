@@ -1,0 +1,16 @@
+{
+  "seed": 9,
+  "steps": [
+    {"input":{"movement":[0,0],"actions":["8"]},"ticks":1,"expect":{"/scene":"kart"}},
+    {"input":{"movement":[0,1],"actions":[]},"ticks":130,"expect":{"/state/lost":true}},
+    {"input":{"movement":[0,0],"actions":["restart"]},"ticks":1,"expect":{"/state/won":false,"/state/lost":false}},
+    {"input":{"movement":[-1,1],"actions":[]},"ticks":40},
+    {"input":{"movement":[0,1],"actions":[]},"ticks":70,"expect":{"/state/score":1}},
+    {"input":{"movement":[1,1],"actions":[]},"ticks":80},
+    {"input":{"movement":[0,1],"actions":[]},"ticks":20,"expect":{"/state/score":2}},
+    {"input":{"movement":[-1,1],"actions":[]},"ticks":40},
+    {"input":{"movement":[0,1],"actions":[]},"ticks":90,"expect":{"/state/won":true}},
+    {"input":{"movement":[0,0],"actions":["restart"]},"ticks":1,"expect":{"/state/won":false,"/state/lost":false}},
+    {"input":{"movement":[0,0],"actions":["Escape"]},"ticks":1,"expect":{"/scene":"menu"}}
+  ]
+}

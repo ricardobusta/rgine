@@ -1,0 +1,185 @@
+//! Serve a development session directly from registered project inputs.
+use crate::workspace::Workspace;
+use anyhow::{Context, Result, anyhow};
+use rgine_runtime::Project;
+use serde_json::json;
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::SystemTime,
+};
+use tiny_http::{Header, Method, Request, Response, Server};
+
+type Stamp = Option<(PathBuf, SystemTime, u64)>;
+
+fn stamp(workspace: &Workspace, name: &str) -> Stamp {
+    let path = workspace.source(name).ok()?;
+    let meta = fs::metadata(&path).ok()?;
+    Some((path, meta.modified().ok()?, meta.len()))
+}
+
+#[derive(Default)]
+struct Preview {
+    watched: BTreeMap<String, Stamp>,
+    valid_stamps: BTreeMap<String, Stamp>,
+    current: Option<Project>,
+    blobs: BTreeMap<String, Arc<[u8]>>,
+    index: Vec<u8>,
+    revision: String,
+    error: Option<String>,
+}
+
+impl Preview {
+    fn refresh(&mut self, workspace: &Workspace) {
+        if !self.watched.is_empty()
+            && self
+                .watched
+                .iter()
+                .all(|(name, previous)| stamp(workspace, name) == *previous)
+        {
+            return;
+        }
+        // Track even a missing or invalid input so the next save can recover.
+        let mut watched = BTreeMap::new();
+        let result = workspace.snapshot(|| {
+            watched.clear();
+            Project::read_cached(self.current.as_ref(), |name| {
+                let before = stamp(workspace, name);
+                let reuse = before.is_some() && self.valid_stamps.get(name) == Some(&before);
+                watched.insert(name.to_owned(), before);
+                if reuse
+                    && let Some(bytes) = self.current.as_ref().and_then(|p| p.sources.get(name))
+                {
+                    return Ok(bytes.clone());
+                }
+                Ok(fs::read(workspace.source(name)?)?.into())
+            })
+        });
+        self.watched = watched;
+        let project = match result {
+            Ok(project) => project,
+            Err(error) => {
+                self.error = Some(format!("{error:#}"));
+                return;
+            }
+        };
+        let mut blobs = BTreeMap::new();
+        let mut files = BTreeMap::new();
+        for (name, bytes) in &project.sources {
+            let hash = project.source_hash(name).to_hex().to_string();
+            files.insert(name, hash.clone());
+            blobs.insert(hash, bytes.clone());
+        }
+        let stream = match project.stream_plan() {
+            Ok(plan) => plan,
+            Err(err) => {
+                self.error = Some(format!("{err:#}"));
+                return;
+            }
+        };
+        self.index = json!({
+            "stream":stream,
+            "livePreview":true, "name":project.manifest.name, "saveId":project.manifest.save_id,
+            "revision":project.revision, "files":files,
+            "assets":project.manifest.assets, "actions":project.manifest.actions
+        })
+        .to_string()
+        .into_bytes();
+        self.blobs = blobs;
+        self.revision.clone_from(&project.revision);
+        self.current = Some(project);
+        self.valid_stamps.clone_from(&self.watched);
+        self.error = None;
+    }
+}
+
+fn send(req: Request, code: u16, kind: &str, bytes: &[u8]) {
+    let response = Response::from_data(bytes)
+        .with_status_code(code)
+        .with_header(Header::from_bytes("Content-Type", kind).unwrap())
+        .with_header(Header::from_bytes("Cache-Control", "no-store").unwrap())
+        .with_header(Header::from_bytes("X-Content-Type-Options", "nosniff").unwrap())
+        .with_header(Header::from_bytes("Cross-Origin-Resource-Policy", "same-origin").unwrap());
+    // Closing a tab mid-transfer should leave other previews running.
+    let _ = req.respond(response);
+}
+
+pub fn serve(workspace: Workspace, host: &Path, port: u16) -> Result<()> {
+    let host_file = |name: &str| {
+        fs::read(host.join(name)).context("build the browser host with tools/build-web first")
+    };
+    let wasm = host_file("rgine_render_bg.wasm")?;
+    let bindings = host_file("rgine_render.js")?;
+    let mut preview = Preview::default();
+    preview.refresh(&workspace);
+    if let Some(error) = &preview.error {
+        return Err(anyhow!("{error}"));
+    }
+    let server = Server::http(("127.0.0.1", port)).map_err(|error| anyhow!("{error}"))?;
+    let address = server.server_addr().to_string();
+    println!("http://{address}/");
+    for request in server.incoming_requests() {
+        let local = request
+            .headers()
+            .iter()
+            .any(|h| h.field.equiv("Host") && h.value.as_str() == address);
+        if !local || request.method() != &Method::Get {
+            send(request, 403, "text/plain", b"Forbidden");
+            continue;
+        }
+        let path = request
+            .url()
+            .split('?')
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        let (mime, bytes): (&str, &[u8]) = match path.as_str() {
+            "/" | "/index.html" => ("text/html", include_bytes!("../../../web/index.html")),
+            "/player.js" => ("text/javascript", include_bytes!("../../../web/player.js")),
+            "/stream.js" => ("text/javascript", include_bytes!("../../../web/stream.js")),
+            "/controls.js" => (
+                "text/javascript",
+                include_bytes!("../../../web/controls.js"),
+            ),
+            "/preview.js" => ("text/javascript", include_bytes!("../../../web/preview.js")),
+            "/saves.js" => ("text/javascript", include_bytes!("../../../web/saves.js")),
+            "/rgine_render.js" => ("text/javascript", &bindings),
+            "/rgine_render_bg.wasm" => ("application/wasm", &wasm),
+            "/project.json" => {
+                preview.refresh(&workspace);
+                ("application/json", &preview.index)
+            }
+            "/changes" => {
+                preview.refresh(&workspace);
+                if let Some(error) = &preview.error {
+                    send(
+                        request,
+                        200,
+                        "application/json",
+                        json!({"error":error}).to_string().as_bytes(),
+                    );
+                    continue;
+                }
+                if request.url().strip_prefix("/changes?revision=") == Some(&preview.revision) {
+                    send(request, 204, "text/plain", b"");
+                    continue;
+                }
+                ("application/json", &preview.index)
+            }
+            _ => match path
+                .strip_prefix('/')
+                .and_then(|key| preview.blobs.get(key))
+            {
+                Some(bytes) => ("application/octet-stream", bytes),
+                None => {
+                    send(request, 404, "text/plain", b"Missing preview resource");
+                    continue;
+                }
+            },
+        };
+        send(request, 200, mime, bytes);
+    }
+    Ok(())
+}

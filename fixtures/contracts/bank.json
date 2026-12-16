@@ -1,0 +1,6 @@
+{
+  "id": "bank",
+  "version": 1,
+  "script":"bank.rhai",
+  "data":{"baseHours":4,"hoursPerLevel":2,"level":1,"creditsPerSecond":3}
+}

@@ -1,0 +1,108 @@
+# Working on Rgine
+
+Read [the design](docs/design.md), [architecture](docs/architecture.md) and
+[milestone checklist](docs/checklist.md) for the area you are changing.
+The checklist distinguishes implemented behavior from targets. Keep decisions,
+open questions and assumptions in [the interview](docs/interview.md).
+
+## Keep the engine independent
+
+- Rgine is a general-purpose engine. Keep gameplay rules, content, branding,
+  project IDs and service configuration in the game. Never branch in engine
+  code on a particular game, sample, level, title, asset name or repository.
+- Keep personal projects and commercial game references out of every published
+  file. This includes names, inspiration credits, paths, links, screenshots,
+  prompts, reports, tests, fixtures, comments, examples, metadata, binaries,
+  commit messages and release notes. Describe the technical requirement in
+  generic terms. Keep required third-party license notices intact.
+- Keep private comparison notes, scripts, fixtures and results under the
+  ignored root `references/` directory. Keep actual ports in the respective
+  game repositories. Never force-add private or generated files. Never archive
+  the entire working directory for distribution.
+- Engine tests, CI, samples and documentation must stand alone in a fresh
+  checkout. Use original engine-owned demos and synthetic fixtures. Reproduce
+  issues from external projects with minimal independent inputs. No test or
+  build may depend on the presence of another game, local account or secret.
+- Before committing, inspect the staged file list, diff, asset provenance and
+  metadata. Run `python3 tools/check-tree.py --staged` followed by
+  `git diff --cached --check`. Before Git initialization, omit `--staged`.
+  Keep private search terms in ignored `references/private-terms.txt`, one per
+  line. Use `python3 tools/check-tree.py --zip ARCHIVE` for engine sample ZIPs.
+  The scanner supplements human review.
+
+## Projects and agent workflow
+
+- Keep engine and game repositories separate. A shared sibling checkout works
+  for games pinned to the same revision. Resolve the CLI for the requested
+  project explicitly. Keep path and local MCP settings machine-local. Allow
+  separate checkouts for different pins without changing another game's version.
+- Commit the canonical engine repository and full Git commit ID in each
+  game's `rgine.lock`. Never silently switch revisions or substitute a global
+  install. Record explicit overrides and dirty state in development. Release
+  builds require the exact clean pin. Ship only the selected runtime and modules.
+- Treat CLI and MCP as first-class interfaces. Follow [the MCP contract](docs/mcp.md).
+  Expose discoverable schemas, examples, diagnostics and project instructions.
+  Keep source edits scoped, revision-checked, transactional and recoverable.
+  Inspect, plan, validate, apply, preview, replay and measure changes.
+- Keep common scene properties, scripts and HTML/CSS-style HUDs editable in
+  live preview without rebuilding the game. Preserve compatible state and the
+  last working revision on failure. Explain when a restart or rebuild is needed.
+  A future visual editor must share the same formats and validation. Keep
+  agent services out of shipped gameplay and support offline local play.
+
+## Runtime and content
+
+- Use a modular Rust core, bounded scripts, fixed simulation ticks, seeded
+  replay, stable IDs and explicit dependencies. Keep optional systems removable
+  for lean builds. Support small 2D games through demanding 3D workloads.
+  Measure CPU, GPU, memory and package costs before claiming improvements.
+- Default to full drawing-buffer resolution. Retro rendering is opt-in per
+  game with configurable base dimensions, aspect policy and integer scaling.
+  Preserve keyboard, mouse, multi-touch, virtual sticks and buttons, responsive
+  layout and safe areas. Keep genre samples small and the showcase full resolution.
+- Keep scenes, lighting, required assets and streamed dependencies explicit.
+  Release unused CPU and GPU resources on scene changes and dynamic unload.
+  Retain assets only through explicit ownership with observable memory budgets.
+- Version original game assets, import settings and per-target texture, audio
+  and quality profiles in the game. Cook optimized, reproducible outputs for
+  each target. Put caches, staging, exports, captures, logs, profiles, temporary
+  files and edit journals under the game's ignored `.rgine/` directory.
+- Keep migration adapters versioned and test them against original synthetic
+  fixtures. Support Unity, Godot and Unreal through documented source subsets
+  and interchange formats. Preserve IDs and report approximations, unsupported
+  assets and behavior requiring review. **Do not run Unity in batch mode.**
+  Use text assets, existing exports or interactive editor workflows.
+- Keep saves local, transactional, versioned and migration-tested. Use SQLite
+  on native and IndexedDB on web. Isolate platform SDKs behind optional
+  capability interfaces and test doubles. Keep credentials outside client builds.
+
+## Platforms and distribution
+
+- Target Windows, macOS, Linux, Android, iOS and web. Use portable wgpu/WGSL
+  rendering with Vulkan where supported, Metal on Apple targets and WebAssembly
+  with WebGPU and WebGL2 fallback in browsers. Verify each claimed target.
+- For itch.io, produce a self-contained HTML5 ZIP with root `index.html`,
+  relative URLs and required notices. Check the packaged build over HTTP,
+  including input, audio activation and storage. Track hosted iframe validation
+  separately. Never publish on the user's behalf without authorization.
+- Keep Rgine MIT-licensed. Prefer permissive open-source dependencies allowing
+  commercial use and modification without reciprocal source obligations.
+  Check transitive licenses and retain notices. Isolate optional proprietary SDKs.
+- Plan symbol stripping, compact scripts, obfuscation and optional cooked-data
+  encryption by platform. Document key handling and client-side limits.
+  Never promise that a distributed game cannot be inspected.
+
+## Verification
+
+- Run `tools/check` for formatting, license checks, Clippy, native tests,
+  standalone replays and CLI/MCP contracts. Use `tools/cargo` for the local
+  Rust toolchain. Rebuild the CLI when embedded web files change.
+- Run `tools/build-web` after player or renderer changes. Exercise relevant
+  browser checks on both backends. Verify packaged files, visual changes,
+  hot reload and failure recovery at the interface affected by the change.
+- Keep behavioral regressions reproducible with engine-owned scenarios.
+  Record build profile, revision, hardware, backend, resolution, sample count,
+  warmup and timing coverage. Distinguish CPU submission from GPU execution.
+  Report unavailable measurements and untested devices explicitly.
+- Update affected documentation and checklist evidence together. Only mark
+  a milestone complete after every acceptance gate has passed.
