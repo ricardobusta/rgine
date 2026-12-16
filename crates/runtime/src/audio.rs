@@ -24,6 +24,7 @@ pub struct AudioMixer {
     max_voices: usize,
     max_frames_per_voice: usize,
     max_decoded_bytes: usize,
+    master_gain: f32,
     voices: Vec<Voice>,
 }
 
@@ -43,6 +44,7 @@ impl AudioMixer {
             max_voices,
             max_frames_per_voice: 384_000 * 60 * 10,
             max_decoded_bytes: 128 * 1024 * 1024,
+            master_gain: 1.0,
             voices: Vec::with_capacity(max_voices),
         })
     }
@@ -102,8 +104,8 @@ impl AudioMixer {
                 let b = voice.samples[next];
                 let left = a[0] + (b[0] - a[0]) * fraction;
                 let right = a[1] + (b[1] - a[1]) * fraction;
-                frame[0] += left * voice.left;
-                frame[1] += right * voice.right;
+                frame[0] += left * voice.left * self.master_gain;
+                frame[1] += right * voice.right * self.master_gain;
                 voice.cursor += voice.step;
             }
         }
@@ -122,16 +124,32 @@ impl AudioMixer {
     pub fn clear(&mut self) {
         self.voices.clear();
     }
+
+    pub fn set_master_gain(&mut self, gain: f32) -> Result<()> {
+        ensure!(
+            gain.is_finite() && (0.0..=1.0).contains(&gain),
+            "master gain must be in [0,1]"
+        );
+        self.master_gain = gain;
+        Ok(())
+    }
 }
 
 /// Optional CPAL output stream. WAV decoding and channel handoff happen on the
 /// caller. Its bounded channel keeps sample preparation out of the device callback.
 #[cfg(feature = "audio-device")]
 pub struct AudioOutput {
-    sender: SyncSender<Voice>,
+    sender: SyncSender<DeviceCommand>,
     decoded_bytes: Arc<AtomicUsize>,
+    master_gain: Arc<std::sync::atomic::AtomicU32>,
     rate: u32,
     _stream: cpal::Stream,
+}
+
+#[cfg(feature = "audio-device")]
+enum DeviceCommand {
+    Play(Voice),
+    Clear,
 }
 
 #[cfg(feature = "audio-device")]
@@ -150,25 +168,47 @@ impl AudioOutput {
         let rate = supported.sample_rate();
         let config: cpal::StreamConfig = supported.into();
         let format = supported.sample_format();
-        let (sender, receiver) = mpsc::sync_channel::<Voice>(128);
+        let (sender, receiver) = mpsc::sync_channel::<DeviceCommand>(128);
         let decoded_bytes = Arc::new(AtomicUsize::new(0));
+        let master_gain = Arc::new(std::sync::atomic::AtomicU32::new(1.0f32.to_bits()));
         let error = |error| eprintln!("Rgine audio output failed: {error}");
         let stream = match format {
             cpal::SampleFormat::F32 => device.build_output_stream(
                 config,
-                callback::<f32>(receiver, rate, channels, max_voices, decoded_bytes.clone())?,
+                callback::<f32>(
+                    receiver,
+                    rate,
+                    channels,
+                    max_voices,
+                    decoded_bytes.clone(),
+                    master_gain.clone(),
+                )?,
                 error,
                 None,
             )?,
             cpal::SampleFormat::I16 => device.build_output_stream(
                 config,
-                callback::<i16>(receiver, rate, channels, max_voices, decoded_bytes.clone())?,
+                callback::<i16>(
+                    receiver,
+                    rate,
+                    channels,
+                    max_voices,
+                    decoded_bytes.clone(),
+                    master_gain.clone(),
+                )?,
                 error,
                 None,
             )?,
             cpal::SampleFormat::U16 => device.build_output_stream(
                 config,
-                callback::<u16>(receiver, rate, channels, max_voices, decoded_bytes.clone())?,
+                callback::<u16>(
+                    receiver,
+                    rate,
+                    channels,
+                    max_voices,
+                    decoded_bytes.clone(),
+                    master_gain.clone(),
+                )?,
                 error,
                 None,
             )?,
@@ -178,6 +218,7 @@ impl AudioOutput {
         Ok(Self {
             sender,
             decoded_bytes,
+            master_gain,
             rate,
             _stream: stream,
         })
@@ -221,29 +262,50 @@ impl AudioOutput {
             left: gain * angle.cos(),
             right: gain * angle.sin(),
         };
-        match self.sender.try_send(voice) {
+        match self.sender.try_send(DeviceCommand::Play(voice)) {
             Ok(()) => Ok(()),
-            Err(TrySendError::Full(voice)) => {
+            Err(TrySendError::Full(DeviceCommand::Play(voice))) => {
                 self.decoded_bytes
                     .fetch_sub(voice.samples.len() * 8, Ordering::AcqRel);
                 anyhow::bail!("audio command queue is full")
             }
-            Err(TrySendError::Disconnected(voice)) => {
+            Err(TrySendError::Disconnected(DeviceCommand::Play(voice))) => {
                 self.decoded_bytes
                     .fetch_sub(voice.samples.len() * 8, Ordering::AcqRel);
                 anyhow::bail!("audio output stopped")
             }
+            Err(_) => unreachable!("voice submission sends a play command"),
         }
+    }
+
+    pub fn set_master_gain(&self, gain: f32) -> Result<()> {
+        ensure!(
+            gain.is_finite() && (0.0..=1.0).contains(&gain),
+            "master gain must be in [0,1]"
+        );
+        self.master_gain.store(gain.to_bits(), Ordering::Release);
+        Ok(())
+    }
+
+    /// Stop active and already queued voices at the next audio callback.
+    pub fn clear(&self) -> Result<()> {
+        self.sender.try_send(DeviceCommand::Clear).map_err(|error| {
+            anyhow::anyhow!(match error {
+                TrySendError::Full(_) => "audio command queue is full",
+                TrySendError::Disconnected(_) => "audio output stopped",
+            })
+        })
     }
 }
 
 #[cfg(feature = "audio-device")]
 fn callback<T>(
-    receiver: std::sync::mpsc::Receiver<Voice>,
+    receiver: std::sync::mpsc::Receiver<DeviceCommand>,
     rate: u32,
     channels: usize,
     max_voices: usize,
     decoded_bytes: Arc<AtomicUsize>,
+    master_gain: Arc<std::sync::atomic::AtomicU32>,
 ) -> Result<impl FnMut(&mut [T], &cpal::OutputCallbackInfo) + Send + 'static>
 where
     T: cpal::SizedSample + cpal::FromSample<f32>,
@@ -252,8 +314,21 @@ where
     Ok(move |output: &mut [T], _: &cpal::OutputCallbackInfo| {
         // Bound callback work even when the producer filled the handoff queue.
         for _ in 0..8 {
-            let Ok(voice) = receiver.try_recv() else {
+            let Ok(command) = receiver.try_recv() else {
                 break;
+            };
+            let voice = match command {
+                DeviceCommand::Play(voice) => voice,
+                DeviceCommand::Clear => {
+                    let removed = mixer
+                        .voices
+                        .iter()
+                        .map(|voice| voice.samples.len() * 8)
+                        .sum::<usize>();
+                    mixer.clear();
+                    decoded_bytes.fetch_sub(removed, Ordering::AcqRel);
+                    continue;
+                }
             };
             let resident = mixer
                 .voices
@@ -268,6 +343,7 @@ where
                 decoded_bytes.fetch_sub(voice.samples.len() * 8, Ordering::AcqRel);
             }
         }
+        mixer.master_gain = f32::from_bits(master_gain.load(Ordering::Acquire));
         let frames = output.len() / channels;
         let mut block = [[0.0; 2]; 256];
         let before = mixer
@@ -443,6 +519,11 @@ mod tests {
         assert_eq!(out[0][1], 0.0);
         mixer.clear();
         assert_eq!(mixer.active_voices(), 0);
+        mixer.set_master_gain(0.0)?;
+        mixer.play_wav(&wav(8_000, 16, 1, &[16384]), 1.0, 0.0)?;
+        mixer.render(&mut out[..1]);
+        assert_eq!(out[0], [0.0, 0.0]);
+        assert!(mixer.set_master_gain(2.0).is_err());
         Ok(())
     }
 
