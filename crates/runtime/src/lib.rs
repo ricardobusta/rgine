@@ -1,5 +1,7 @@
 //! Shared simulation and project data for Rgine hosts.
 mod assets;
+#[cfg(not(target_arch = "wasm32"))]
+mod audio;
 mod display;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
@@ -10,6 +12,8 @@ mod script;
 mod session;
 
 pub use assets::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub use audio::*;
 pub use display::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::*;
