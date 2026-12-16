@@ -5,6 +5,7 @@ mod audio;
 mod display;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+mod presentation_pool;
 mod project;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod saves;
@@ -17,6 +18,7 @@ pub use audio::*;
 pub use display::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::*;
+pub use presentation_pool::*;
 pub use project::*;
 use script::Script;
 pub use session::*;
