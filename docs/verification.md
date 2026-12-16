@@ -27,6 +27,8 @@ On 2026-12-16, `tools/check` passed formatting, the permissive Cargo license all
 
 ## Asset cooking and memory checks
 
+The browser audio contract spies on decoded buffers and playback starts. Repeated rendering of a frame must not replay its sound event, and one cue decodes once before playback. The probe passes on Chrome WebGPU and WebGL2.
+
 Run `tools/check` for the 100-cycle lease test, budget rejection, six target cook profiles, selective invalidation, corrupt cache recovery and MCP discovery. With a web host built, `python3 tools/test-cook.py` also compares ZIPs from a warmed cache and a fresh copy of the same fixture after removing its generated workspace. Both ZIPs matched byte for byte locally.
 
 For an interactive check, use **F3** or `?stats=1` on the live preview. Every 30 frame intervals the panel shows FPS, p95 frame time, CPU time for simulation plus UI, CPU time for render submission, triangles, CPU residency and GPU asset bytes. WebGPU also reports render pass p95 when timestamp queries are supported. Each result counts positive, zero and missed intervals separately. Only positive intervals enter the percentile. Four asynchronous readback slots bound pending work. The renderer skips samples if all slots are busy. Results may arrive in the next window. Switching scenes, resizing, reloading or hiding the panel discards the old window. WebGL2 and devices without timestamp queries display an explicit unavailable status. Only the preview host serves the panel. Run `node tools/test-arcade.mjs http://127.0.0.1:8732` against the arcade preview to exercise the panel on WebGPU and WebGL2.

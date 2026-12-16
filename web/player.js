@@ -97,11 +97,13 @@ async function start() {
         return false;
     }
     const actions = new Set();
+    const decodedSounds = new Map();
     const controls = virtualControls(hud, action, activateAudio);
     const pointers = [];
     const look = [0, 0];
     let viewport;
     let audio;
+    let lastSoundEvent;
     let scene;
     let lastTime = performance.now();
     let accumulated = 0;
@@ -146,8 +148,17 @@ async function start() {
         if (!audio || !id) return;
         const bytes = game.payload(id);
         if (!bytes) throw Error("Missing audio payload "+id);
+        const path = project.assets[id]?.path;
+        const hash = project.files[path];
+        let decoded = decodedSounds.get(id);
+        if (decoded?.hash !== hash) {
+            decoded = {hash, buffer:audio.decodeAudioData(bytes.slice().buffer)};
+            decodedSounds.set(id,decoded);
+        }
+        const buffer = await decoded.buffer;
+        if (decodedSounds.get(id) !== decoded) return;
         const source = audio.createBufferSource();
-        source.buffer = await audio.decodeAudioData(bytes.buffer);
+        source.buffer = buffer;
         source.connect(audio.destination);
         source.start();
         canvas.dataset.audio = audio.state;
@@ -274,7 +285,15 @@ async function start() {
     function present() {
         const frame = JSON.parse(game.snapshot());
         show(frame);
-        if (frame.sound) playSound(frame.sound).catch(fail);
+        if (frame.sound) {
+            const key = project.revision + ":" + frame.tick + ":" + frame.sound;
+            if (key !== lastSoundEvent) {
+                lastSoundEvent = key;
+                playSound(frame.sound).catch(fail);
+            }
+        } else {
+            lastSoundEvent = undefined;
+        }
         if (frame.checkpoint && saves) {
             canvas.dataset.save = "pending";
             saves.checkpoint(frame.checkpoint).then(() => {
@@ -352,6 +371,10 @@ async function start() {
             } finally { reloading=false; }
             resize();
             project = candidate;
+            for (const [id,sound] of decodedSounds) {
+                const path = project.assets[id]?.path;
+                if (project.files[path] !== sound.hash) decodedSounds.delete(id);
+            }
             meter.reset();
             document.title = project.name;
             if (changed) scene = undefined;
