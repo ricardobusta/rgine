@@ -8,11 +8,15 @@ button{color:#fff6d7;background:#22203ef5;border:2px solid #aaa4db;border-radius
 button:hover,button:focus-visible{background:#45325e;transform:translateY(-2px);border-color:#fff1c3}
 strong{background:var(--ink);color:#231930;font:bold 18px monospace;padding:10px 13px;border-radius:6px}
 em{display:block;color:var(--ink);font:700 11px monospace;text-transform:uppercase;letter-spacing:.12em;margin-top:3px}
+.languages{position:absolute;inset-block-start:10px;inset-inline-end:12px;display:flex;gap:5px}
+.languages button{color:#fff6d7;background:#22203ef5;border:1px solid #aaa4db;border-radius:5px;padding:5px 8px;font:600 12px system-ui;cursor:pointer}
+.languages button[aria-pressed="true"]{background:#59416f;border-color:#fff1c3}
 @media(max-width:780px){button{gap:8px;flex-direction:column;text-align:center;padding:12px 3px}strong{padding:3px 9px}em{font-size:10px}}
 @media(max-height:480px){h1{font-size:32px;margin-bottom:18px}button{font-size:14px;padding:6px}.grid{gap:8px}}
 @media(max-height:400px){section>small{display:none}h1{margin:0 0 12px}button{flex-direction:row;justify-content:center}strong{padding:4px}em{font-size:9px}}
 @media(max-width:380px){.grid{gap:6px}button{font-size:12px}em{letter-spacing:0;font-size:9px}}
 </style>
+<div class="languages" role="group" aria-label="Language"><button data-locale="en">EN</button><button data-locale="ar">AR</button><button data-locale="ja">日本語</button></div>
 <section><small>◆ &nbsp; Nine tiny games &nbsp; ◆</small><h1 data-l10n="sample_title">Pocket Arcade</h1>
 <div class="grid">
 <button data-action="1" style="--ink:#ffb467"><strong>1</strong><span>Cloudstep<em data-l10n="genre_platformer">Platformer</em></span></button>

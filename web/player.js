@@ -7,9 +7,9 @@ const canvas = document.querySelector("canvas");
 const hud = document.querySelector("main");
 const status = document.querySelector("#status");
 const allowedTags = new Set("div section span button strong em br p h1 h2 h3 small label output style".split(" "));
-const allowedAttributes = new Set("style class data-action data-bind data-capture data-release data-visible data-move data-stick data-deadzone data-button data-look data-l10n aria-label role".split(" "));
+const allowedAttributes = new Set("style class data-action data-bind data-capture data-release data-visible data-move data-stick data-deadzone data-button data-look data-l10n data-locale aria-label role".split(" "));
 
-function parseHud(bytes, actions) {
+function parseHud(bytes, actions, localization) {
     const template = document.createElement("template");
     template.innerHTML = new TextDecoder().decode(bytes);
     for (const node of template.content.querySelectorAll("*")) {
@@ -18,6 +18,12 @@ function parseHud(bytes, actions) {
         }
         for (const name of node.getAttributeNames()) {
             if (!allowedAttributes.has(name)) throw Error("Unsupported HUD attribute " + name);
+        }
+        if (node.hasAttribute("data-locale")) {
+            if (node.localName !== "button") throw Error("data-locale must be set on a button");
+            if (!localization?.locales[node.dataset.locale]) {
+                throw Error("HUD selects an unavailable locale " + node.dataset.locale);
+            }
         }
     }
     validateControls(template.content, actions);
@@ -36,6 +42,9 @@ function localizeHud(root, localization, selectedTag) {
     document.documentElement.lang = tag;
     root.lang = tag;
     root.dir = locale.direction;
+    for (const button of root.querySelectorAll("[data-locale]")) {
+        button.setAttribute("aria-pressed", String(button.dataset.locale === tag));
+    }
     for (const element of elements) {
         const key = element.dataset.l10n;
         const message = locale.messages[key] ?? fallback.messages[key];
@@ -61,11 +70,11 @@ async function start() {
     let project = await (await fetchFile("project.json")).json();
     document.title = project.name;
     const requestedLocale = new URL(location.href).searchParams.get("locale");
-    const selectedLocale = project.localization && project.localization.locales[requestedLocale]
+    let selectedLocale = project.localization && project.localization.locales[requestedLocale]
         ? requestedLocale : project.localization?.default;
     function validateMedia(doc, name, bytes) {
         if (Object.entries(doc.assets).some(([id,asset])=>id.startsWith("ui-") && asset.path===name)) {
-            parseHud(bytes,doc.actions);
+            parseHud(bytes,doc.actions,doc.localization);
         }
     }
     const gl = new URL(location.href).searchParams.get("backend") === "webgl2";
@@ -229,6 +238,12 @@ async function start() {
         hud.addEventListener(type, event => held.delete(event.pointerId));
     }
     hud.addEventListener("click", event => {
+        const locale = event.target.closest("[data-locale]");
+        if (locale) {
+            selectedLocale = locale.dataset.locale;
+            localizeHud(hud, project.localization, selectedLocale);
+            return;
+        }
         const button = event.target.closest("[data-action]");
         if (!button) return;
         if (button.hasAttribute("data-button") && event.detail > 0) return;
@@ -289,7 +304,7 @@ async function start() {
             scene = frame.scene;
             const layout = game.payload("ui-" + scene);
             hud.replaceChildren();
-            if (layout) hud.append(parseHud(layout, project.actions));
+            if (layout) hud.append(parseHud(layout, project.actions, project.localization));
             localizeHud(hud, project.localization, selectedLocale);
             if (hud.querySelector("[data-capture],[data-release]") && document.pointerLockElement === canvas) {
                 document.exitPointerLock();

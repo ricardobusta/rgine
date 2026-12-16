@@ -234,5 +234,28 @@ try {
             "missing locale key should use the configured fallback catalog");
         await page.close();
     }
+    const switchPage=await browser.newPage({viewport:{width:768,height:672}});
+    switchPage.setDefaultTimeout(6000);
+    await switchPage.addInitScript(()=>{
+        let frame,now;
+        window.requestAnimationFrame=callback=>{frame=callback;};
+        window.advance=async ticks=>{
+            if(now===undefined){now=performance.now();performance.now=()=>now;}
+            while(ticks-->0){now+=1000/60;await frame(now);}
+        };
+    });
+    await switchPage.goto(base+"/");
+    await switchPage.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
+    await switchPage.evaluate(()=>window.advance(2));
+    await switchPage.locator('[data-locale="ar"]').click();
+    assert.equal(await switchPage.locator("h1").textContent(),"أركيد الجيب");
+    assert.equal(await switchPage.locator('[data-locale="ar"]').getAttribute("aria-pressed"),"true");
+    await switchPage.locator('[data-action="1"]').click();
+    await switchPage.evaluate(()=>window.advance(2));
+    await switchPage.locator(".top [data-action=Escape]").click();
+    await switchPage.evaluate(()=>window.advance(2));
+    assert.equal(await switchPage.locator("h1").textContent(),"أركيد الجيب",
+        "the selected locale should survive scene changes");
+    await switchPage.close();
     console.log("Arabic RTL, Japanese CJK and per-key fallback passed");
 } finally {await browser?.close();server?.close();}
