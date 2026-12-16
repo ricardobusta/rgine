@@ -1,5 +1,7 @@
 # Rgine
 
+[![Engine checks](https://github.com/ricardobusta/rgine/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/ricardobusta/rgine/actions/workflows/check.yml)
+
 Rgine is an AI-first game engine. Codex or another MCP client should be able to inspect a project, make reviewed changes, preview them, run standalone scenarios, profile performance, and export a build. The runtime is written in Rust and is designed to grow from small 2D projects to high-end 3D workloads through optional modules and platform profiles.
 
 The engine owns its schemas, fixtures, samples, documentation, and tests. The design documents record proposed defaults and open decisions. Read the [contributor and agent rules](AGENTS.md) before changing the engine.
