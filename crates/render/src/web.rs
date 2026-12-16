@@ -197,6 +197,9 @@ impl Player {
             "residentBytes":self.game.assets.resident_bytes(),
             "transferBytes":self.game.project.transfer_bytes(),
             "triangles":self.renderer.submitted_triangles(&self.game),
+            "meshDrawCalls":self.renderer.mesh_draw_calls,
+            "meshInstances":self.renderer.mesh_instances,
+            "instanceUploadBytes":self.renderer.instance_upload_bytes,
             "scene":self.game.frame.scene,
         })
         .to_string()

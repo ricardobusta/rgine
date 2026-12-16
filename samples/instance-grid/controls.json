@@ -1,0 +1,11 @@
+{
+  "seed": 31,
+  "steps": [
+    {"input":{"actions":[]},"ticks":1,"expect":{"/state/tick":1,"/state/frozen":false,"/state/hideFirstRow":false}},
+    {"input":{"actions":["freeze"]},"ticks":1,"expect":{"/state/tick":1,"/state/frozen":true}},
+    {"input":{"actions":[]},"ticks":30,"expect":{"/state/tick":1}},
+    {"input":{"actions":["hide_row"]},"ticks":1,"expect":{"/state/hidden/instance-0":true,"/state/hidden/instance-15":true}},
+    {"input":{"actions":["hide_row"]},"ticks":1,"expect":{"/state/hidden/instance-0":false,"/state/hidden/instance-15":false}},
+    {"input":{"actions":["freeze"]},"ticks":1,"expect":{"/state/frozen":false,"/state/tick":2}}
+  ]
+}

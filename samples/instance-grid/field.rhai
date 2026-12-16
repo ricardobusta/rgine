@@ -1,0 +1,28 @@
+fn update(state, event) {
+    if event.phase == "enter" {
+        state = #{tick:0, instanceCount:256, frozen:false, hideFirstRow:false, hidden:#{}};
+    }
+    if event.phase == "step" && "freeze" in event.input.actions {
+        state.frozen = !state.frozen;
+    }
+    if event.phase == "step" && "hide_row" in event.input.actions {
+        state.hideFirstRow = !state.hideFirstRow;
+    }
+    if event.phase == "step" && !state.frozen {
+        state.tick += 1;
+    }
+
+    let poses = #{};
+    for i in 0..state.instanceCount {
+        let column = i % 16;
+        let row = i / 16;
+        let x = column.to_float() * 1.1 - 8.25;
+        let z = -4.0 - row.to_float() * 1.1;
+        let bob = sin(state.tick.to_float() * 0.035 + i.to_float() * 0.13) * 0.12;
+        let yaw = (state.tick * 2 + i * 17) % 360;
+        let id = "instance-" + i.to_string();
+        if i < 16 { state.hidden[id] = state.hideFirstRow; }
+        poses[id] = [x, bob, z, yaw.to_float()];
+    }
+    #{state:state, poses:poses}
+}

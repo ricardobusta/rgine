@@ -30,6 +30,18 @@ impl Offscreen {
         self.renderer.gpu_assets()
     }
 
+    pub fn mesh_draw_calls(&self) -> u32 {
+        self.renderer.mesh_draw_calls
+    }
+
+    pub fn mesh_instances(&self) -> u32 {
+        self.renderer.mesh_instances
+    }
+
+    pub fn instance_upload_bytes(&self) -> u64 {
+        self.renderer.instance_upload_bytes
+    }
+
     pub fn timestamps_supported(&self) -> bool {
         self.readback.is_some()
     }

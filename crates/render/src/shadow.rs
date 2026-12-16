@@ -135,7 +135,6 @@ impl Renderer {
     pub(super) fn cast_shadows(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        game: &Session,
         mut uniforms: [[f32; 4]; 12],
         timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) {
@@ -158,6 +157,6 @@ impl Renderer {
             ..Default::default()
         });
         pass.set_pipeline(&self.shadow_pipeline);
-        self.geometry(&mut pass, game, &caster.bindings);
+        self.geometry(&mut pass, &caster.bindings);
     }
 }
