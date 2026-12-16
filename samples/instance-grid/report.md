@@ -1,20 +1,23 @@
 # Instance Grid profile
 
 Measured 2026-12-16 on an Apple M3 Max with the release CLI, Metal offscreen
-renderer, and a 1280 × 720 target. The run used seed 31, 30 warmup frames, and
-300 measured frames from the 256-entity moving-mesh sample at revision
-`aa74017d2d6effe3d5f97bacdda330143d5cba2eab06fba23923b4f08dfaafb2`.
+renderer, and a 1280 × 720 target. The run used seed 31, 120 warmup frames, and
+100,000 measured frames from the 256-entity moving-mesh sample at project
+revision `aa74017d2d6effe3d5f97bacdda330143d5cba2eab06fba23923b4f08dfaafb2`.
+The renderer source was at engine commit `bf97560`. The run completed in 67.9
+seconds.
 
 | Measurement | Result |
 | --- | ---: |
-| CPU simulation/script update median / p95 | 0.602 / 0.621 ms |
-| CPU render submission median / p95 | 0.052 / 0.061 ms |
+| CPU simulation/script update median / p95 | 0.613 / 0.632 ms |
+| CPU render submission median / p95 | 0.058 / 0.065 ms |
 | GPU render-pass median / p95 | 0.188 / 0.195 ms |
-| GPU timestamp coverage | 300 / 300 frames |
+| GPU timestamp coverage | 100,000 / 100,000 frames |
 | Main-view mesh draw calls | 2 |
 | Visible mesh instances | 256 |
 | Changed transform upload per frame | 5,120 bytes |
 | Submitted triangles, including the ground | 3,084 |
+| Peak resident CPU asset counter | 1,600 bytes |
 | GPU asset payload at peak | 7,732 bytes |
 | Geometry / pose buffers | 2,592 / 5,140 bytes |
 
@@ -24,7 +27,10 @@ mesh. Freezing the sample produces zero transform upload; hiding the first row
 compacts the active list to 240 instances and uploads 4,800 bytes while they
 move. The browser probe checks those counters on WebGPU and WebGL2.
 
-This is one short desktop workload. It does not establish a speedup against a
-previous renderer, mobile performance, long-session memory behavior, thermal
-limits, or production-scene budgets. The sustained physical-device check and a
-bounded transient-effects pool remain open.
+The declared resident CPU asset counter stayed at 1,600 bytes and the GPU
+payload counter stayed at 7,732 bytes across the measured frames. This is an
+unpaced desktop throughput run, not a thermally representative game session. It
+does not establish a speedup against a previous renderer, mobile performance,
+scene-transition memory behavior, thermal limits, or production-scene budgets.
+The bounded transient presentation pool is implemented and tested; mobile
+device and suspend/resume validation remain open.
