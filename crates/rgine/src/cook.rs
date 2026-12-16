@@ -282,7 +282,7 @@ pub fn test_project(
     target: Option<CookTarget>,
     progress: &Progress,
 ) -> Result<Value> {
-    use std::{cell::Cell, rc::Rc};
+    use std::sync::Mutex;
     let tick = |done, total| progress.step("replay", done, total);
     let route = project
         .tests
@@ -302,22 +302,24 @@ pub fn test_project(
     );
     let index = serde_json::from_slice(&data)?;
     let cache = path.parent().context("missing cache directory")?.to_owned();
-    let reads = Rc::new(Cell::new((0u64, 0u64)));
+    let reads = Arc::new(Mutex::new((0u64, 0u64)));
     let counters = reads.clone();
-    let player = Project::from_bundle(&index, move |key| {
-        let file = cache.join(format!("{}.blob", key.to_hex()));
-        ensure!(
-            file.symlink_metadata()?.is_file(),
-            "expected a regular cooked blob"
-        );
-        let data = fs::read(file)?;
-        let (n, total) = counters.get();
-        counters.set((n + 1, total + data.len() as u64));
-        Ok(data.into())
-    })?;
-    let mut output = rgine_runtime::replay_with_progress(player, scenario, &route, seed, tick)?;
+    let player =
+        rgine_runtime::BundlePlayer::open(&index, seed.unwrap_or(route.seed), move |key| {
+            let file = cache.join(format!("{}.blob", key.to_hex()));
+            ensure!(
+                file.symlink_metadata()?.is_file(),
+                "expected a regular cooked blob"
+            );
+            let data = fs::read(file)?;
+            let mut totals = counters.lock().unwrap();
+            totals.0 += 1;
+            totals.1 += data.len() as u64;
+            Ok(data.into())
+        })?;
+    let mut output = player.replay(scenario, &route, tick)?;
     output["cook"] = report;
-    let (count, bytes) = reads.get();
+    let (count, bytes) = *reads.lock().unwrap();
     output["bundleReads"] = json!({"count":count,"bytes":bytes});
     Ok(output)
 }

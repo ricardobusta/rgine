@@ -2,6 +2,7 @@ use super::*;
 use rgine_runtime::{Input, Project};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
+mod decode;
 mod timing;
 use timing::GpuTimer;
 
@@ -37,6 +38,7 @@ fn read_project(
     files: &js_sys::Map,
     previous: Option<&Project>,
     index: &str,
+    decoded: Option<js_sys::Map>,
 ) -> Result<Project, JsError> {
     let index = serde_json::from_str(index)?;
     let mut project = Project::read_indexed(previous, Some(&index), |path| {
@@ -55,18 +57,29 @@ fn read_project(
     })
     .map_err(js_error)?;
     supply(&mut project, files).map_err(js_error)?;
+    if let Some(batch) = decoded {
+        project.defer_decoding();
+        decode::supply(&mut project, &batch)?;
+    }
     Ok(project)
 }
 
 fn load_error(error: anyhow::Error) -> JsValue {
     let message = js_sys::Error::new(&format!("{error:#}"));
-    if let Some(request) = error.downcast_ref::<rgine_runtime::AssetRequest>() {
-        let paths = request
-            .0
+    let request = error
+        .downcast_ref::<rgine_runtime::AssetRequest>()
+        .map(|request| ("assetPaths", &request.0))
+        .or_else(|| {
+            error
+                .downcast_ref::<rgine_runtime::DecodeRequest>()
+                .map(|request| ("decodePaths", &request.0))
+        });
+    if let Some((key, requested)) = request {
+        let paths = requested
             .iter()
             .map(|s| JsValue::from_str(s))
             .collect::<js_sys::Array>();
-        let _ = js_sys::Reflect::set(&message, &"assetPaths".into(), &paths);
+        let _ = js_sys::Reflect::set(&message, &key.into(), &paths);
     }
     message.into()
 }
@@ -81,8 +94,9 @@ impl Player {
         webgl: bool,
         index: &str,
         profile: bool,
+        decoded: Option<js_sys::Map>,
     ) -> Result<Player, JsValue> {
-        let project = read_project(&files, None, index)?;
+        let project = read_project(&files, None, index, decoded)?;
         let game = Session::start(project, seed).map_err(load_error)?;
         let instance = wgpu::util::new_instance_with_webgpu_detection(&wgpu::InstanceDescriptor {
             backends: if webgl {
@@ -196,12 +210,21 @@ impl Player {
         supply(&mut self.game.project, &files).map_err(js_error)
     }
 
+    pub fn supply_decoded(&mut self, files: js_sys::Map) -> Result<(), JsError> {
+        decode::supply(&mut self.game.project, &files)
+    }
+
     pub fn cancel_transfers(&mut self) {
         self.game.project.discard_transfers();
     }
 
-    pub fn reload(&mut self, changed: js_sys::Map, index: &str) -> Result<(), JsValue> {
-        let candidate = read_project(&changed, Some(&self.game.project), index)?;
+    pub fn reload(
+        &mut self,
+        changed: js_sys::Map,
+        index: &str,
+        decoded: Option<js_sys::Map>,
+    ) -> Result<(), JsValue> {
+        let candidate = read_project(&changed, Some(&self.game.project), index, decoded)?;
         self.game.reload(candidate).map_err(load_error)
     }
 

@@ -51,6 +51,12 @@ fn safe_repository(repository: &str) -> Option<String> {
 fn main() {
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest directory"));
     let root = manifest.ancestors().nth(2).unwrap_or(&manifest);
+    // Invalidate binaries built before Git initialization or the first commit.
+    if root.join(".git").exists() {
+        track_git_metadata(root);
+    } else {
+        println!("cargo:rerun-if-changed={}", root.join(".git").display());
+    }
     let identity = git_text(root, &["rev-parse", "--show-toplevel"]).and_then(|root_text| {
         let root = PathBuf::from(root_text);
         let repository = safe_repository(&git_text(&root, &["remote", "get-url", "origin"])?)?;
@@ -60,7 +66,6 @@ fn main() {
             return None;
         }
 
-        track_git_metadata(&root);
         let dirty_hash = dirty_hash(&root);
         Some((repository, commit, dirty_hash))
     });
@@ -94,11 +99,12 @@ fn track_git_metadata(root: &Path) {
             }
         }
     }
-    for key in ["HEAD", "index", "packed-refs"] {
+    for key in ["HEAD", "index", "config", "packed-refs"] {
         if let Some(path) = git_text(
             root,
             &["rev-parse", "--path-format=absolute", "--git-path", key],
-        ) {
+        ) && (key != "packed-refs" || Path::new(&path).exists())
+        {
             println!("cargo:rerun-if-changed={path}");
         }
     }

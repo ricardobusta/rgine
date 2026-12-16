@@ -12,6 +12,7 @@ REQUIRED = {
     "index.html",
     "player.js",
     "stream.js",
+    "decode.js",
     "controls.js",
     "saves.js",
     "rgine_render.js",

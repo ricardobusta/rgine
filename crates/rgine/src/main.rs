@@ -70,8 +70,9 @@ enum Command {
         itch: bool,
         #[arg(long)]
         output: Option<PathBuf>,
-        #[arg(long, default_value = "target/web-host")]
-        host: PathBuf,
+        /// Defaults to the engine checkout's target/web-host.
+        #[arg(long)]
+        host: Option<PathBuf>,
     },
     /// Serve MCP tools and project resources over stdio.
     Mcp {
@@ -83,8 +84,9 @@ enum Command {
     Preview {
         #[arg(long, default_value_t = 0)]
         port: u16,
-        #[arg(long, default_value = "target/web-host")]
-        host: PathBuf,
+        /// Defaults to the engine checkout's target/web-host.
+        #[arg(long)]
+        host: Option<PathBuf>,
     },
     /// Pin this project to an engine checkout and configure its local Codex MCP server.
     Link {
@@ -166,6 +168,15 @@ fn main() -> Result<()> {
     } else {
         toolchain::verify_project(&workspace.0, args.allow_engine_override, is_release_export)?
     };
+    let web_host = |host: Option<PathBuf>| {
+        host.unwrap_or_else(|| {
+            engine_status["sourceRoot"]
+                .as_str()
+                .map(PathBuf::from)
+                .unwrap_or_else(toolchain::source_checkout_default)
+                .join("target/web-host")
+        })
+    };
     let result = match args.command {
         Command::Validate => {
             let project = rgine_runtime::Session::start(workspace.load()?, 0)?.project;
@@ -209,13 +220,12 @@ fn main() -> Result<()> {
         }
         Command::Mcp { host } => {
             eprintln!("Rgine engine selection: {engine_status}");
-            let host = host
-                .unwrap_or_else(|| toolchain::source_checkout_default().join("target/web-host"));
+            let host = web_host(host);
             return mcp::serve(workspace, engine_status, args.allow_engine_override, host);
         }
         Command::Preview { host, port } => {
             eprintln!("Rgine engine selection: {engine_status}");
-            return preview::serve(workspace, &host, port);
+            return preview::serve(workspace, &web_host(host), port);
         }
         Command::Cook { target } => {
             let mut result = cook::run(&workspace, &workspace.load()?, target)?.report;
@@ -233,7 +243,7 @@ fn main() -> Result<()> {
                 workspace.0.join(".rgine/builds").join(name)
             });
             export::WebBuild {
-                host: &host,
+                host: &web_host(host),
                 output: &output,
                 development,
                 itch,

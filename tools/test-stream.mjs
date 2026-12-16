@@ -20,6 +20,28 @@ try {
     for(const backend of ["default","webgl2"]) {
         const page=await browser.newPage();
         page.setDefaultTimeout(6500);
+        await page.addInitScript(()=>{
+            window.decoding={active:0,hold:false,held:false,results:[]};
+            window.Worker=class extends Worker {
+                constructor(...args){
+                    super(...args);
+                    decoding.active++;
+                    this.addEventListener("message",event=>{
+                        if(!event.data.batch)return;
+                        for(const [path,[hash,data]] of event.data.batch){
+                            decoding.results.push([path,hash,data.constructor.name,data.byteLength]);
+                        }
+                        // Hold delivery after the real decoder completed, so that
+                        // cancellation can reliably race the scene handoff.
+                        if(decoding.hold){
+                            decoding.held=true;
+                            event.stopImmediatePropagation();
+                        }
+                    });
+                }
+                terminate(){decoding.active--;super.terminate();}
+            };
+        });
         const requests=[], errors=[];
         page.on("pageerror",e=>errors.push(String(e)));
         page.on("request",request=>{
@@ -45,6 +67,9 @@ try {
             const panel=page.locator("#asset-transfer");
             const title=page.locator('[data-bind="title"]');
             await menu.waitFor();
+            const startupDecode=await page.evaluate(()=>decoding);
+            assert.equal(startupDecode.active,0);
+            assert.deepEqual(startupDecode.results,[["atlas.png",index.files["atlas.png"],"Uint8Array",512*448*4]]);
             assert.deepEqual(new Set(requests),expected);
             assert.equal(requests.length,expected.size,"duplicate startup fetches");
             for(const path of ["course.rgm","car.rgm","jump.png","play.html","pop.wav","clear.wav"]){
@@ -54,6 +79,16 @@ try {
             assert.equal(index.stream.bootstrapBytes,startup);
             assert.equal(index.stream.bootstrapFiles,requests.length);
             assert(startup<total/4);
+            await page.evaluate(()=>{decoding.hold=true;});
+            await page.keyboard.press("1");
+            await page.waitForFunction(()=>decoding.held);
+            await panel.waitFor();
+            assert(await menu.isVisible());
+            await page.keyboard.press("Escape");
+            await panel.waitFor({state:"detached"});
+            assert.equal(await page.evaluate(()=>decoding.active),0,"cancel releases worker");
+            assert(await menu.isVisible());
+            await page.evaluate(()=>{decoding.hold=false;});
             await page.keyboard.press("8");
             await panel.waitFor();
             assert(await menu.isVisible(),"old scene must be present until commit");
@@ -88,8 +123,16 @@ try {
             await page.getByText("Ridge Rush",{exact:true}).waitFor();
             assert.equal(count(car),previous+1,"re-entry must request the evicted car");
             assert.equal(attempts,4);
+            const done=await page.evaluate(()=>decoding);
+            assert.equal(done.active,0);
+            const meshes=done.results.filter(([path])=>path==="course.rgm");
+            assert.equal(meshes.length,2,"corrupt and cancelled downloads never reach the decoder");
+            const source=await readFile(join(directory,course));
+            const stride=source.subarray(0,4).toString()==="RGM1"?24:32;
+            for (const result of meshes) assert.deepEqual(result,
+                ["course.rgm",course,"Float32Array",(source.length-4)/stride*32]);
             assert.deepEqual(errors,[]);
-            console.log(backend, startup,"of",total,"content bytes at startup, cancellation, retry, eviction and re-entry passed");
+            console.log(backend, startup,"of",total,"content bytes at startup, worker PNG and mesh decode, cancellation, retry, eviction and re-entry passed");
         } catch(error) {
             console.error(errors,await page.locator("body").innerText());
             throw error;

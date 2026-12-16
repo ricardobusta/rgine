@@ -17,6 +17,19 @@ The 396-tick walk passed eight assertions, including acquisition of the overlook
 
 The [local ZIP](.rgine/builds/verdant-lighting.zip) passed CRC, path, count and size checks. All 25 entries matched the browser build byte for byte. Hosting inside itch.io remains unverified. Local captures show [Metal](.rgine/captures/atmosphere.png), [WebGPU](.rgine/captures/browser-webgpu.png) and [WebGL2](.rgine/captures/browser-webgl2.png).
 
+## Browser decoding
+
+On 2026-12-16 the [decoder probe](../../tools/test-decode.mjs) ran against an extracted development ZIP built from the same project revision with local engine changes on `a5854242321f`. The archive had 26 entries, 19,218,011 bytes compressed and 39,019,359 bytes expanded. Its SHA-256 was `f4ee0beee2b08de215b2b7cb1dad41a438c39414d4015acddd25ae9984d7a71f`.
+
+On an Apple M3 Max running macOS and headless Chrome 159.0.8154.107 at 1280 × 720, each of three fresh browser launches loaded the same scene in each mode, with no warmup. An 8 ms timer sampled event loop gaps from page initialization until the first frame was ready to draw. The table gives the median of the three largest gaps, one maximum per run. Each backend ran the modes in the order shown, so caching may affect the comparison.
+
+| Backend | No worker API | Worker | Worker creation blocked |
+| --- | ---: | ---: | ---: |
+| WebGPU | 125.1 ms | 52.3 ms | 155.9 ms |
+| WebGL2 | 181.9 ms | 64.5 ms | 188.2 ms |
+
+The worker returned 40,022,496 bytes of pixels and vertices per run. The main thread processed 13–14 timer callbacks during each 102–109 ms worker operation. At zero simulation ticks all three modes produced byte-identical screenshots within each backend. The gaps include other startup work and say nothing about GPU time or total load time. The blocked case incurs an attempted worker launch and local buffer staging. Hosted iframe behavior and mobile performance remain unverified.
+
 ## Native Metal profile
 
 Apple M3 Max, macOS, release CLI, seed 73, 1280 × 720 offscreen, 60 warmup ticks. The [short profile](.rgine/profiles/atmosphere-walk.json) measured a full route cycle. The [long profile](.rgine/profiles/atmosphere.json) crossed the 2,048-frame query batch boundary. Profiles loop the replay when it ends.

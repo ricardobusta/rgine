@@ -14,12 +14,24 @@ try {
     await cp("fixtures/contracts", root, {recursive:true, filter:path => !path.endsWith(".rgine")});
     const extra=join(root,"later.bin");
     await writeFile(extra,"inactive");
+    const mesh=join(root,"triangle.rgm");
+    const triangle=width=>{
+        const data=Buffer.alloc(4+3*24);
+        data.write("RGM1");
+        data.writeFloatLE(width,4+24);
+        data.writeFloatLE(1,4+48+4);
+        return data;
+    };
+    await writeFile(mesh,triangle(1));
     const manifest=join(root,"game.toml");
-    await writeFile(manifest,await readFile(manifest,"utf8")+'\n[assets.later]\npath="later.bin"\n');
+    await writeFile(manifest,await readFile(manifest,"utf8")+
+        '\n[assets.later]\npath="later.bin"\n[assets.triangle]\npath="triangle.rgm"\n');
     const bank=join(root,"bank.json");
     await writeFile(bank,JSON.stringify({...JSON.parse(await readFile(bank,"utf8")),required:["later"]}));
     const path = join(root, "board.json");
     const board = JSON.parse(await readFile(path, "utf8"));
+    board.required.push("triangle");
+    await writeFile(path,JSON.stringify(board));
     const resize = async columns => {
         board.data.columns = columns;
         await writeFile(path, JSON.stringify(board));
@@ -35,6 +47,18 @@ try {
         const page = await browser.newPage({viewport:{width:400,height:800}});
         const errors = [];
         page.on("pageerror", error => errors.push(String(error)));
+        await page.addInitScript(()=>{
+            window.decodedWidths=[];
+            window.Worker=class extends Worker {
+                constructor(...args){
+                    super(...args);
+                    this.addEventListener("message",event=>{
+                        const mesh=event.data.batch?.get("triangle.rgm");
+                        if(mesh)window.decodedWidths.push(mesh[1][8]);
+                    });
+                }
+            };
+        });
         await page.goto(first.value + "?backend=" + mode);
         const waitCenter = expected => page.waitForFunction(
             value => document.querySelector("[data-bind=centerX]")?.innerText === String(value),
@@ -65,6 +89,17 @@ try {
         assert(!index.stream.bootstrap.includes("later.bin"));
         await page.waitForResponse(response=>response.url().endsWith("revision="+index.revision)&&response.status()===204);
         assert.equal(transfers,22,"inactive asset should remain deferred during reload");
+        const width=mode==="default"?1:2;
+        assert.deepEqual(await page.evaluate(()=>window.decodedWidths),[width],
+            "parameter edits should reuse the resident mesh");
+        const edited=page.waitForResponse(async response=>response.url().includes("/changes?") &&
+            response.status()===200 && (await response.json()).files?.["triangle.rgm"]!==index.files["triangle.rgm"]);
+        await writeFile(mesh,triangle(width+1));
+        const revision=(await (await edited).json()).revision;
+        await page.waitForResponse(response=>response.url().endsWith("revision="+revision)&&response.status()===204);
+        assert.deepEqual(await page.evaluate(()=>window.decodedWidths),[width,width+1]);
+        assert.equal(transfers,23,"a changed mesh should transfer once");
+        await waitCenter(350);
         const script = join(root, "board.rhai");
         const source = await readFile(script, "utf8");
         await writeFile(script, source.replace("state.centerX = left", "state.centerX = 1 + left"));

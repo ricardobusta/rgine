@@ -1,5 +1,48 @@
 // Network fetches happen outside the simulation. Only content hashes are URLs.
 // WebAssembly verifies each digest before an input or a reload can commit.
+import {decoder_module, decode_media} from "./rgine_render.js";
+
+let workersAvailable = typeof Worker !== "undefined";
+
+async function decodeBatch(paths, sources, signal) {
+    signal?.throwIfAborted();
+    const entries = paths.map(path=>{
+        const bytes = sources.get(path);
+        if (!bytes) throw Error("Missing verified source for "+path);
+        return [path,bytes];
+    });
+    if (workersAvailable) {
+        let worker, abort;
+        try {
+            const response = await new Promise((resolve,reject)=>{
+                worker = new Worker(new URL("./decode.js",import.meta.url),{type:"module",name:"rgine-decode"});
+                abort = ()=>reject(signal.reason);
+                signal?.addEventListener("abort",abort,{once:true});
+                worker.onmessage = ({data})=>resolve(data);
+                worker.onerror = event=>{
+                    event.preventDefault();
+                    reject(Error(event.message || "Worker startup failed"));
+                };
+                worker.onmessageerror = ()=>reject(Error("Worker message failed"));
+                // Preserve the verified inputs for startup/reload retries.
+                worker.postMessage({module:decoder_module(),entries});
+            });
+            signal?.throwIfAborted();
+            if (response.error) throw Object.assign(Error(response.error),{mediaError:true});
+            return response.batch;
+        } catch (error) {
+            signal?.throwIfAborted();
+            if (error.mediaError) throw error;
+            workersAvailable = false;
+            console.warn("Decoder worker unavailable, using local Wasm",error);
+        } finally {
+            if (abort) signal?.removeEventListener("abort",abort);
+            worker?.terminate();
+        }
+    }
+    return new Map(entries.map(([path,bytes])=>[path,decode_media(path,bytes)]));
+}
+
 export function indexFor(project) {
     return JSON.stringify({files:project.files, grids:project.stream.grids, materialGrids:project.stream.materialGrids ?? {}});
 }
@@ -44,10 +87,18 @@ export async function fetchBatch(project, paths, signal, validate) {
 export async function prepare(project, initial, validate, apply) {
     const batch = await fetchBatch(project, initial, undefined, validate);
     const index = indexFor(project);
+    // Without worker support the runtime can decode directly into its own heap.
+    const decoded = workersAvailable ? new Map() : undefined;
     for (;;) {
         try {
-            return await apply(batch,index);
+            return await apply(batch,index,decoded);
         } catch (error) {
+            if (decoded && error.decodePaths?.length) {
+                if (error.decodePaths.some(path=>decoded.has(path))) throw error;
+                const media = await decodeBatch(error.decodePaths,batch);
+                for (const [path,result] of media) decoded.set(path,result);
+                continue;
+            }
             const paths = error.assetPaths;
             if (!paths?.length || paths.some(name=>batch.has(name))) throw error;
             const extra = await fetchBatch(project, paths, undefined, validate);
@@ -82,6 +133,7 @@ export async function transfer(game, project, input, request, validate, controll
         }
     };
     const timer = setTimeout(show,180);
+    const sources = new Map();
     const stop = () => controller.abort();
     window.addEventListener("pagehide",stop);
     try {
@@ -89,17 +141,27 @@ export async function transfer(game, project, input, request, validate, controll
             message.textContent = "Loading assets…";
             retry.hidden = true;
             try {
-                const loaded = await fetchBatch(project,request.assetPaths,signal,validate);
-                signal.throwIfAborted();
-                game.supply(loaded);
+                if (request.decodePaths?.length) {
+                    const media = await decodeBatch(request.decodePaths,sources,signal);
+                    signal.throwIfAborted();
+                    game.supply_decoded(media);
+                    for (const path of request.decodePaths) sources.delete(path);
+                } else {
+                    const loaded = await fetchBatch(project,request.assetPaths,signal,validate);
+                    signal.throwIfAborted();
+                    game.supply(loaded);
+                    for (const [path,bytes] of loaded) sources.set(path,bytes);
+                }
                 game.step(input);
                 return true;
             } catch (error) {
                 if (signal.aborted) break;
-                if (error.assetPaths?.length) {
+                if (error.assetPaths?.length || error.decodePaths?.length) {
                     request = error;
                     continue;
                 }
+                sources.clear();
+                game.cancel_transfers();
                 show();
                 message.textContent = String(error);
                 await new Promise(resolve => {
@@ -112,7 +174,6 @@ export async function transfer(game, project, input, request, validate, controll
                 });
                 if (signal.aborted) break;
                 // Begin a retry from the unmodified session even on a later batch.
-                game.cancel_transfers();
                 try {
                     game.step(input);
                     return true;

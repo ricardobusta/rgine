@@ -244,6 +244,10 @@ fn local_engine_path(project: &Path) -> Result<Option<PathBuf>> {
 }
 
 pub fn verify_project(project: &Path, allow_override: bool, require_pin: bool) -> Result<Value> {
+    ensure!(
+        !require_pin || !allow_override,
+        "release export forbids engine overrides"
+    );
     let lock_path = project.join("rgine.lock");
     match fs::symlink_metadata(&lock_path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -269,7 +273,7 @@ pub fn verify_project(project: &Path, allow_override: bool, require_pin: bool) -
         !require_pin || running.is_some(),
         "release export requires a CLI built from a versioned engine checkout"
     );
-    let running_mismatch = running.as_ref().is_some_and(|identity| {
+    let running_mismatch = running.as_ref().is_none_or(|identity| {
         identity.repository != lock.repository
             || identity.commit != lock.commit
             || identity.dirty_diff_hash != selected.dirty_diff_hash
@@ -314,6 +318,24 @@ pub fn link_project(
     allow_dirty: bool,
     cli: &Path,
 ) -> Result<Value> {
+    link_checkout(
+        project,
+        engine_path,
+        update_pin,
+        allow_dirty,
+        cli,
+        compiled_engine_identity(),
+    )
+}
+
+fn link_checkout(
+    project: &Path,
+    engine_path: Option<&Path>,
+    update_pin: bool,
+    allow_dirty: bool,
+    cli: &Path,
+    compiled: Option<EngineIdentity>,
+) -> Result<Value> {
     let project = project.canonicalize().context("game project path")?;
     let (engine_root, identity) =
         inspect_engine(engine_path.unwrap_or(&source_checkout_default()))?;
@@ -322,14 +344,12 @@ pub fn link_project(
             && engine_root.join("crates/rgine/Cargo.toml").is_file(),
         "engine checkout is missing the Rgine Cargo workspace"
     );
-    if let Some(compiled) = compiled_engine_identity() {
-        ensure!(
-            compiled.repository == identity.repository
-                && compiled.commit == identity.commit
-                && compiled.dirty_diff_hash == identity.dirty_diff_hash,
-            "this rgine executable was built from a different engine revision or working tree"
-        );
-    }
+    let compiled =
+        compiled.context("rebuild the CLI in the versioned engine checkout before linking")?;
+    ensure!(
+        compiled == identity,
+        "this rgine executable was built from a different engine revision or working tree"
+    );
     ensure!(
         !identity.is_dirty() || allow_dirty,
         "engine checkout is dirty (diff hash {}); commit it or pass --allow-engine-override for development",
@@ -624,6 +644,30 @@ mod tests {
         engine
     }
 
+    // Model a CLI built from this fixture's HEAD, independently of the repository
+    // where the test runner was compiled.
+    fn link_fixture(project: &Path, engine: &Path, cli: &Path, update: bool) -> Result<Value> {
+        let (_, compiled) = inspect_engine(engine)?;
+        link_checkout(project, Some(engine), update, false, cli, Some(compiled))
+    }
+
+    #[test]
+    fn stale_or_unversioned_cli_cannot_write_a_pin() {
+        let temp = tempdir().unwrap();
+        let engine = engine_repo(temp.path());
+        let project = temp.path().join("game");
+        fs::create_dir(&project).unwrap();
+        let cli = temp.path().join("rgine-cli");
+        fs::write(&cli, "fixture executable").unwrap();
+        let (_, compiled) = inspect_engine(&engine).unwrap();
+        fs::write(engine.join("README.md"), "changed").unwrap();
+        for source in [None, Some(compiled)] {
+            assert!(link_checkout(&project, Some(&engine), false, true, &cli, source).is_err());
+            assert!(!project.join("rgine.lock").exists());
+            assert!(!project.join(".codex/config.toml").exists());
+        }
+    }
+
     #[test]
     fn repository_identity_redacts_ssh_user_and_rejects_embedded_credentials() {
         assert_eq!(
@@ -678,9 +722,10 @@ mod tests {
         let cli = temp.path().join("rgine-cli");
         fs::write(&cli, "fixture executable").unwrap();
 
-        let result = link_project(&project, Some(&engine), false, false, &cli).unwrap();
+        let result = link_fixture(&project, &engine, &cli, false).unwrap();
         let lock = read_lock(&project).unwrap();
-        assert_eq!(lock.commit.len(), 40);
+        assert_eq!(lock.commit, git(&engine, &["rev-parse", "HEAD"]));
+        assert!(valid_commit(&lock.commit));
         assert_eq!(lock.repository, "https://example.invalid/rgine.git");
         assert_eq!(result["engine"]["commit"], lock.commit);
         assert_eq!(
@@ -705,7 +750,7 @@ mod tests {
         fs::create_dir(&project).unwrap();
         let cli = temp.path().join("rgine-cli");
         fs::write(&cli, "fixture executable").unwrap();
-        link_project(&project, Some(&engine), false, false, &cli).unwrap();
+        link_fixture(&project, &engine, &cli, false).unwrap();
 
         fs::write(engine.join("crates/rgine/src.rs"), "uncommitted source\n").unwrap();
         assert!(verify_project(&project, false, false).is_err());
@@ -723,13 +768,13 @@ mod tests {
         fs::create_dir(&project).unwrap();
         let cli = temp.path().join("rgine-cli");
         fs::write(&cli, "fixture executable").unwrap();
-        link_project(&project, Some(&engine), false, false, &cli).unwrap();
+        link_fixture(&project, &engine, &cli, false).unwrap();
 
         fs::write(engine.join("README.md"), "new revision\n").unwrap();
         git(&engine, &["add", "README.md"]);
         git(&engine, &["commit", "-qm", "second engine revision"]);
-        assert!(link_project(&project, Some(&engine), false, false, &cli).is_err());
-        link_project(&project, Some(&engine), true, false, &cli).unwrap();
+        assert!(link_fixture(&project, &engine, &cli, false).is_err());
+        link_fixture(&project, &engine, &cli, true).unwrap();
         assert_eq!(
             read_lock(&project).unwrap().commit,
             git(&engine, &["rev-parse", "HEAD"])

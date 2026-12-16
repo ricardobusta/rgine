@@ -104,6 +104,8 @@ def exercise(server, root):
     replay = tool("test_run", dict(scenario="offline", target="web"))
     assert replay["cook"]["bundle"] == cooked["bundle"]
     assert replay["bundleReads"]["bytes"] > 0 and replay["assertions"] > 5
+    assert replay["bundleStreaming"]["readBatches"] > 0
+    assert replay["bundleStreaming"]["stagingBytes"] == 0
     tool("asset_cook", dict(target="unknown"), error="unknown variant")
     summary = tool("project_inspect", dict(view="project"))["content"]
     assert summary["entry"] == "board" and "offline" in summary["tests"]
