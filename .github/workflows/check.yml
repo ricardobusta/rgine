@@ -16,7 +16,7 @@ jobs:
         shell: bash
       - run: cargo build --release --locked -p rgine
       - run: python3 tools/test-native-stream.py
-      - run: cargo check --locked -p rgine-runtime --features audio-device
+      - run: cargo test --locked -p rgine-runtime --features audio-device audio::tests
         if: runner.os == 'macOS'
   browser:
     runs-on: ubuntu-latest
