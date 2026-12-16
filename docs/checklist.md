@@ -32,7 +32,7 @@ Status is evidence based. A partial item stays open until its full acceptance ga
 ## Milestone 2 · Complete the production foundation
 
 - [ ] **M2.1** Deliver Windows, Linux, Android, and iOS packaging in agreed order. Validate install/run or archive on all six target families, pin target floors, and test build reproducibility where signing and distribution metadata permit.
-- [ ] **M2.2** Add core production modules in game-driven order. Cover 2D/3D physics, PBR meshes and lighting, skeletal animation, audio mixing/streaming, UI localization and accessibility, and device input coverage.
+- [ ] **M2.2** Add core production modules in game-driven order. The native runtime has a bounded, allocation-free PCM stereo mixer with WAV decode, resampling, gain, pan and voice limits. Device output, compressed streaming and spatial audio remain open. Cover 2D/3D physics, production PBR meshes and lighting, skeletal animation, UI localization and accessibility, and device input coverage.
 - [ ] **M2.3** Add platform capability interfaces for rewarded ads, review prompts, diagnostics, and Steamworks as prioritized. Use fake providers in CI and verify the selected real integrations in device builds with project-specific configuration supplied separately.
 - [ ] **M2.4** Publish versioned migration adapters for Unity, Godot, and Unreal and extend the coverage matrix from real conversions.
 - [ ] **M2.5** Establish API deprecation and data migration policies, per-target performance and size budgets, and release acceptance runs with real-device traces and visual baselines.
