@@ -670,7 +670,7 @@ impl Renderer {
         uniforms[6][..3].copy_from_slice(&light.sunlight);
         uniforms[7] = Vec3::from_array(light.direction)
             .normalize()
-            .extend(0.)
+            .extend(f32::from(scene.sky.is_some()))
             .to_array();
         let sky = scene.sky.unwrap_or([scene.ambient; 2]);
         uniforms[8][..3].copy_from_slice(&sky[0]);
@@ -769,7 +769,8 @@ impl Renderer {
                 1.055 * c.powf(1. / 2.4) - 0.055
             }
         });
-        {
+        let background = wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1. });
+        if scene.sky.is_some() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("sky gradient"),
                 timestamp_writes: if plane.is_none() { start_view() } else { None },
@@ -778,7 +779,7 @@ impl Renderer {
                     resolve_target: None,
                     depth_slice: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1. }),
+                        load: background,
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -791,13 +792,20 @@ impl Renderer {
         }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                timestamp_writes: timestamp(false, true),
+                timestamp_writes: timestamp(
+                    self.caster.is_none() && plane.is_none() && scene.sky.is_none(),
+                    true,
+                ),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view,
                     resolve_target: None,
                     depth_slice: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
+                        load: if scene.sky.is_some() {
+                            wgpu::LoadOp::Load
+                        } else {
+                            background
+                        },
                         store: wgpu::StoreOp::Store,
                     },
                 })],

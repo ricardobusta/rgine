@@ -1,6 +1,7 @@
 """Optional local integration test. Requires Codex app-server, Git and the web toolchain.
 No model turn, authentication, publication or changes to the user's Codex config.
 """
+import argparse
 import json
 import os
 from pathlib import Path
@@ -14,18 +15,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def prepare(engine, game):
-    # An independent repo with a real HEAD and an inert origin. Only build inputs
-    # are copied. Never initialize Git in the developer's working directory.
-    engine.mkdir()
-    for name in ("Cargo.toml", "Cargo.lock", "LICENSE", ".gitignore"):
-        shutil.copy2(ROOT / name, engine / name)
-    for name in ("crates", "vendor", "web"):
-        shutil.copytree(ROOT / name, engine / name, ignore=shutil.ignore_patterns(".git", ".DS_Store"))
-    (engine / "tools").mkdir()
-    for name in ("cargo", "build-web", "licenses.py"):
-        shutil.copy2(ROOT / "tools" / name, engine / "tools" / name)
-    shutil.copytree(ROOT / "fixtures/contracts", game, ignore=shutil.ignore_patterns(".rgine", ".codex", "rgine.lock"))
+def prepare(engine, game, committed):
     env = os.environ.copy()
     for key in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "CARGO_TARGET_DIR"):
         env.pop(key, None)
@@ -35,27 +25,88 @@ def prepare(engine, game):
         env.update(PATH=str(toolchain/"cargo/bin")+os.pathsep+env["PATH"],
                    CARGO_HOME=str(toolchain/"cargo"), RUSTUP_HOME=str(toolchain/"rustup"))
 
-    def run(*command):
-        return subprocess.check_output(command, cwd=engine, env=env, text=True).strip()
+    def run(*command, cwd=engine):
+        return subprocess.check_output(command, cwd=cwd, env=env, text=True).strip()
 
-    run("git", "init", "-q")
-    run("git", "remote", "add", "origin", "https://example.invalid/rgine.git")
-    run("git", "add", ".")
-    run("git", "-c", "user.name=Engine Test", "-c", "user.email=test@example.invalid",
-        "commit", "-qm", "Standalone engine build inputs")
+    if committed:
+        # An isolated, local-only clone of HEAD. Never dirty the user's checkout.
+        head = run("git", "rev-parse", "HEAD", cwd=ROOT)
+        origin = run("git", "remote", "get-url", "origin", cwd=ROOT)
+        run("git", "clone", "-q", "--local", "--no-hardlinks", ROOT, engine, cwd=engine.parent)
+        run("git", "remote", "set-url", "origin", origin)
+        assert run("git", "rev-parse", "HEAD") == head
+        fixture = engine / "fixtures/contracts"
+    else:
+        # Exercise uncommitted build inputs in a disposable repository.
+        engine.mkdir()
+        for name in ("Cargo.toml", "Cargo.lock", "LICENSE", ".gitignore"):
+            shutil.copy2(ROOT / name, engine / name)
+        for name in ("crates", "vendor", "web"):
+            shutil.copytree(ROOT / name, engine / name, ignore=shutil.ignore_patterns(".git", ".DS_Store"))
+        (engine / "tools").mkdir()
+        for name in ("cargo", "build-web", "licenses.py"):
+            shutil.copy2(ROOT / "tools" / name, engine / "tools" / name)
+        run("git", "init", "-q")
+        run("git", "remote", "add", "origin", "https://example.invalid/rgine.git")
+        run("git", "add", ".")
+        run("git", "-c", "user.name=Engine Test", "-c", "user.email=test@example.invalid",
+            "commit", "-qm", "Standalone engine build inputs")
+        fixture = ROOT / "fixtures/contracts"
+    shutil.copytree(fixture, game, ignore=shutil.ignore_patterns(".rgine", ".codex", "rgine.lock"))
     commit = run("git", "rev-parse", "HEAD")
     run("git", "init", "-q", game)
     run("tools/cargo", "build", "-q", "--locked", "-p", "rgine")
     run("tools/build-web")
     assert run("git", "status", "--porcelain") == ""
     cli = engine / "target/debug/rgine"
-    link = json.loads(run(cli, "--project", game, "link"))
+    link = json.loads(run(cli, "--project", ".", "link", cwd=game))
     assert tomllib.loads((game / "rgine.lock").read_text())["commit"] == commit
     assert link["engine"]["commit"] == commit
     assert "rgine.lock" in run("git", "-C", game, "ls-files", "--others", "--exclude-standard").splitlines()
     assert run("git", "-C", game, "check-ignore", ".rgine/local.toml", ".codex/config.toml").splitlines() == [
         ".rgine/local.toml", ".codex/config.toml"]
+    check_release(cli, game, engine, commit, env)
     return commit, link["codexServer"]
+
+
+def check_release(cli, game, engine, commit, env):
+    # Launch from the game folder. No --host or current-directory dependency.
+    out = game / ".rgine/temp/cli.zip"
+    args = [cli, "--project", ".", "export", "--itch", "--output", out]
+    def reject(reason):
+        failed = subprocess.run(args, cwd=game, env=env, capture_output=True, text=True)
+        assert failed.returncode and reason in failed.stderr, failed
+        assert not out.exists()
+
+    result = json.loads(subprocess.check_output(args, cwd=game, env=env))
+    assert result["engine"]["runningSource"]["commit"] == commit
+    host = engine / "target/web-host"
+    with zipfile.ZipFile(out) as archive:
+        assert "rgine-host.lock" not in archive.namelist()
+        assert archive.read("rgine_render_bg.wasm") == (host / "rgine_render_bg.wasm").read_bytes()
+    out.unlink()
+    receipt = host / "rgine-host.lock"
+    original = receipt.read_bytes()
+    assert original.splitlines()[0].decode() == commit
+    try:
+        receipt.unlink()
+        reject("missing browser host receipt")
+    finally:
+        receipt.write_bytes(original)
+    pin = game / "rgine.lock"
+    for path, replacement, reason in [
+        (pin, pin.read_bytes().replace(commit.encode(), b"0"*len(commit)), "does not match rgine.lock"),
+        (receipt, b"development\n", "clean pinned commit"),
+        (receipt, original.replace(commit.encode(), b"0"*len(commit)), "clean pinned commit"),
+        (host / "rgine_render_bg.wasm", b"unexpected runtime", "differ from their build receipt"),
+    ]:
+        saved = path.read_bytes()
+        try:
+            path.write_bytes(replacement)
+            reject(reason)
+        finally:
+            path.write_bytes(saved)
+    print("Sibling CLI release, incorrect pin, missing receipt, stale host, development host and altered Wasm checks passed", flush=True)
 
 
 def exercise(process, game, engine, server, commit):
@@ -170,10 +221,13 @@ def exercise(process, game, engine, server, commit):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--committed", action="store_true", help="exercise a local clone of the current engine HEAD")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="rgine-codex-") as directory:
         base = Path(directory).resolve()
         engine, game, home = base / "engine", base / "game", base / "home"
-        commit, server = prepare(engine, game)
+        commit, server = prepare(engine, game, args.committed)
         home.mkdir()
         (home / "config.toml").write_text(f'[projects.{json.dumps(str(game))}]\ntrust_level = "trusted"\n')
         env = {k: os.environ[k] for k in ("PATH", "TMPDIR", "LANG", "USER") if k in os.environ}

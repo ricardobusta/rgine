@@ -45,3 +45,4 @@ jobs:
       - run: target/debug/rgine --project samples/verdant-walk test --scenario walk
       - run: target/debug/rgine --project samples/verdant-walk export --development --output target/verdant-walk
       - run: node tools/test-verdant.mjs target/verdant-walk
+      - run: node tools/test-decode.mjs target/verdant-walk

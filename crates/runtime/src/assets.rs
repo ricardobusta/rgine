@@ -10,7 +10,7 @@ pub struct Mesh {
 }
 
 impl Mesh {
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
+    fn layout(bytes: &[u8]) -> Result<(&[u8], usize, bool)> {
         let (body, stride, legacy) = if let Some(body) = bytes.strip_prefix(b"RGM1") {
             (body, 24, true)
         } else if let Some(body) = bytes.strip_prefix(b"RGM2") {
@@ -22,6 +22,11 @@ impl Mesh {
             !body.is_empty() && body.len().is_multiple_of(stride * 3),
             "incomplete triangles"
         );
+        Ok((body, stride, legacy))
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let (body, stride, legacy) = Self::layout(bytes)?;
         let mut vertices = Vec::with_capacity(body.len() / stride);
         for record in body.chunks_exact(stride) {
             let mut v = [0.; 8];
@@ -48,7 +53,7 @@ impl Mesh {
 }
 
 #[derive(Clone)]
-enum Resident {
+pub(crate) enum Resident {
     Mesh(Arc<Mesh>),
     Image(Arc<Image>),
     Bytes(Arc<[u8]>),
@@ -98,7 +103,7 @@ impl Image {
 }
 
 impl Resident {
-    fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         match self {
             Self::Mesh(data) => data.vertices.len() * 32,
             Self::Image(data) => data.rgba.len(),
@@ -119,6 +124,95 @@ impl std::fmt::Display for AssetRequest {
 }
 
 impl std::error::Error for AssetRequest {}
+
+/// A host with a background decoder can suspend the candidate activation
+/// after digest verification and budget admission, then retry the same input.
+#[derive(Debug)]
+pub struct DecodeRequest(pub Vec<String>);
+
+impl std::fmt::Display for DecodeRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "waiting for decoded media: {}", self.0.join(", "))
+    }
+}
+
+impl std::error::Error for DecodeRequest {}
+
+impl Project {
+    pub fn defer_decoding(&mut self) {
+        self.decoded.get_or_insert_with(BTreeMap::new);
+    }
+
+    /// Only accept output from a trusted decoder of the verified transfer.
+    /// Derive dimensions and vertex layout from the original source.
+    pub fn supply_decoded(&mut self, path: &str, digest: &str, media: DecodedMedia) -> Result<()> {
+        let source = self
+            .sources
+            .get(path)
+            .context("no source for decoded media")?;
+        ensure!(
+            self.is_deferred(path) && self.source_hash(path).to_hex().as_str() == digest,
+            "stale decoded media for {path}"
+        );
+        let asset = match media {
+            DecodedMedia::Pixels(rgba) if path.ends_with(".png") => {
+                let reader = png::Decoder::new(std::io::Cursor::new(source)).read_info()?;
+                let (width, height) = reader.info().size();
+                ensure!(
+                    width <= 8192
+                        && height <= 8192
+                        && reader.info().animation_control.is_none()
+                        && rgba.len() == width as usize * height as usize * 4,
+                    "invalid decoded PNG for {path}"
+                );
+                Resident::Image(Arc::new(Image {
+                    width,
+                    height,
+                    rgba,
+                }))
+            }
+            DecodedMedia::Vertices(vertices) if path.ends_with(".rgm") => {
+                let (body, stride, legacy) = Mesh::layout(source)?;
+                ensure!(
+                    body.len() / stride == vertices.len(),
+                    "invalid decoded mesh for {path}"
+                );
+                Resident::Mesh(Arc::new(Mesh {
+                    vertices,
+                    has_uv: !legacy,
+                }))
+            }
+            _ => anyhow::bail!("unexpected decoded media type for {path}"),
+        };
+        self.decoded
+            .as_mut()
+            .context("background decoding disabled")?
+            .insert(path.to_owned(), asset);
+        Ok(())
+    }
+}
+
+pub enum DecodedMedia {
+    Pixels(Vec<u8>),
+    Vertices(Vec<[f32; 8]>),
+}
+
+impl DecodedMedia {
+    pub fn decode(path: &str, source: &[u8]) -> Result<(String, Self)> {
+        let media = Self::decode_verified(path, source)?;
+        Ok((blake3::hash(source).to_hex().to_string(), media))
+    }
+
+    pub(crate) fn decode_verified(path: &str, source: &[u8]) -> Result<Self> {
+        Ok(if path.ends_with(".png") {
+            Self::Pixels(Image::decode(source)?.rgba)
+        } else if path.ends_with(".rgm") {
+            Self::Vertices(Mesh::decode(source)?.vertices)
+        } else {
+            anyhow::bail!("unsupported media for {path}")
+        })
+    }
+}
 
 #[derive(Clone, Default)]
 pub struct Residency {
@@ -174,6 +268,7 @@ impl Residency {
             "asset budget exceeded: {footprint} live or retiring bytes, limit {limit}"
         );
         let mut loaded = Vec::new();
+        let mut decode = Vec::new();
         for id in &ids {
             if self.live.contains_key(id) {
                 continue;
@@ -202,8 +297,8 @@ impl Residency {
                 );
                 u64::from(w) * u64::from(h) * 4
             } else if path.ends_with(".rgm") {
-                let stride = if source.starts_with(b"RGM1") { 24 } else { 32 };
-                (source.len().saturating_sub(4) / stride) as u64 * 32
+                let (body, stride, _) = Mesh::layout(source).with_context(|| path.clone())?;
+                (body.len() / stride) as u64 * 32
             } else {
                 source.len() as u64
             };
@@ -212,7 +307,16 @@ impl Residency {
                 footprint <= limit,
                 "asset budget exceeded loading {id} for {owner}: {footprint} bytes, limit {limit}"
             );
-            let asset = if path.ends_with(".rgm") {
+            let asset = if let Some(batch) = &project.decoded
+                && project.is_deferred(path)
+                && (path.ends_with(".rgm") || path.ends_with(".png"))
+            {
+                let Some(ready) = batch.get(path) else {
+                    decode.push(path.clone());
+                    continue;
+                };
+                ready.clone()
+            } else if path.ends_with(".rgm") {
                 Resident::Mesh(Arc::new(
                     Mesh::decode(source).with_context(|| path.clone())?,
                 ))
@@ -224,6 +328,11 @@ impl Residency {
                 Resident::Bytes(source.clone())
             };
             loaded.push((id.clone(), asset));
+        }
+        if !decode.is_empty() {
+            decode.sort();
+            decode.dedup();
+            return Err(DecodeRequest(decode).into());
         }
         self.peak_bytes = self.peak_bytes.max(footprint);
         self.live.extend(loaded);

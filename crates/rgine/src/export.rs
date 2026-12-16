@@ -12,6 +12,41 @@ use tempfile::NamedTempFile;
 const ITCH_MAX_FILES: usize = 1000;
 const ITCH_MAX_PATH_CHARS: usize = 240;
 const ITCH_MAX_UNCOMPRESSED_BYTES: u64 = 500 * 1024 * 1024;
+const HOST_FILES: [&str; 3] = ["rgine_render.js", "rgine_render_bg.wasm", "NOTICES.txt"];
+
+// Check the bytes already in staging. The receipt stays in the engine's
+// generated workspace and is never packaged with the game.
+fn verify_release_host(host: &Path, staged: &Path, engine: &Value) -> Result<()> {
+    let commit = engine["lockedCommit"]
+        .as_str()
+        .context("missing release pin")?;
+    let checkout = engine["sourceRoot"]
+        .as_str()
+        .context("missing engine checkout")?;
+    let receipt = fs::read_to_string(host.join("rgine-host.lock"))
+        .context("missing browser host receipt, run tools/build-web from the pinned checkout")?;
+    let mut lines = receipt.lines();
+    ensure!(
+        lines.next() == Some(commit),
+        "browser host was not built from the clean pinned commit, run tools/build-web"
+    );
+    let staged = staged.canonicalize()?;
+    let hashes = std::process::Command::new("git")
+        .arg("-C")
+        .arg(checkout)
+        .args(["hash-object", "--no-filters", "--"])
+        .args(HOST_FILES.map(|name| staged.join(name)))
+        .output()
+        .context("hash staged browser host")?;
+    let output = std::str::from_utf8(&hashes.stdout)?;
+    ensure!(
+        hashes.status.success()
+            && output.lines().count() == HOST_FILES.len()
+            && lines.eq(output.lines()),
+        "browser host files differ from their build receipt, run tools/build-web"
+    );
+    Ok(())
+}
 
 struct ArchiveEntry {
     name: String,
@@ -76,9 +111,12 @@ impl WebBuild<'_> {
         let staging = tempfile::tempdir_in(parent)?;
         let root = staging.path();
         progress.step("stage", 0, 0)?;
-        for name in ["rgine_render.js", "rgine_render_bg.wasm", "NOTICES.txt"] {
+        for name in HOST_FILES {
             fs::copy(host.join(name), root.join(name))
                 .context("build the browser host with tools/build-web first")?;
+        }
+        if !development {
+            verify_release_host(host, root, &engine)?;
         }
         fs::write(
             root.join("index.html"),
@@ -91,6 +129,10 @@ impl WebBuild<'_> {
         fs::write(
             root.join("stream.js"),
             include_bytes!("../../../web/stream.js"),
+        )?;
+        fs::write(
+            root.join("decode.js"),
+            include_bytes!("../../../web/decode.js"),
         )?;
         fs::write(
             root.join("controls.js"),

@@ -112,6 +112,14 @@ def test(root):
     replay = command(root, "test", "--scenario", "cue", "--target", "web")
     assert replay["assertions"] == 5 and replay["cook"]["bundle"] == report["bundle"]
     assert replay["bundleReads"] == {"bytes":sum(map(len,files.values())), "count":len(files)}
+    stream = replay["bundleStreaming"]
+    assert stream["readBatches"] == 2 and stream["readFiles"] == 3
+    assert stream["readBytes"] == sum(len(files[name]) for name in ["tone.wav","palette.txt","sheet.png"])
+    assert stream["decodeBatches"] == stream["decodedFiles"] == 1
+    assert stream["decodedBytes"] == 4 * 2 * 4
+    assert stream["peakStagingBytes"] == len(files["sheet.png"]) + len(files["palette.txt"]) + 32
+    assert stream["stagingBytes"] == 0 and not stream["pending"]
+    assert stream["readMicros"] >= 0 and stream["decodeMicros"] >= 0
     android, other, same_files = cook(root, "android")
     assert android["bundle"] != report["bundle"] and other != index and files == same_files
     for target in ["windows", "linux", "macos", "ios"]:

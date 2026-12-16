@@ -359,7 +359,7 @@ fn asset_budget_includes_transition_overlap_and_rejects_atomically() -> Result<(
     Ok(())
 }
 
-fn indexed(project: &Project) -> Result<Project> {
+fn stream_index(project: &Project) -> Result<rgine_runtime::StreamIndex> {
     use rgine_runtime::StreamIndex;
     let plan = project.stream_plan()?;
     let index = StreamIndex {
@@ -371,6 +371,12 @@ fn indexed(project: &Project) -> Result<Project> {
         grids: serde_json::from_value(plan["grids"].clone())?,
         material_grids: serde_json::from_value(plan["materialGrids"].clone())?,
     };
+    Ok(index)
+}
+
+fn indexed(project: &Project) -> Result<Project> {
+    let plan = project.stream_plan()?;
+    let index = stream_index(project)?;
     let mut runtime = Project::read_indexed(None, Some(&index), |path| {
         assert!(plan["documents"].as_array().unwrap().contains(&json!(path)));
         Ok(project.sources[path].clone())
@@ -385,6 +391,154 @@ fn indexed(project: &Project) -> Result<Project> {
         .collect();
     runtime.supply(entry)?;
     Ok(runtime)
+}
+
+fn media_project(red: u8) -> Result<Project> {
+    Project::read(|path| {
+        Ok(match path {
+            "game.toml" => br#"version=1
+name="Media checks"
+description="One texture and two triangle layouts"
+entry="a"
+actions=["load","drop"]
+[scenes]
+a="a.json"
+[assets]
+tile={path="tile.png"}
+legacy={path="legacy.rgm"}
+uv={path="uv.rgm"}
+"#
+            .to_vec(),
+            "a.json" => {
+                br#"{"version":1,"id":"a","script":"a.rhai","streamed":["tile","legacy","uv"]}"#
+                    .to_vec()
+            }
+            "a.rhai" => br#"fn update(s,e) {
+                if "load" in e.input.actions { return #{state:s,stream:["tile","legacy","uv"]}; }
+                if "drop" in e.input.actions { return #{state:s,stream:[]}; }
+                #{state:s}
+            }"#
+            .to_vec(),
+            "tile.png" => {
+                let mut bytes = Vec::new();
+                let mut encoder = png::Encoder::new(&mut bytes, 2, 1);
+                encoder.set_color(png::ColorType::Rgb);
+                encoder
+                    .write_header()?
+                    .write_image_data(&[red, 2, 3, 4, 5, 6])?;
+                bytes
+            }
+            "legacy.rgm" => [b"RGM1".as_slice(), &[0; 72]].concat(),
+            "uv.rgm" => [b"RGM2".as_slice(), &[0; 96]].concat(),
+            _ => bail!("unexpected source {path}"),
+        })
+    })
+}
+
+#[test]
+fn background_media_admission_cancellation_and_reload() -> Result<()> {
+    use rgine_runtime::{AssetRequest, DecodeRequest, DecodedMedia, Sources};
+    let original = media_project(1)?;
+    let media = ["legacy.rgm", "tile.png", "uv.rgm"];
+    let sources = || {
+        media
+            .iter()
+            .map(|&p| (p.to_owned(), original.sources[p].clone()))
+            .collect::<Sources>()
+    };
+    let mut game = Session::start(indexed(&original)?, 7)?;
+    let mut eager = Session::start(media_project(1)?, 7)?;
+    game.project.defer_decoding();
+    let before = game.snapshot();
+    assert_eq!(
+        act(&mut game, "load")
+            .unwrap_err()
+            .downcast::<AssetRequest>()?
+            .0,
+        media
+    );
+    game.project.supply(sources())?;
+    game.project.manifest.asset_budget_bytes = Some(199);
+    assert!(
+        act(&mut game, "load")
+            .unwrap_err()
+            .to_string()
+            .contains("asset budget exceeded")
+    );
+    game.project.manifest.asset_budget_bytes = Some(200);
+    assert_eq!(
+        act(&mut game, "load")
+            .unwrap_err()
+            .downcast::<DecodeRequest>()?
+            .0,
+        media
+    );
+    let decode = |p: &str| DecodedMedia::decode(p, &original.sources[p]);
+    let (hash, tile) = decode("tile.png")?;
+    assert!(
+        game.project
+            .supply_decoded("tile.png", "stale", tile)
+            .is_err()
+    );
+    assert!(
+        game.project
+            .supply_decoded("tile.png", &hash, DecodedMedia::Pixels(vec![0; 4]))
+            .is_err()
+    );
+    let (hash, legacy) = decode("legacy.rgm")?;
+    game.project.supply_decoded("legacy.rgm", &hash, legacy)?;
+    assert_eq!(
+        game.project.transfer_bytes(),
+        sources().values().map(|s| s.len()).sum::<usize>() + 96
+    );
+    game.project.discard_transfers();
+    assert_eq!(game.project.transfer_bytes(), 0);
+    assert_eq!(game.snapshot(), before);
+    assert!(
+        game.project
+            .supply_decoded("legacy.rgm", &hash, decode("legacy.rgm")?.1)
+            .is_err()
+    );
+    game.project.supply(sources())?;
+    for path in media {
+        let (hash, payload) = decode(path)?;
+        game.project.supply_decoded(path, &hash, payload)?;
+    }
+    act(&mut game, "load")?;
+    act(&mut eager, "load")?;
+    assert_eq!(game.snapshot(), eager.snapshot());
+    assert_eq!(game.assets.resident_bytes(), 200);
+    assert_eq!(game.project.transfer_bytes(), 0);
+    assert!(!game.assets.mesh("legacy").unwrap().has_uv);
+    assert!(game.assets.mesh("uv").unwrap().has_uv);
+    assert_eq!(
+        game.assets.image("tile").unwrap().rgba,
+        [1, 2, 3, 255, 4, 5, 6, 255]
+    );
+    let changed = media_project(42)?;
+    let candidate = || -> Result<Project> {
+        let mut project = indexed(&changed)?;
+        project.defer_decoding();
+        project.supply([("tile.png".to_owned(), changed.sources["tile.png"].clone())].into())?;
+        Ok(project)
+    };
+    assert_eq!(
+        game.reload(candidate()?)
+            .unwrap_err()
+            .downcast::<DecodeRequest>()?
+            .0,
+        ["tile.png"]
+    );
+    assert_eq!(game.snapshot(), eager.snapshot());
+    let mut next = candidate()?;
+    let (digest, pixels) = DecodedMedia::decode("tile.png", &changed.sources["tile.png"])?;
+    next.supply_decoded("tile.png", &digest, pixels)?;
+    game.reload(next)?;
+    assert_eq!(game.assets.image("tile").unwrap().rgba[0], 42);
+    assert_eq!(game.project.transfer_bytes(), 0);
+    act(&mut game, "drop")?;
+    assert_eq!(game.assets.resident_bytes(), 0);
+    Ok(())
 }
 
 #[test]
@@ -504,5 +658,201 @@ fn nested_scene_transforms_reach_targeting_and_collision_after_reload() -> Resul
         session.step(&forward)?;
     }
     assert!(!session.frame.blocked && session.frame.position[2] < -1.);
+    Ok(())
+}
+
+fn finish_native(player: &mut rgine_runtime::BundlePlayer) -> Result<()> {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while player.poll()?.is_pending() {
+        assert!(std::time::Instant::now() < until, "native load stalled");
+        std::thread::yield_now();
+    }
+    Ok(())
+}
+
+#[test]
+fn native_worker_cancellation_retry_and_repeated_release() -> Result<()> {
+    use rgine_runtime::BundlePlayer;
+    use std::{sync::mpsc, thread, time::Duration};
+    let project = media_project(1)?;
+    let index = stream_index(&project)?;
+    let blobs: std::collections::HashMap<_, _> = project
+        .sources
+        .iter()
+        .map(|(path, data)| (project.source_hash(path), data.clone()))
+        .collect();
+    let first = project.source_hash("legacy.rgm");
+    let (blocked, started) = mpsc::channel();
+    let (release, gate) = mpsc::channel();
+    let caller = thread::current().id();
+    let mut attempts = 0;
+    let mut player = BundlePlayer::open(&index, 7, move |hash| {
+        if hash == first {
+            assert_ne!(thread::current().id(), caller);
+            assert_eq!(thread::current().name(), Some("rgine-assets"));
+            attempts += 1;
+            if attempts == 1 {
+                blocked.send(())?;
+                gate.recv_timeout(Duration::from_secs(5))?;
+            } else if attempts == 2 {
+                return Ok(vec![0; 76].into());
+            }
+        }
+        Ok(blobs[&hash].clone())
+    })?;
+    assert!(player.session().is_none());
+    assert!(player.poll()?.is_ready());
+    let mut eager = Session::start(project, 7)?;
+    let load = Input {
+        actions: vec!["load".into()],
+        calendar: Some(777),
+        ..Default::default()
+    };
+    let drop_assets = Input {
+        actions: vec!["drop".into()],
+        ..Default::default()
+    };
+    assert!(player.step(&load)?.is_pending());
+    started.recv_timeout(Duration::from_secs(5))?;
+    assert!(player.poll()?.is_pending());
+    assert!(player.step(&drop_assets).is_err());
+    assert_eq!(player.session().unwrap().snapshot(), eager.snapshot());
+    // Exercise backpressure while a cancelled read still owns the worker.
+    for _ in 0..8 {
+        player.cancel();
+        assert!(player.step(&load)?.is_pending());
+    }
+    release.send(())?;
+    let error = finish_native(&mut player).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("content hash mismatch for legacy.rgm")
+    );
+    assert_eq!(player.report()["stagingBytes"], 0);
+    assert_eq!(player.session().unwrap().snapshot(), eager.snapshot());
+    // Stop after source verification and budget admission, before committing the decode.
+    assert!(player.step(&load)?.is_pending());
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while player.report()["readBatches"] == 0 {
+        assert!(player.poll()?.is_pending());
+        assert!(std::time::Instant::now() < until);
+        thread::yield_now();
+    }
+    assert!(player.report()["stagingBytes"].as_u64().unwrap() > 0);
+    player.cancel();
+    assert_eq!(player.report()["stagingBytes"], 0);
+    assert_eq!(player.session().unwrap().snapshot(), eager.snapshot());
+    for _ in 0..100 {
+        assert!(player.step(&load)?.is_pending());
+        finish_native(&mut player)?;
+        eager.step(&load)?;
+        let session = player.session().unwrap();
+        assert_eq!(session.snapshot(), eager.snapshot());
+        assert_eq!(
+            session.assets.image("tile").unwrap().rgba,
+            [1, 2, 3, 255, 4, 5, 6, 255]
+        );
+        assert!(session.assets.mesh("uv").unwrap().has_uv);
+        assert_eq!(session.project.transfer_bytes(), 0);
+        assert!(player.step(&drop_assets)?.is_ready());
+        eager.step(&drop_assets)?;
+        assert_eq!(player.session().unwrap().snapshot(), eager.snapshot());
+        assert_eq!(player.session().unwrap().assets.resident_bytes(), 0);
+    }
+    let stats = player.report();
+    assert_eq!(stats["decodeBatches"], 100);
+    assert_eq!(stats["decodedFiles"], 300);
+    assert_eq!(stats["decodedBytes"], 20000);
+    assert_eq!(stats["pending"], false);
+    Ok(())
+}
+
+#[test]
+fn native_worker_budget_and_invalid_vertex_preserve_the_session() -> Result<()> {
+    use rgine_runtime::BundlePlayer;
+    for limited in [true, false] {
+        let project = media_project(1)?;
+        let mut index = stream_index(&project)?;
+        let mut files = project.sources.clone();
+        if limited {
+            let mut text = String::from_utf8(files["game.toml"].to_vec())?;
+            text.insert_str(0, "asset_budget_bytes=199\n");
+            files.insert("game.toml".into(), text.into_bytes().into());
+        } else {
+            let mut data = files["uv.rgm"].to_vec();
+            data[4..8].copy_from_slice(&f32::NAN.to_le_bytes());
+            files.insert("uv.rgm".into(), data.into());
+        }
+        let mut blobs = std::collections::HashMap::new();
+        for (path, data) in files {
+            let hash = blake3::hash(&data);
+            index.files.insert(path, hash.to_hex().to_string());
+            blobs.insert(hash, data);
+        }
+        let mut player = BundlePlayer::open(&index, 7, move |hash| Ok(blobs[&hash].clone()))?;
+        finish_native(&mut player)?;
+        let before = player.session().unwrap().snapshot();
+        assert!(
+            player
+                .step(&Input {
+                    actions: vec!["load".into()],
+                    ..Default::default()
+                })?
+                .is_pending()
+        );
+        let failure = format!("{:#}", finish_native(&mut player).unwrap_err());
+        if limited {
+            assert!(failure.contains("asset budget exceeded"), "{failure}");
+        } else {
+            assert!(
+                failure.contains("decoding uv.rgm") && failure.contains("invalid mesh vertex"),
+                "{failure}"
+            );
+        }
+        assert_eq!(player.report()["stagingBytes"], 0);
+        assert_eq!(player.report()["decodeBatches"], 0);
+        assert_eq!(player.session().unwrap().snapshot(), before);
+        assert!(player.step(&Input::default())?.is_ready());
+    }
+    Ok(())
+}
+
+#[test]
+fn native_replay_cancellation_does_not_wait_for_stalled_startup() -> Result<()> {
+    use rgine_runtime::BundlePlayer;
+    use std::{sync::mpsc, time::Duration};
+    let project = lease_fixture(100)?;
+    let index = stream_index(&project)?;
+    let base = project.source_hash("base.bin");
+    let blobs: std::collections::HashMap<_, _> = project
+        .sources
+        .iter()
+        .map(|(path, data)| (project.source_hash(path), data.clone()))
+        .collect();
+    let (block, started) = mpsc::channel();
+    let (release, gate) = mpsc::channel();
+    let (finished, done) = mpsc::channel();
+    let player = BundlePlayer::open(&index, 7, move |hash| {
+        if hash == base {
+            block.send(())?;
+            gate.recv_timeout(Duration::from_secs(5))?;
+            finished.send(())?;
+        }
+        Ok(blobs[&hash].clone())
+    })?;
+    let scenario = serde_json::from_value(json!({"seed":7,"steps":[{"ticks":20}]}))?;
+    let error = player
+        .replay("cancel", &scenario, |ticks, total| {
+            assert_eq!((ticks, total), (0, 20));
+            if started.try_recv().is_ok() {
+                bail!("job cancelled");
+            }
+            Ok(())
+        })
+        .unwrap_err();
+    assert_eq!(error.to_string(), "job cancelled");
+    release.send(())?;
+    done.recv_timeout(Duration::from_secs(5))?;
     Ok(())
 }

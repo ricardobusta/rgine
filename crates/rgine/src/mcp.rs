@@ -74,7 +74,7 @@ fn tools() -> Value {
         tool::<Step>("preview_step","Advance 1 to 3600 ticks with neutral input."),
         tool::<Snapshot>("preview_snapshot","Inspect scene, target, tick, game state, residency and applied revision. Set capture to write a PNG using the host GPU."),
         tool::<Empty>("preview_stop","Release the active preview."),
-        tool::<Run>("test_run","Replay a scenario in the native simulation. Set target to verify cooked content loaded on demand. Uses the scenario seed unless overridden."),
+        tool::<Run>("test_run","Replay a scenario in the native simulation. Set target to verify cooked content loaded on demand and inspect bundleReads and bundleStreaming for worker timings and staging bytes. Uses the scenario seed unless overridden."),
         tool::<crate::cook::Request>("asset_cook","Prepare target variants in the project's ignored cache. Return the bundle index, byte counts and reuse statistics."),
         tool::<jobs::Build>("build_export","Queue a web-static directory or itch-html5-zip under .rgine/builds for one project revision. Set profile to development or release. Poll job_status."),
         tool::<jobs::Request>("job_start","Queue an asynchronous test, profile or cook for one project revision. Reuse operation only for an identical retry within this session."),

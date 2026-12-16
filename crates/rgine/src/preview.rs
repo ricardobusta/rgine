@@ -139,6 +139,7 @@ pub fn serve(workspace: Workspace, host: &Path, port: u16) -> Result<()> {
             "/" | "/index.html" => ("text/html", include_bytes!("../../../web/index.html")),
             "/player.js" => ("text/javascript", include_bytes!("../../../web/player.js")),
             "/stream.js" => ("text/javascript", include_bytes!("../../../web/stream.js")),
+            "/decode.js" => ("text/javascript", include_bytes!("../../../web/decode.js")),
             "/controls.js" => (
                 "text/javascript",
                 include_bytes!("../../../web/controls.js"),

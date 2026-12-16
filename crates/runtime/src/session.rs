@@ -119,7 +119,13 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn start(mut project: Project, seed: u32) -> Result<Self> {
+    pub fn start(project: Project, seed: u32) -> Result<Self> {
+        let mut session = Self::initial(project, seed);
+        session.enter()?;
+        Ok(session)
+    }
+
+    pub(crate) fn initial(project: Project, seed: u32) -> Self {
         let scene = &project.scenes[&project.manifest.entry];
         let mut frame = Snapshot {
             scene: scene.id.clone(),
@@ -148,15 +154,23 @@ impl Session {
         if let Some(grid) = project.manifest.pixel {
             frame.viewport = grid.layout(surface).viewport;
         }
-        let mut assets = Residency::default();
-        activate(&project, &mut frame, &mut assets)?;
-        project.discard_transfers();
-        Ok(Self {
+        Self {
             project,
             frame,
-            assets,
+            assets: Residency::default(),
             surface,
-        })
+        }
+    }
+
+    // A deferred entry may be retried after each asset or decode batch.
+    pub(crate) fn enter(&mut self) -> Result<()> {
+        let mut frame = self.frame.clone();
+        let mut assets = Residency::default();
+        activate(&self.project, &mut frame, &mut assets)?;
+        self.project.discard_transfers();
+        self.frame = frame;
+        self.assets = assets;
+        Ok(())
     }
 
     pub fn reload(&mut self, mut candidate: Project) -> Result<()> {

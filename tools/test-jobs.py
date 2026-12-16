@@ -90,6 +90,7 @@ def exercise(process, root, host):
             assert result["target"] == "android" and Path(result["index"]).exists()
         elif task["kind"] == "test":
             assert result["assertions"] > 5 and result["bundleReads"]["count"] > 0
+            assert result["bundleStreaming"]["readFiles"] > 0 and not result["bundleStreaming"]["pending"]
         else:
             assert result["cpuUpdateUs"]["samples"] == 15
 

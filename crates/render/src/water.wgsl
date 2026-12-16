@@ -43,7 +43,10 @@ fn colour(input: Out) -> vec3<f32> {
     let slope = waves(p, t).yz + .028 * ripples * (1. - smoothstep(5., 22., dist));
     let n = normalize(vec3<f32>(-slope.x, 1., -slope.y));
     let fresnel = .055 + .87 * pow(1. - clamp(dot(n,v), 0., 1.), 5.);
-    let sky = sky_radiance(reflect(-v,n), scene.skyTop, scene.skyHorizon, scene.sunlight.rgb, l, t);
+    var sky = scene.skyHorizon.rgb;
+    if scene.direction.w > 0. {
+        sky = sky_radiance(reflect(-v,n), scene.skyTop, scene.skyHorizon, scene.sunlight.rgb, l, t);
+    }
     let plane = scene.camera * vec4<f32>(p.x, scene.surface.y, p.y, 1.);
     let uv = plane.xy / max(.001, plane.w) * vec2<f32>(.5, -.5) + .5;
     let offset = slope * vec2<f32>(.12, .28) * min(1., 8. / max(dist, .01));

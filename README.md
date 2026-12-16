@@ -38,6 +38,8 @@ For a game, substitute its directory for `fixtures/contracts`. The preview check
 
 For [coordinated edits](docs/mcp.md#editing-several-files-together), use `project_plan_batch` and `project_apply_batch` in MCP or `rgine plan` and `rgine apply` on the CLI. One revision can cover entity placement, parenting, [3D lighting](docs/architecture.md#scene-transforms-and-lighting), prefabs, scripts and HUDs.
 
+Both the web preview and exported player load scene assets on demand. They decode textures and meshes in a worker when supported. Press **Escape** to cancel a pending scene transfer and stay in the previous scene.
+
 Press **F3** in a live preview or add `?stats=1` to see frame timing, GPU pass timing on supported WebGPU devices, triangle count and active CPU/GPU asset sizes. Use `--port 8000` for a stable local URL. Ctrl+C stops the host. The [reload contract](docs/architecture.md#live-browser-preview) explains how to refresh script parameters while preserving player progress. [Local measurements](docs/verification.md#scene-edit-latency) cover the browser and MCP workflows.
 
 ## Using an engine checkout with a game project

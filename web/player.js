@@ -47,7 +47,7 @@ async function start() {
     }
     const gl = new URL(location.href).searchParams.get("backend") === "webgl2";
     const game = await prepare(project,project.stream.bootstrap,validateMedia,
-        (files,index)=>Player.start(canvas,files,42,gl,index,!!project.livePreview));
+        (files,index,decoded)=>Player.start(canvas,files,42,gl,index,!!project.livePreview,decoded));
     let pending, reloading = false;
     const lifecycle = [];
     function advance(input) {
@@ -348,7 +348,7 @@ async function start() {
                 !project.stream.documents.includes(name));
             reloading=true;
             try {
-                await prepare(candidate,paths,validateMedia,(changes,index)=>game.reload(changes,index));
+                await prepare(candidate,paths,validateMedia,(changes,index,decoded)=>game.reload(changes,index,decoded));
             } finally { reloading=false; }
             resize();
             project = candidate;

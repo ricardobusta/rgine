@@ -1,6 +1,8 @@
 //! Shared simulation and project data for Rgine hosts.
 mod assets;
 mod display;
+#[cfg(not(target_arch = "wasm32"))]
+mod native;
 mod project;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod saves;
@@ -9,6 +11,8 @@ mod session;
 
 pub use assets::*;
 pub use display::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::*;
 pub use project::*;
 use script::Script;
 pub use session::*;
@@ -41,6 +45,31 @@ pub fn replay_with_progress(
     name: &str,
     scenario: &Scenario,
     seed: Option<u32>,
+    progress: impl FnMut(u64, u64) -> Result<()>,
+) -> Result<Value> {
+    let mut session = Session::start(project, seed.unwrap_or(scenario.seed))?;
+    run_scenario(&mut session, name, scenario, progress)
+}
+
+trait ReplayDriver {
+    fn advance(&mut self, input: &Input, check: impl FnMut() -> Result<()>) -> Result<()>;
+    fn current(&self) -> &Session;
+}
+
+impl ReplayDriver for Session {
+    fn advance(&mut self, input: &Input, _check: impl FnMut() -> Result<()>) -> Result<()> {
+        self.step(input)
+    }
+
+    fn current(&self) -> &Session {
+        self
+    }
+}
+
+fn run_scenario(
+    driver: &mut impl ReplayDriver,
+    name: &str,
+    scenario: &Scenario,
     mut progress: impl FnMut(u64, u64) -> Result<()>,
 ) -> Result<Value> {
     let total = scenario
@@ -49,14 +78,13 @@ pub fn replay_with_progress(
         .map(|step| u64::from(step.ticks))
         .sum();
     let mut ticks = 0;
-    let mut session = Session::start(project, seed.unwrap_or(scenario.seed))?;
     let mut assertions = 0;
     for (index, step) in scenario.steps.iter().enumerate() {
         progress(ticks, total)?;
-        ticks += 1;
-        session
-            .step(&step.input)
+        driver
+            .advance(&step.input, || progress(ticks, total))
             .with_context(|| format!("step {index}"))?;
+        ticks += 1;
         let held = Input {
             movement: step.input.movement,
             ..Default::default()
@@ -65,9 +93,10 @@ pub fn replay_with_progress(
             if ticks % 32 == 0 {
                 progress(ticks, total)?;
             }
+            driver.advance(&held, || progress(ticks, total))?;
             ticks += 1;
-            session.step(&held)?;
         }
+        let session = driver.current();
         let snapshot = session.snapshot();
         for (pointer, expected) in &step.expect {
             let actual = snapshot
@@ -81,5 +110,5 @@ pub fn replay_with_progress(
             assertions += 1;
         }
     }
-    Ok(json!({"scenario":name,"assertions":assertions,"snapshot":session.snapshot()}))
+    Ok(json!({"scenario":name,"assertions":assertions,"snapshot":driver.current().snapshot()}))
 }

@@ -270,6 +270,7 @@ pub struct Project {
     pub sources: Sources,
     source_hashes: BTreeMap<String, blake3::Hash>,
     deferred: BTreeSet<String>,
+    pub(crate) decoded: Option<BTreeMap<String, crate::assets::Resident>>,
     provider: Option<BlobReader>,
 }
 
@@ -400,15 +401,22 @@ impl Project {
         index: &StreamIndex,
         read: impl Fn(blake3::Hash) -> Result<Arc<[u8]>> + 'static,
     ) -> Result<Self> {
-        let mut project = Self::read_indexed(None, Some(index), |path| {
+        let mut project = Self::bundle_documents(index, &read)?;
+        project.provider = Some(Box::new(read));
+        Ok(project)
+    }
+
+    pub(crate) fn bundle_documents(
+        index: &StreamIndex,
+        mut read: impl FnMut(blake3::Hash) -> Result<Arc<[u8]>>,
+    ) -> Result<Self> {
+        Self::read_indexed(None, Some(index), |path| {
             let digest = index
                 .files
                 .get(path)
                 .with_context(|| format!("missing document {path}"))?;
             read(blake3::Hash::from_hex(digest)?)
-        })?;
-        project.provider = Some(Box::new(read));
-        Ok(project)
+        })
     }
 
     pub(crate) fn needs_transfer(&self, path: &str) -> bool {
@@ -493,6 +501,9 @@ impl Project {
     }
 
     pub fn discard_transfers(&mut self) {
+        if let Some(decoded) = &mut self.decoded {
+            decoded.clear();
+        }
         if self.sources.len() + self.deferred.len() > self.source_hashes.len() {
             self.sources.retain(|name, _| !self.deferred.contains(name));
         }
@@ -507,7 +518,13 @@ impl Project {
             .iter()
             .filter(|(path, _)| self.deferred.contains(*path))
             .map(|(_, data)| data.len())
-            .sum()
+            .sum::<usize>()
+            + self.decoded.as_ref().map_or(0, |batch| {
+                batch
+                    .values()
+                    .map(crate::assets::Resident::len)
+                    .sum::<usize>()
+            })
     }
     // A single reader is shared by disk projects, candidate edits and cooked bundles.
     pub fn read(mut read: impl FnMut(&str) -> Result<Vec<u8>>) -> Result<Self> {
@@ -942,6 +959,7 @@ impl Project {
         }
         Ok(Self {
             provider: None,
+            decoded: None,
             deferred,
             manifest,
             revision: hash.finalize().to_hex().to_string(),
@@ -955,7 +973,7 @@ impl Project {
 
     pub fn guide(&self) -> String {
         format!(
-            "# {}\n\n{}\n\nEntry scene: {}. Actions: {}.\nScenes: {}.\nPrefabs: {}.\nAssets: {}.\nScenarios: {}.\n\n## Agent workflow\n\n- Read `rgine://project/schemas` and inspect the project with `project_inspect`. Use its `assets`, `prefabs`, `tests`, `scenes/ID`, `prefabs/ID`, `assets/ID`, and `tests/ID` views to find content and fixtures.\n- Read a registered gameplay script or `ui-*` HTML file with `project_read_source` before changing it. Use `project_plan_source` and `project_apply_source` for source edits. For entity collections, parenting, lighting or coordinated changes, inspect `source-scenes/ID` for local positions and overrides, then use `project_plan_batch` and `project_apply_batch` with the same batch and both returned revisions. `scenes/ID` shows world positions and inherited components. Use `project_plan_edit` and `project_apply_edit` for scene JSON fields, or `project_plan_prefab_edit` and `project_apply_prefab_edit` for prefab component fields. Apply the exact planned revision and a unique operation ID.\n- Start a preview with `preview_start`, reload validated changes with `preview_reload`, and check the returned `appliedRevision`. Use `preview_snapshot` to inspect state and `preview_input` or `preview_step` to advance the simulation. Verify the changed behavior. Refresh cached scene parameters from `event.data` on both `enter` and `reload` in Rhai.\n- For a separate playable browser session, run `rgine --project PATH preview` from the engine checkout after `tools/build-web`. The tab automatically reloads saved changes.\n- Run each relevant named scenario with `test_run`. Pass its optional `target` to replay cooked content in the native simulator and inspect `bundleReads`. Use `profile_run` for a repeatable CPU or optional render profile.\n- Inspect the manifest's cook settings and use `asset_cook` with a target from `cookTargets` to prepare the bundle and compare asset bytes. `bootstrapBytes` covers the initial content set.\n- For long runs, submit `job_start` with the inspected revision, a fresh operation ID and a test, profile or cook task. Use `build_export` for a web-static or itch-html5-zip target and explicit development or release profile. Poll `job_status` by jobId until terminal. Request `job_cancel` to stop early. Read the successful build result’s `manifestUri` to verify the exported revision.\n\nFrom the project folder, run `rgine validate`, then `rgine test --scenario NAME`. Use `rgine://project/capabilities` to check the available runner, export and profiling features.\n",
+            "# {}\n\n{}\n\nEntry scene: {}. Actions: {}.\nScenes: {}.\nPrefabs: {}.\nAssets: {}.\nScenarios: {}.\n\n## Agent workflow\n\n- Read `rgine://project/schemas` and inspect the project with `project_inspect`. Use its `assets`, `prefabs`, `tests`, `scenes/ID`, `prefabs/ID`, `assets/ID`, and `tests/ID` views to find content and fixtures.\n- Read a registered gameplay script or `ui-*` HTML file with `project_read_source` before changing it. Use `project_plan_source` and `project_apply_source` for source edits. For entity collections, parenting, lighting or coordinated changes, inspect `source-scenes/ID` for local positions and overrides, then use `project_plan_batch` and `project_apply_batch` with the same batch and both returned revisions. `scenes/ID` shows world positions and inherited components. Use `project_plan_edit` and `project_apply_edit` for scene JSON fields, or `project_plan_prefab_edit` and `project_apply_prefab_edit` for prefab component fields. Apply the exact planned revision and a unique operation ID.\n- Start a preview with `preview_start`, reload validated changes with `preview_reload`, and check the returned `appliedRevision`. Use `preview_snapshot` to inspect state and `preview_input` or `preview_step` to advance the simulation. Verify the changed behavior. Refresh cached scene parameters from `event.data` on both `enter` and `reload` in Rhai.\n- For a separate playable browser session, run `rgine --project PATH preview` from the engine checkout after `tools/build-web`. The tab automatically reloads saved changes.\n- Run each relevant named scenario with `test_run`. Pass its optional `target` to replay cooked content in the native simulator and inspect `bundleReads` and `bundleStreaming` for read and decode timings, peak staging bytes and outstanding transfers. Use `profile_run` for a repeatable CPU or optional render profile.\n- Inspect the manifest's cook settings and use `asset_cook` with a target from `cookTargets` to prepare the bundle and compare asset bytes. `bootstrapBytes` covers the initial content set.\n- For long runs, submit `job_start` with the inspected revision, a fresh operation ID and a test, profile or cook task. Use `build_export` for a web-static or itch-html5-zip target and explicit development or release profile. Poll `job_status` by jobId until terminal. Request `job_cancel` to stop early. Read the successful build result’s `manifestUri` to verify the exported revision.\n\nFrom the project folder, run `rgine validate`, then `rgine test --scenario NAME`. Use `rgine://project/capabilities` to check the available runner, export and profiling features.\n",
             self.manifest.name,
             self.manifest.description,
             self.manifest.entry,
