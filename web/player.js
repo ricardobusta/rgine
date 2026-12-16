@@ -70,8 +70,8 @@ async function start() {
     let project = await (await fetchFile("project.json")).json();
     document.title = project.name;
     const requestedLocale = new URL(location.href).searchParams.get("locale");
-    let selectedLocale = project.localization && project.localization.locales[requestedLocale]
-        ? requestedLocale : project.localization?.default;
+    const queryLocale = project.localization?.locales[requestedLocale] ? requestedLocale : undefined;
+    let selectedLocale = queryLocale ?? project.localization?.default;
     function validateMedia(doc, name, bytes) {
         if (Object.entries(doc.assets).some(([id,asset])=>id.startsWith("ui-") && asset.path===name)) {
             parseHud(bytes,doc.actions,doc.localization);
@@ -98,7 +98,7 @@ async function start() {
     }
     let saves;
     function saveError(error) {
-        console.warn("Checkpoint storage unavailable", error);
+        console.warn("Browser save storage unavailable", error);
         canvas.dataset.save = "unavailable";
         let warning = document.querySelector("#storage-warning");
         if (!warning) {
@@ -107,14 +107,27 @@ async function start() {
             warning.style.cssText = "position:fixed;bottom:0;right:0;padding:4px 8px;background:#211c31;color:white;font-size:12px;pointer-events:none";
             document.body.append(warning);
         }
-        warning.textContent = "Progress cannot be saved";
+        warning.textContent = "Progress or settings cannot be saved";
     }
     if (project.saveId) {
         try {
             const store = await openSaves(project.saveId);
+            saves = store;
+            if (project.localization) {
+                const preference = await store.migrate("locale", 2, (version,payload) => {
+                    if (version === 0) return {tag:project.localization.default};
+                    if (version === 1) {
+                        return {tag:typeof payload === "string" && project.localization.locales[payload]
+                            ? payload : project.localization.default};
+                    }
+                    throw new Error("Unsupported locale save version " + version);
+                });
+                if (!queryLocale && project.localization.locales[preference.payload?.tag]) {
+                    selectedLocale = preference.payload.tag;
+                }
+            }
             const record = await store.load("checkpoint");
             if (record) await advance({saved:record.payload});
-            saves = store;
         } catch (error) { saveError(error); }
     }
     canvas.dataset.backend = game.backend();
@@ -242,6 +255,7 @@ async function start() {
         if (locale) {
             selectedLocale = locale.dataset.locale;
             localizeHud(hud, project.localization, selectedLocale);
+            if (saves) saves.replace("locale", 2, {tag:selectedLocale}).catch(saveError);
             return;
         }
         const button = event.target.closest("[data-action]");

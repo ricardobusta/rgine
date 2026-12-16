@@ -234,7 +234,17 @@ try {
             "missing locale key should use the configured fallback catalog");
         await page.close();
     }
-    const switchPage=await browser.newPage({viewport:{width:768,height:672}});
+    const saveContext=await browser.newContext({viewport:{width:768,height:672}});
+    const seedPage=await saveContext.newPage();
+    await seedPage.goto(base+"/project.json");
+    await seedPage.evaluate(async()=>{
+        const {openSaves}=await import("./saves.js");
+        const saves=await openSaves("pocket-arcade");
+        await saves.replace("locale",1,"ja");
+        saves.close();
+    });
+    await seedPage.close();
+    const switchPage=await saveContext.newPage();
     switchPage.setDefaultTimeout(6000);
     await switchPage.addInitScript(()=>{
         let frame,now;
@@ -247,15 +257,33 @@ try {
     await switchPage.goto(base+"/");
     await switchPage.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
     await switchPage.evaluate(()=>window.advance(2));
+    assert.equal(await switchPage.locator("h1").textContent(),"ポケットアーケード",
+        "legacy locale preference should migrate before the first HUD frame");
+    assert.deepEqual(await switchPage.evaluate(async()=>{
+        const {openSaves}=await import("./saves.js");
+        const saves=await openSaves("pocket-arcade");
+        const record=await saves.load("locale");saves.close();return record;
+    }),{version:2,payload:{tag:"ja"}});
     await switchPage.locator('[data-locale="ar"]').click();
     assert.equal(await switchPage.locator("h1").textContent(),"أركيد الجيب");
     assert.equal(await switchPage.locator('[data-locale="ar"]').getAttribute("aria-pressed"),"true");
+    await switchPage.waitForFunction(async()=>{
+        const {openSaves}=await import("./saves.js");
+        const saves=await openSaves("pocket-arcade");
+        const record=await saves.load("locale");saves.close();
+        return record?.version===2&&record.payload.tag==="ar";
+    });
     await switchPage.locator('[data-action="1"]').click();
     await switchPage.evaluate(()=>window.advance(2));
     await switchPage.locator(".top [data-action=Escape]").click();
     await switchPage.evaluate(()=>window.advance(2));
     assert.equal(await switchPage.locator("h1").textContent(),"أركيد الجيب",
         "the selected locale should survive scene changes");
-    await switchPage.close();
+    await switchPage.reload();
+    await switchPage.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
+    await switchPage.evaluate(()=>window.advance(2));
+    assert.equal(await switchPage.locator("h1").textContent(),"أركيد الجيب",
+        "the selected locale should survive reloads");
+    await saveContext.close();
     console.log("Arabic RTL, Japanese CJK and per-key fallback passed");
 } finally {await browser?.close();server?.close();}

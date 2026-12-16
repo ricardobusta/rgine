@@ -1,4 +1,4 @@
-// Keep the read, version change, deduplication receipt and slot write in one transaction.
+// Keep versioned slot updates, schema migrations, and operation receipts inside IndexedDB transactions.
 export async function openSaves(gameId) {
     const db = await new Promise((resolve, reject) => {
         const request = indexedDB.open("rgine:" + gameId, 1);
@@ -26,6 +26,60 @@ export async function openSaves(gameId) {
                 const read = db.transaction("slots").objectStore("slots").get(slot);
                 read.onsuccess = () => resolve(read.result);
                 read.onerror = () => reject(read.error);
+            });
+        },
+        migrate(slot, version, update) {
+            return new Promise((resolve, reject) => {
+                if (!slot || !Number.isInteger(version) || version <= 0 || typeof update !== "function") {
+                    throw new Error("Invalid save migration");
+                }
+                const tx = db.transaction("slots", "readwrite");
+                const slots = tx.objectStore("slots");
+                const current = slots.get(slot);
+                let record;
+                let failure;
+                tx.onabort = () => reject(failure ?? tx.error);
+                tx.oncomplete = () => resolve(record);
+                current.onsuccess = () => {
+                    try {
+                        const old = current.result ?? {version:0,payload:null};
+                        if (old.version > version) throw new Error("Newer save schema");
+                        if (old.version === version) {
+                            record = old;
+                            return;
+                        }
+                        const payload = update(old.version, old.payload);
+                        if (payload === undefined || payload instanceof Promise) {
+                            throw new Error("Save migration must synchronously return a value");
+                        }
+                        record = {version,payload};
+                        slots.put(record, slot);
+                    } catch (error) {
+                        failure = error;
+                        tx.abort();
+                    }
+                };
+            });
+        },
+        replace(slot, version, payload) {
+            return new Promise((resolve, reject) => {
+                if (!slot || !Number.isInteger(version) || version <= 0) {
+                    throw new Error("Invalid save replacement");
+                }
+                const tx = db.transaction("slots", "readwrite");
+                const slots = tx.objectStore("slots");
+                const current = slots.get(slot);
+                let failure;
+                tx.onabort = () => reject(failure ?? tx.error);
+                tx.oncomplete = () => resolve();
+                current.onsuccess = () => {
+                    if (current.result?.version > version) {
+                        failure = new Error("Newer save schema");
+                        tx.abort();
+                        return;
+                    }
+                    slots.put({version,payload}, slot);
+                };
             });
         },
         transact(slot, operation, version, update) {

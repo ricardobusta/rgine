@@ -51,14 +51,30 @@ try {
                 rolledBack = (await saves.load("main")).payload.pending === 12;
             }
             await saves.transact("main", "claim", 2, (version, data) => ({credits:data.pending,pending:0}));
+            await saves.replace("locale",1,"ja");
+            const locale = await saves.migrate("locale",2,(version,data)=>({tag:version===1?data:"en"}));
+            let migrationRolledBack = false;
+            await saves.replace("rollback",1,"old");
+            try {
+                await saves.migrate("rollback",2,()=>{throw Error("injected migration failure")});
+            } catch {
+                migrationRolledBack = (await saves.load("rollback")).payload === "old";
+            }
+            await saves.replace("future",3,"newer");
+            let newerSchemaRejected = false;
+            try { await saves.migrate("future",2,()=>"downgrade"); }
+            catch { newerSchemaRejected = true; }
             saves.close();
             saves = await openSaves("contract-" + mode);
             const repeated = await saves.transact("main", "claim", 2, () => {throw Error("duplicate")});
             const slot = await saves.load("main");
+            const localeSlot = await saves.load("locale");
             saves.close();
-            return {rolledBack,repeated,slot};
+            return {rolledBack,repeated,slot,locale,localeSlot,migrationRolledBack,newerSchemaRejected};
         },mode);
-        assert.deepEqual(result,{rolledBack:true,repeated:{credits:12,pending:0},slot:{version:2,payload:{credits:12,pending:0}}});
+        assert.deepEqual(result,{rolledBack:true,repeated:{credits:12,pending:0},slot:{version:2,payload:{credits:12,pending:0}},
+            locale:{version:2,payload:{tag:"ja"}},localeSlot:{version:2,payload:{tag:"ja"}},
+            migrationRolledBack:true,newerSchemaRejected:true});
         const bound = key => page.locator('[data-bind="' + key + '"]');
         await page.keyboard.press("ArrowLeft");
         await page.waitForFunction(() => document.querySelector("canvas").dataset.audio === "running", null, {timeout:5000});
