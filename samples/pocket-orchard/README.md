@@ -1,0 +1,24 @@
+# Pocket Orchard
+
+A tiny time-based progression sample. It earns a harvest while open or away,
+caps storage, lets the player claim and upgrade, and includes deterministic fake
+reward-provider outcomes. It uses no external services or credentials.
+
+Run the authored scenarios from the engine checkout:
+
+```sh
+target/debug/rgine --project samples/pocket-orchard validate
+target/debug/rgine --project samples/pocket-orchard test --scenario growth
+target/debug/rgine --project samples/pocket-orchard test --scenario offline
+target/debug/rgine --project samples/pocket-orchard test --scenario provider
+target/debug/rgine --project samples/pocket-orchard profile --scenario growth --warmup 3 --frames 120
+```
+
+The scenarios supply calendar time directly, so large elapsed periods run in a
+few simulation steps and clock rollback is reproducible. Browser progress is
+stored in the project's versioned checkpoint slot. The fake provider buttons
+exercise accepted, confirmed, cancelled, failed and unavailable outcomes.
+
+The sample is a rules and save-workflow probe, not a mobile performance result.
+It does not yet represent an instanced rendering workload or replace a sustained
+physical-device run.

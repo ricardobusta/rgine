@@ -7,7 +7,7 @@ const canvas = document.querySelector("canvas");
 const hud = document.querySelector("main");
 const status = document.querySelector("#status");
 const allowedTags = new Set("div section span button strong em br p h1 h2 h3 small label output style".split(" "));
-const allowedAttributes = new Set("style class data-action data-bind data-capture data-release data-visible data-move data-stick data-deadzone data-button data-look data-l10n data-locale aria-label role".split(" "));
+const allowedAttributes = new Set("style class data-action data-bind data-capture data-release data-visible data-move data-stick data-deadzone data-button data-look data-l10n data-locale aria-label aria-live role".split(" "));
 
 function parseHud(bytes, actions, localization) {
     const template = document.createElement("template");

@@ -15,6 +15,10 @@ target/debug/rgine --project samples/sunwake test --scenario crossing
 target/debug/rgine --project samples/sunwake test --scenario resume
 target/debug/rgine --project samples/verdant-walk validate
 target/debug/rgine --project samples/verdant-walk test --scenario walk
+target/debug/rgine --project samples/pocket-orchard validate
+for scenario in growth offline provider clock_rollback save_migration; do
+    target/debug/rgine --project samples/pocket-orchard test --scenario "$scenario"
+done
 for scenario in jump push aim command drive quest leap kart grove; do
     target/debug/rgine --project samples/arcade test --scenario "$scenario"
 done

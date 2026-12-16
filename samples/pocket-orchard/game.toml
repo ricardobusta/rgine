@@ -1,0 +1,19 @@
+version = 1
+name = "Pocket Orchard"
+description = "A small idle progression sample for controlled time, capped offline harvest, durable claims and fake service results."
+entry = "orchard"
+save_id = "rgine.pocket-orchard"
+actions = ["claim", "upgrade", "service_request", "service_reward", "service_cancel", "service_fail", "service_unavailable"]
+
+[scenes]
+orchard = "orchard.json"
+
+[tests]
+growth = "growth.json"
+offline = "offline.json"
+provider = "provider.json"
+clock_rollback = "clock-rollback.json"
+save_migration = "save-migration.json"
+
+[assets]
+ui-orchard = { path = "orchard.html" }
