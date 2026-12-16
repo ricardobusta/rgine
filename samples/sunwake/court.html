@@ -1,0 +1,30 @@
+<style>
+main{font-family:system-ui;color:#fff8e9;text-shadow:0 2px 4px #1c1339;background:linear-gradient(#211a4288,transparent 21%,transparent 76%,#171331bc)}
+.goal{position:absolute;top:5%;left:4%;font-weight:600;font-size:clamp(16px,2.2vw,25px)}
+small{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.22em;color:#ffdda4;margin-bottom:5px}
+.count{position:absolute;top:5%;right:4%;font-size:22px;display:flex;align-items:center;gap:12px}
+.gem{display:block;height:15px;width:15px;transform:rotate(45deg);border:1px solid #fff5cc}
+.gem span{width:100%;height:100%;background:#ff9953;box-shadow:0 0 10px #ff9953}
+.gem span:not([hidden]){display:block}
+.gem:last-child span{background:#8ffff9;box-shadow:0 0 10px #8ffff9}
+.focus{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:5px;height:5px;border-radius:50%;background:white;box-shadow:0 0 5px #201532}
+.prompt,.notice{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;font-weight:600}
+.prompt{top:56%;background:#17132cdc;padding:10px 18px;border:1px solid #ffdb98;border-radius:3px}
+.notice{top:27%;color:#ffe6ae}
+.keys{position:absolute;bottom:5%;display:flex;width:100%;justify-content:center;gap:2.2vw;font-size:14px}
+strong{color:#ffd598;margin-right:4px}
+.pad,.take{display:none}
+@media(pointer:coarse),(max-width:600px){
+.keys{display:none}.pad{display:grid;position:absolute;bottom:6%;left:5%;grid-template-columns:repeat(3,48px);gap:4px}
+button{background:#19162fbf;border:1px solid #ffdda4aa;color:white;min-height:48px;border-radius:8px;touch-action:none;font-size:23px;user-select:none;-webkit-user-select:none}
+button:active{background:#cf794d}.take{position:absolute;bottom:7%;right:6%;display:block;width:76px;height:76px;border-radius:50%;font-size:16px}
+}
+</style>
+<div class="goal"><small>Sky sanctuary</small><span data-bind="objective"></span></div>
+<div class="count"><span data-bind="count"></span><span class="gem"><span data-visible="hasDawn"></span></span><span class="gem"><span data-visible="hasTide"></span></span></div>
+<div class="focus"></div>
+<div class="notice" data-visible="message" data-bind="notice"></div>
+<div class="prompt" data-visible="focus" data-bind="prompt"></div>
+<div class="keys"><span><strong>WASD</strong> Move</span><span><strong>Mouse</strong> Look</span><span><strong>E</strong> Interact</span><span><strong>R</strong> Restart</span></div>
+<div class="pad"><span></span><button data-move="KeyW" aria-label="Forward">↑</button><span></span><button data-move="KeyA" aria-label="Left">←</button><button data-move="KeyS" aria-label="Back">↓</button><button data-move="KeyD" aria-label="Right">→</button></div>
+<button class="take" data-action="interact">Use</button>

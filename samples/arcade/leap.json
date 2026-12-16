@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "id": "leap",
+  "script": "three.rhai",
+  "data": {
+    "mode": "leap",
+    "title": "Sky Steps",
+    "goal": "Jump up to the flag",
+    "help": "Jump"
+  },
+  "required": [
+    "ui-leap",
+    "pop",
+    "clear"
+  ],
+  "fixed_camera": true,
+  "min_horizontal_fov": 64,
+  "ambient": [
+    0.28,
+    0.68,
+    1
+  ],
+  "entities": [
+    {
+      "id": "isles",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "components": {
+        "asset": "isles"
+      }
+    },
+    {
+      "id": "hero",
+      "movable": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "components": {
+        "asset": "fox"
+      }
+    },
+    {
+      "id": "shade",
+      "movable": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "components": {
+        "asset": "shade"
+      }
+    }
+  ]
+}

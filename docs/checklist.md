@@ -1,0 +1,54 @@
+# Implementation checklist
+
+Status is evidence based. A partial item stays open until its full acceptance gate passes.
+
+## Milestone 0 · Set the first target and retire platform risks
+
+- [x] **M0.1** Use provisional Mac development preview and desktop web build. The visual editor is out of the first milestone. Dependency policy is permissive licenses that allow commercial use and modification. Browser first playtest and parity budgets remain provisional [interview decisions](interview.md).
+- [ ] **M0.2** Engine workspace lockfile, CLI, headless replay, and common check script exist. Native and browser CI workflows are configured but still need a hosted run.
+- [ ] **M0.3** Metal offscreen capture, CPU profiling, and Chrome WebGPU and WebGL2 run on macOS. Deferred query resolution produced [full Metal coverage](../samples/verdant-walk/report.md) over 396 and 2,400 frames. Verify iOS, Vulkan, Android, device suspend/resume and additional browsers.
+- [ ] **M0.4** Stdio MCP discovery, typed calls, guide resource and editable preview pass in an isolated process. Direct Codex app-server discovery, edits, reload, replay, profile and release-build calls pass in `tools/test-codex-host.py`. Opening an exported artifact in the interactive Codex client remains unverified.
+- [x] **M0.5** Recorded [Sunwake baseline](../samples/sunwake/report.md) with revision, generated captures, three optimized CPU and three matching offscreen render runs, timing spread, reference hardware and browser. The historical baseline predates the updated query resolution in M0.3.
+- [x] **M0.6** The engine-owned pointer/reflow and controlled-time claim fixtures cover suspend/resume and idempotent persistence through native or browser tests. The physical mobile runtime check remains under M0.3.
+- [ ] **M0.7** Implement `rgine.lock`, sibling checkout resolution, embedded and full commit verification, `rgine link`, project-scoped Codex MCP config, dirty-diff override reporting, and strict release export checks. Unit and CLI smoke checks pass. Direct launch through a trusted Codex project and a real pinned engine checkout remain unverified.
+- [ ] **M0.8** Use each game's ignored `.rgine/` directory as its Unity `Library`-style generated workspace for caches, builds, captures, logs, profiles, temporary staging, and edit journals. The default web and itch package paths live there. A clean rebuild of the standalone media fixture matches a warm export byte for byte. The arcade package passed browser automation. Validation in an itch.io draft remains open.
+
+**Exit gate.** One small reproducer and recorded result per high-risk surface. Decisions identify any capability still dependent on missing hardware or data.
+
+## Milestone 1 · Deliver a standalone sample and the agent loop
+
+- [x] **M1.1** Project, scene, prefab, asset and replay schemas, validation, CLI/MCP and guide are in place. [Revisioned batches](mcp.md#editing-several-files-together) support entity collections, static parent translations, geometry lighting and coordinated scene, prefab, script and UI edits. [Verification](verification.md#coordinated-edits-and-recovery) covers conflicts, retries, journal recovery and live updates.
+- [x] **M1.2** 60 Hz fixed step, seeded replay, script budgets, scene changes, failure recovery, input and bounded JSON snapshots pass contracts.
+- [ ] **M1.3** [Portable cooking](architecture.md#project-profiles) covers PNG and WAV target profiles, dependency-sensitive caching and CLI/MCP reports. Scripted leases, budget rejection, hot reload, retirement and 100 repeated transitions pass. GPU payload counters are stable over repeated 2D/3D switches. Web preview and exports fetch and verify media on demand, release transfers and support retry or cancellation. Native cooked replays read blobs by digest. Background decoding and broader target codecs remain open.
+- [ ] **M1.4** Native/wasm static triangles, camera, capsule collision, ray targeting, Rhai reload, HTML HUD, click audio, pointer lock, vertex-colour meshes, directional light, per-scene sky gradients and distance fog work. RGM2 adds UV-mapped PNG material atlases while RGM1 remains supported. [Pocket Arcade](../samples/arcade/README.md) opts into pixel-grid rendering. [Verdant Reach](../samples/verdant-walk/README.md) uses a filtered atlas, animated foliage, a moving cascade and a half-resolution planar reflection pass. Metal, Chrome WebGPU and WebGL2 render directional shadow maps, GGX materials and approximate atmospheric scattering with moving clouds. Its 396-tick replay passes eight assertions through the overlook sound event. See the [measurements](../samples/verdant-walk/report.md). Skeletal animation, reusable character physics and broader material support remain open.
+- [x] **M1.5** SQLite rollback, migration and process restart pass. Browser IndexedDB migration, rollback, duplicate claim and relaunch pass on WebGPU and WebGL2.
+- [x] **M1.6** CLI/MCP edits, preview, tests, CPU/GPU profiling API, artifacts and revision checks are in place. MCP exposes project summaries, scenes, prefabs, assets, replay scenarios, schemas and registered Rhai/UI source; it plans and commits revisioned edits. Isolated CLI and stdio contracts pass for recoverable batches and asynchronous test/profile/cook/export jobs, live edits during jobs, progress, cancellation, revision pinning, itch package manifests and cleanup. Direct Codex app-server tests cover replay, capability-aware CPU/render profiles, a successful asynchronous profile job, cancellation, release ZIP export, and manifest reads. The [Codex app-server probe](verification.md#codex-gpu-profiling) returned 30/30 direct and 5/5 queued Metal timestamp intervals.
+- [ ] **M1.7** The standalone browser contract covers replay, keyboard, audio activation, touch input, resize/reflow, state and sampled image equality on Chrome WebGPU and WebGL2. The [browser baseline](../samples/sunwake/report.md) covers package size, CPU and 504 of 504 positive WebGPU intervals on the same standalone build. WebGL2 reports unavailable GPU timing. The live preview meter measures supported devices. A wider browser and device matrix remains open.
+- [x] **M1.8** [Sunwake](../samples/sunwake/README.md) delivers the standalone playthrough, original assets, agent guide, two passing replays and an [import and build report](../samples/sunwake/report.md). Two consecutive development exports matched byte for byte.
+- [x] **M1.9** Live browser parameter editing. The local preview picks up scene saves, script edits and HUD changes while preserving compatible state. The standalone browser probe covers changed file transfers, rejected updates, recovery and [latency on both backends](verification.md#scene-edit-latency).
+
+**Exit gate.** Open. Background decoding, production rendering and animation features and wider device checks remain.
+
+## Milestone 2 · Complete the production foundation
+
+- [ ] **M2.1** Deliver Windows, Linux, Android, and iOS packaging in agreed order. Validate install/run or archive on all six target families, pin target floors, and test build reproducibility where signing and distribution metadata permit.
+- [ ] **M2.2** Add core production modules in game-driven order. Cover 2D/3D physics, PBR meshes and lighting, skeletal animation, audio mixing/streaming, UI localization and accessibility, and device input coverage.
+- [ ] **M2.3** Add platform capability interfaces for rewarded ads, review prompts, diagnostics, and Steamworks as prioritized. Use fake providers in CI and verify the selected real integrations in device builds with project-specific configuration supplied separately.
+- [ ] **M2.4** Publish versioned migration adapters for Unity, Godot, and Unreal and extend the coverage matrix from real conversions.
+- [ ] **M2.5** Establish API deprecation and data migration policies, per-target performance and size budgets, and release acceptance runs with real-device traces and visual baselines.
+- [x] **M2.6** [Sunwake](../samples/sunwake/README.md) covers movement, referenced objects, inventory, feedback, restart and scene asset release. [Browser checks](../tools/test-sunwake.mjs) verify the playable route and visual landmarks against the [sample report](../samples/sunwake/report.md).
+- [ ] **M2.7** Pocket Arcade covers 2D play, touch and portrait reflow in Chrome. Verify Arabic and CJK text, localization fallback, and versioned save migration with engine-owned fixtures. Exercise the same content on a physical mobile target.
+- [ ] **M2.8** Build a time-based progression sample. Compare accelerated state updates, offline claims and fake service outcomes. Profile a representative instanced workload and run a sustained physical-device check.
+- [ ] **M2.9** Build a scheduled action sample. Check aim/fire input, cooldowns, hits, score transitions, pause/retry, entity reuse, and score persistence after relaunch.
+- [ ] **M2.10** Build a complete first-person interaction sample from title to completion. Verify object references, colliders, ordered inventory conditions, door motion, focus feedback, resize behavior, and conversion reports from engine-owned source files.
+- [ ] **M2.11** Add release hardening for native and web outputs: symbol stripping, obfuscation/compact script packaging, and optional cooked-data encryption with documented key handling. Verify startup, offline behavior, platform compatibility, and that no credentials or server-authoritative secrets are embedded. Describe protections as reverse-engineering friction, not a guarantee against client inspection.
+
+**Exit gate.** Each supported target launches a standalone production-style sample, saves and reloads progress, reports actual feature availability, and has documented size/capability limits. The sample suite covers mobile usability, scheduled action, time-based progression, full interaction routes, persistence, and measured portable rendering costs.
+
+## Milestone 3 · Prove scale with a real production workload
+
+- [ ] **M3.1** Establish a high-end pilot scene or game with quantified entity counts, scene streaming, geometry, materials, animation, content volume, and quality targets.
+- [ ] **M3.2** Use profiles to prioritize advanced rendering, world streaming, LOD, physics/animation throughput, and high-volume asset cooking. Preserve the portable build profile while adding these capabilities.
+- [ ] **M3.3** Plan the authoring, collaboration, networking, and content tools the pilot requires. Evaluate a visual scene/UI editor; if built, have it share project schemas and commands with MCP. Validate performance and build iteration against the workload and maintain regression fixtures for observed limits.
+
+**Exit gate.** The high-end pilot meets its stated frame, memory, and content iteration budgets. The portable sample still meets its own export and runtime budgets.

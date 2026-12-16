@@ -1,0 +1,248 @@
+use super::*;
+use rgine_runtime::{Input, Project};
+use wasm_bindgen::prelude::*;
+use web_sys::HtmlCanvasElement;
+mod timing;
+use timing::GpuTimer;
+
+#[wasm_bindgen]
+pub struct Player {
+    game: Session,
+    renderer: Renderer,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    backend: String,
+    timer: Option<GpuTimer>,
+}
+
+fn supply(project: &mut Project, files: &js_sys::Map) -> Result<()> {
+    let mut batch = rgine_runtime::Sources::new();
+    for key in files.keys() {
+        let key = key.map_err(|_| anyhow::anyhow!("invalid transfer key"))?;
+        let path = key
+            .as_string()
+            .ok_or_else(|| anyhow::anyhow!("expected a path"))?;
+        if project.is_deferred(&path) {
+            let bytes = files.get(&key);
+            let data = bytes
+                .dyn_into::<js_sys::Uint8Array>()
+                .map_err(|_| anyhow::anyhow!("expected bytes for {path}"))?;
+            batch.insert(path, data.to_vec().into());
+        }
+    }
+    project.supply(batch)
+}
+
+fn read_project(
+    files: &js_sys::Map,
+    previous: Option<&Project>,
+    index: &str,
+) -> Result<Project, JsError> {
+    let index = serde_json::from_str(index)?;
+    let mut project = Project::read_indexed(previous, Some(&index), |path| {
+        let bytes = files.get(&JsValue::from_str(path));
+        if bytes.is_undefined() {
+            return previous
+                .and_then(|p| p.sources.get(path))
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("missing {path}"));
+        }
+        Ok(bytes
+            .dyn_into::<js_sys::Uint8Array>()
+            .map_err(|_| anyhow::anyhow!("expected bytes for {path}"))?
+            .to_vec()
+            .into())
+    })
+    .map_err(js_error)?;
+    supply(&mut project, files).map_err(js_error)?;
+    Ok(project)
+}
+
+fn load_error(error: anyhow::Error) -> JsValue {
+    let message = js_sys::Error::new(&format!("{error:#}"));
+    if let Some(request) = error.downcast_ref::<rgine_runtime::AssetRequest>() {
+        let paths = request
+            .0
+            .iter()
+            .map(|s| JsValue::from_str(s))
+            .collect::<js_sys::Array>();
+        let _ = js_sys::Reflect::set(&message, &"assetPaths".into(), &paths);
+    }
+    message.into()
+}
+
+#[wasm_bindgen]
+impl Player {
+    #[wasm_bindgen(js_name = start)]
+    pub async fn start(
+        canvas: HtmlCanvasElement,
+        files: js_sys::Map,
+        seed: u32,
+        webgl: bool,
+        index: &str,
+        profile: bool,
+    ) -> Result<Player, JsValue> {
+        let project = read_project(&files, None, index)?;
+        let game = Session::start(project, seed).map_err(load_error)?;
+        let instance = wgpu::util::new_instance_with_webgpu_detection(&wgpu::InstanceDescriptor {
+            backends: if webgl {
+                wgpu::Backends::GL
+            } else {
+                wgpu::Backends::BROWSER_WEBGPU | wgpu::Backends::GL
+            },
+            ..Default::default()
+        })
+        .await;
+        let size = wgpu::Extent3d {
+            width: canvas.width(),
+            height: canvas.height(),
+            depth_or_array_layers: 1,
+        };
+        let surface = instance
+            .create_surface(wgpu::SurfaceTarget::Canvas(canvas))
+            .map_err(JsError::from)?;
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                compatible_surface: Some(&surface),
+                ..Default::default()
+            })
+            .await
+            .map_err(JsError::from)?;
+        let config = surface
+            .get_default_config(&adapter, size.width, size.height)
+            .ok_or_else(|| JsError::new("no compatible surface format"))?;
+        let backend = adapter.get_info().backend;
+        let renderer = Renderer::new(
+            &adapter,
+            config.format,
+            size,
+            profile && backend == wgpu::Backend::BrowserWebGpu,
+        )
+        .await
+        .map_err(js_error)?;
+        surface.configure(&renderer.device, &config);
+        Ok(Self {
+            game,
+            renderer,
+            surface,
+            config,
+            backend: format!("{backend:?}"),
+            timer: None,
+        })
+    }
+
+    pub fn backend(&self) -> String {
+        self.backend.clone()
+    }
+
+    /// Start a fresh window, dropping any outstanding reads from the prior scene.
+    pub fn set_gpu_timing(&mut self, enabled: bool) -> bool {
+        self.renderer.timestamps = None;
+        self.timer = if enabled {
+            GpuTimer::new(&mut self.renderer)
+        } else {
+            None
+        };
+        self.timer.is_some()
+    }
+
+    pub fn take_gpu_timings(&mut self) -> Option<String> {
+        self.timer.as_mut().map(GpuTimer::take)
+    }
+
+    pub fn presentation(&self, width: u32, height: u32) -> Result<String, JsError> {
+        let surface = rgine_runtime::Viewport {
+            width: width.max(1),
+            height: height.max(1),
+            insets: [0; 4],
+        };
+        let layout = self
+            .game
+            .project
+            .manifest
+            .pixel
+            .map(|grid| grid.layout(surface));
+        if let Some(layout) = layout {
+            let max = self.renderer.device.limits().max_texture_dimension_2d;
+            if layout.viewport.width > max || layout.viewport.height > max {
+                return Err(JsError::new("Pixel grid exceeds the GPU texture limit"));
+            }
+        }
+        Ok(serde_json::to_string(&layout)?)
+    }
+
+    pub fn snapshot(&self) -> String {
+        self.game.snapshot().to_string()
+    }
+
+    pub fn render_stats(&self) -> String {
+        let assets = self.renderer.gpu_assets();
+        serde_json::json!({
+            "gpuAssets":assets,
+            "gpuAssetBytes":assets.bytes(),
+            "residentBytes":self.game.assets.resident_bytes(),
+            "transferBytes":self.game.project.transfer_bytes(),
+            "triangles":self.renderer.submitted_triangles(&self.game),
+            "scene":self.game.frame.scene,
+        })
+        .to_string()
+    }
+
+    pub fn payload(&self, id: &str) -> Option<Vec<u8>> {
+        self.game.assets.payload(id).map(|bytes| bytes.to_vec())
+    }
+
+    pub fn supply(&mut self, files: js_sys::Map) -> Result<(), JsError> {
+        supply(&mut self.game.project, &files).map_err(js_error)
+    }
+
+    pub fn cancel_transfers(&mut self) {
+        self.game.project.discard_transfers();
+    }
+
+    pub fn reload(&mut self, changed: js_sys::Map, index: &str) -> Result<(), JsValue> {
+        let candidate = read_project(&changed, Some(&self.game.project), index)?;
+        self.game.reload(candidate).map_err(load_error)
+    }
+
+    pub fn step(&mut self, serialized: &str) -> Result<(), JsValue> {
+        let input: Input = serde_json::from_str(serialized).map_err(JsError::from)?;
+        self.game.step(&input).map_err(load_error)
+    }
+
+    pub fn draw(&mut self, width: u32, height: u32) -> Result<(), JsError> {
+        if width == 0 || height == 0 {
+            return Ok(());
+        }
+        if self.config.width != width || self.config.height != height {
+            self.config.width = width;
+            self.config.height = height;
+            self.surface.configure(&self.renderer.device, &self.config);
+            let size = wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            };
+            self.renderer.size = size;
+            self.renderer.depth = Renderer::make_depth(&self.renderer.device, size);
+        }
+        let image = self.surface.get_current_texture()?;
+        let slot = self.timer.as_mut().and_then(GpuTimer::reserve);
+        let encoder = self.renderer.draw(
+            &self.game,
+            &image.texture.create_view(&Default::default()),
+            slot.map(|_| 0..2),
+        );
+        if let (Some(timer), Some(index)) = (&mut self.timer, slot) {
+            timer.submit(index, &self.renderer, encoder);
+        } else {
+            self.renderer.queue.submit([encoder.finish()]);
+        }
+        image.present();
+        Ok(())
+    }
+}
+
+fn js_error(error: anyhow::Error) -> JsError {
+    JsError::new(&format!("{error:#}"))
+}

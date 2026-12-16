@@ -1,0 +1,9 @@
+{
+  "seed": 73,
+  "steps": [
+    {"ticks":120,"input":{"movement":[0,1]},"expect":{"/scene":"meadow","/state/atOverlook":false}},
+    {"ticks":205,"input":{"movement":[0,1]},"expect":{"/blocked":false,"/state/visited":false}},
+    {"ticks":70,"input":{"look":[90,0],"movement":[0,1]},"expect":{"/target":"overlook","/state/atOverlook":true}},
+    {"input":{"actions":["interact"]},"expect":{"/state/visited":true,"/sound":"falls"}}
+  ]
+}

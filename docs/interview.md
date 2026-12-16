@@ -1,0 +1,36 @@
+# Design interview
+
+Decisions so far: keep the engine, shipped samples, and tests game-agnostic; use open-source dependencies with permissive commercial-use licenses; defer the visual editor; and start with a Mac development preview plus desktop browser export. Keep engine and game code in separate repositories. During development, sibling checkouts are sufficient when Codex's MCP connection explicitly points the engine CLI at the game project. Commit the canonical engine repository and full Git commit ID as the project's version pin; machine-local checkout paths stay ignored. The first installable target, parity budgets, and device matrix remain open.
+
+## Round 1 · Workflow and authoring
+
+| Question | Proposed default | What the answer determines |
+| --- | --- | --- |
+| Where should the first installable build run after desktop browser, and should its first test use touch, keyboard, or both? | Keep the order open until the target audience and available devices are set. | Toolchain and device priorities, browser fallback, touch controls, signing and packaging schedule. |
+| What should a person be able to edit directly in the first version? | Use Codex/CLI and live preview first. Add a visual scene/UI editor later, sharing the same schemas and commands. | Editor scope and MCP operations. |
+| How should a game select and resolve its engine version? | Commit the engine repository and full Git commit ID in `rgine.lock`. Use a sibling source checkout for development and a local MCP path setting; add side-by-side cached versions through a launcher if needed. | Pin format, setup/link command, local override behavior, and release provenance. |
+| Should a release build use a dirty engine checkout? | Require the exact clean commit from the project lock for release builds. Allow deliberate overrides for development preview and tests, and report the actual commit plus a hash of uncommitted changes. | Reproducibility and whether development exports need an explicit override. |
+| Which agent actions should run without review, and which should be explicitly reviewed? | Let agents inspect, plan, validate, replay and profile; require the developer's normal approval for file changes and exports. | MCP capability and trust boundaries. |
+| Which UI behaviors must HTML/CSS authoring support beyond semantic elements, text, buttons, images and responsive layout? | Begin with a portable documented subset and explicit state/action bindings. | Native/web rendering parity, accessibility, browser embedding tradeoffs, and import needs. |
+| Which parts of gameplay state should survive script or UI reload? Are interpreted scripts sufficient, or are native extensions also needed? | Use bounded Rhai with JSON state transfer, compatible reload, and clear restart diagnostics. | Script host, state migration, and reload behavior. |
+| Do you need starter templates, promptable asset creation, or only importing and editing existing content first? | Start with one engine-owned sample and fixtures, then add workflows proven useful by those projects. | First-run workflow and content tooling. |
+
+## Round 2 · Shipping and migration
+
+| Question | Proposed default | What the answer determines |
+| --- | --- | --- |
+| Which OS versions, devices, browsers and stores are required? What frame rate, package size or startup time matters most? | Set concrete floors from the intended audience and accessible hardware. | Renderer tiers, storage/device matrix, delivery budgets and hardware test fleet. |
+| What baseline and tolerance should the engine-owned samples use for visual and performance comparisons? | Pin sample content, build settings, and target hardware before enabling regression thresholds. | Screenshot baselines, performance budgets and reproducibility. |
+| Which standalone workload should follow the first sample: 2D mobile UI, scheduled action gameplay, time-based progression, or first-person interaction? | Use small synthetic fixtures for all four, then build the first full sample around the most important workload. | Next implementation slice, device matrix and production content scope. |
+| Which native integrations matter first for a shipping title? Do you need cloud or cross-device saves? | Use local save slots and fake providers first, then validate real providers in isolated platform builds. | Provider order, test environments and save model. |
+| How should engine source, modules, templates and games be licensed and distributed? | Use MIT for Rgine and permissively licensed dependencies that allow commercial modification and use without reciprocal source-disclosure requirements. Track notices per target. | Dependency selection, module distribution and support commitments. |
+
+## Round 3 · Production scale
+
+| Question | Proposed default | What the answer determines |
+| --- | --- | --- |
+| What measurable workload represents the high-end goal? Which entity counts, content sizes, effects and frame budgets make it demanding? | Specify an engine-owned advanced sample before committing to high-end renderer and streaming features. | Render passes, streaming, world partitioning, parallelism, memory limits and benchmark scale. |
+| Is multiplayer required, and which gameplay results must replay exactly across devices? | Begin with single-player fixed-tick replay and deterministic test adapters. | Network authority, prediction/rollback, physics guarantees and persistence boundaries. |
+| What authoring and production workflows matter most: collaboration, large asset catalogs, animation, cinematics, localization, accessible UI, mods, or world editing? | Prioritize workflows exercised by the selected standalone workload. | Editor investment, content cooking, compatibility policy and collaboration format. |
+
+After each round, record the decision, why it matters, the document or milestone it changes, and any experiment needed to validate it.

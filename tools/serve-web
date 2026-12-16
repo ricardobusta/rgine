@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+if [ "$#" -ne 1 ]; then
+    echo "usage: tools/serve-web PROJECT_DIRECTORY" >&2
+    exit 2
+fi
+project="$(cd "$1" && pwd)"
+test -f "$project/web/index.html" || {
+    echo "Export the project to its web/ directory first." >&2
+    exit 1
+}
+printf 'Serving static web project at http://127.0.0.1:8000/\n'
+exec python3 -m http.server 8000 --bind 127.0.0.1 --directory "$project/web"

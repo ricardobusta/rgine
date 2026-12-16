@@ -1,0 +1,14 @@
+{
+  "id": "board",
+  "version": 1,
+  "script": "board.rhai",
+  "required": ["ui-board", "click"],
+  "ambient": [0.004,0.006,0.010],
+  "data": {
+    "level": "world_01_level_01",
+    "columns": 4, "rows": 4, "piece": "cI", "length": 4
+  },
+  "entities": [
+    {"id":"cat","position":[0,0,-2],"prefab":"piece"}
+  ]
+}

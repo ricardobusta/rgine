@@ -1,0 +1,98 @@
+// Exercise actual browser requests, cancellation and digest verification on a cooked arcade.
+import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
+import {hostBuild} from "./browser-host.mjs";
+import {readFile,stat} from "node:fs/promises";
+import {join} from "node:path";
+import assert from "node:assert/strict";
+
+const directory=process.argv[2];
+assert(directory,"usage: node tools/test-stream.mjs ARCADE_DIRECTORY");
+const index=JSON.parse(await readFile(join(directory,"project.json")));
+const expected=new Set(index.stream.bootstrap.map(path=>index.files[path]));
+const all=new Set(Object.values(index.files));
+const bytes=async hashes=>(await Promise.all([...hashes].map(async hash=>
+    (await stat(join(directory,hash))).size))).reduce((a,b)=>a+b,0);
+const total=await bytes(all);
+const {server,base}=await hostBuild(directory);
+let browser;
+try {
+    browser=await chromium.launch({channel:"chrome",headless:true});
+    for(const backend of ["default","webgl2"]) {
+        const page=await browser.newPage();
+        page.setDefaultTimeout(6500);
+        const requests=[], errors=[];
+        page.on("pageerror",e=>errors.push(String(e)));
+        page.on("request",request=>{
+            const hash=new URL(request.url()).pathname.slice(1);
+            if(all.has(hash))requests.push(hash);
+        });
+        // Simulate a delayed course and then a damaged response for the same URL.
+        let attempts=0,resume;
+        const gate=new Promise(resolve=>{resume=resolve;});
+        const course=index.files["course.rgm"];
+        await page.route(base+"/"+course,async route=>{
+            const attempt=++attempts;
+            if(attempt===1) {
+                await gate;
+                await route.fulfill({body:Buffer.from("obsolete response")}).catch(()=>{});
+            } else if(attempt===2) {
+                await route.fulfill({body:Buffer.from("bad course")});
+            } else await route.continue();
+        });
+        try {
+            await page.goto(base+"/?backend="+backend);
+            const menu=page.getByRole("heading",{name:"Pocket Arcade"});
+            const panel=page.locator("#asset-transfer");
+            const title=page.locator('[data-bind="title"]');
+            await menu.waitFor();
+            assert.deepEqual(new Set(requests),expected);
+            assert.equal(requests.length,expected.size,"duplicate startup fetches");
+            for(const path of ["course.rgm","car.rgm","jump.png","play.html","pop.wav","clear.wav"]){
+                assert(!requests.includes(index.files[path]),"eager fetch of "+path);
+            }
+            const startup=await bytes(requests);
+            assert.equal(index.stream.bootstrapBytes,startup);
+            assert.equal(index.stream.bootstrapFiles,requests.length);
+            assert(startup<total/4);
+            await page.keyboard.press("8");
+            await panel.waitFor();
+            assert(await menu.isVisible(),"old scene must be present until commit");
+            await page.keyboard.press("Escape");
+            await panel.waitFor({state:"detached"});
+            await menu.waitFor();
+            // A different destination may complete even when the first server response is delayed.
+            await page.keyboard.press("7");
+            await page.getByText("Sky Steps",{exact:true}).waitFor();
+            resume();
+            await page.keyboard.press("Escape");
+            await menu.waitFor();
+            await page.keyboard.press("8");
+            await panel.getByText(/content hash mismatch for course.rgm/).waitFor();
+            assert(await menu.isVisible());
+            await panel.getByRole("button",{name:"Retry"}).click();
+            await page.getByText("Ridge Rush",{exact:true}).waitFor();
+            assert.equal(attempts,3);
+            assert.equal(await title.textContent(),"Ridge Rush");
+            const count=hash=>requests.filter(v=>v===hash).length;
+            const car=index.files["car.rgm"];
+            const previous=count(car);
+            await page.keyboard.down("w");
+            await page.waitForFunction(()=>document.querySelector(".score").innerText.includes("7s"));
+            await page.keyboard.up("w");
+            await page.keyboard.press("r");
+            await page.waitForFunction(()=>document.querySelector(".score").innerText.includes("8s"));
+            assert.equal(count(car),previous,"retry should reuse live assets");
+            await page.keyboard.press("Escape");
+            await menu.waitFor();
+            await page.keyboard.press("8");
+            await page.getByText("Ridge Rush",{exact:true}).waitFor();
+            assert.equal(count(car),previous+1,"re-entry must request the evicted car");
+            assert.equal(attempts,4);
+            assert.deepEqual(errors,[]);
+            console.log(backend, startup,"of",total,"content bytes at startup, cancellation, retry, eviction and re-entry passed");
+        } catch(error) {
+            console.error(errors,await page.locator("body").innerText());
+            throw error;
+        } finally {resume();await page.close();}
+    }
+} finally {await browser?.close();server.close();}

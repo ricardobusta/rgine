@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "id": "grove",
+  "script": "three.rhai",
+  "data": {
+    "mode": "grove",
+    "title": "Grove Quest",
+    "goal": "Pulse twice near the slime",
+    "help": "Pulse"
+  },
+  "required": [
+    "ui-grove",
+    "pop",
+    "clear"
+  ],
+  "fixed_camera": true,
+  "min_horizontal_fov": 64,
+  "ambient": [
+    0.08,
+    0.19,
+    0.23
+  ],
+  "entities": [
+    {
+      "id": "garden",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "components": {
+        "asset": "garden"
+      }
+    },
+    {
+      "id": "hero",
+      "movable": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "components": {
+        "asset": "fox"
+      }
+    },
+    {
+      "id": "slime",
+      "movable": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "components": {
+        "asset": "slime"
+      }
+    },
+    {
+      "id": "pulse",
+      "movable": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "components": {
+        "asset": "pulse"
+      }
+    },
+    {
+      "id": "key",
+      "movable": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "components": {
+        "asset": "key"
+      }
+    }
+  ]
+}

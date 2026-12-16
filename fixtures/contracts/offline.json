@@ -1,0 +1,14 @@
+{
+  "seed": 42,
+  "steps": [
+    {"input":{"actions":["bank"],"calendar":1000},"expect":{"/scene":"bank","/state/capacity":21600}},
+    {"input":{"lifecycle":"suspend","calendar":1100},"ticks":60,"expect":{"/tick":1,"/suspended":true}},
+    {"input":{"lifecycle":"resume","calendar":1000},"expect":{"/state/pending":0,"/state/last":1100}},
+    {"input":{"lifecycle":"suspend","calendar":1200}},
+    {"input":{"lifecycle":"resume","calendar":1240},"expect":{"/state/pending":40}},
+    {"input":{"lifecycle":"suspend","calendar":1240}},
+    {"input":{"lifecycle":"resume","calendar":30000},"expect":{"/state/pending":21600}},
+    {"input":{"actions":["claim"]},"expect":{"/state/pending":0,"/state/credits":64800}},
+    {"input":{"actions":["claim"]},"expect":{"/state/claims":1,"/state/credits":64800}}
+  ]
+}
