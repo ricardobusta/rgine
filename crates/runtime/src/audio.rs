@@ -17,11 +17,12 @@ pub struct AudioMixer {
     rate: u32,
     max_voices: usize,
     max_frames_per_voice: usize,
+    max_decoded_bytes: usize,
     voices: Vec<Voice>,
 }
 
 impl AudioMixer {
-    /// The maximum decoded length is ten minutes at 192 kHz.
+    /// PCM samples are limited to ten minutes at 384 kHz and 128 MiB total.
     pub fn new(output_rate: u32, max_voices: usize) -> Result<Self> {
         ensure!(
             (8_000..=192_000).contains(&output_rate),
@@ -34,7 +35,8 @@ impl AudioMixer {
         Ok(Self {
             rate: output_rate,
             max_voices,
-            max_frames_per_voice: 192_000 * 60 * 10,
+            max_frames_per_voice: 384_000 * 60 * 10,
+            max_decoded_bytes: 128 * 1024 * 1024,
             voices: Vec::with_capacity(max_voices),
         })
     }
@@ -55,6 +57,15 @@ impl AudioMixer {
             "invalid audio pan"
         );
         let (rate, samples) = decode_wav(bytes, self.max_frames_per_voice)?;
+        let resident = self
+            .voices
+            .iter()
+            .map(|voice| voice.samples.len() * 8)
+            .sum::<usize>();
+        ensure!(
+            resident.saturating_add(samples.len() * 8) <= self.max_decoded_bytes,
+            "audio memory limit reached"
+        );
         let angle = (pan + 1.0) * FRAC_PI_2 * 0.5;
         self.voices.push(Voice {
             samples,
@@ -152,7 +163,7 @@ fn decode_wav(bytes: &[u8], max_frames: usize) -> Result<(u32, Vec<[f32; 2]>)> {
     ensure!(encoding == 1, "expected uncompressed PCM WAV");
     ensure!((1..=2).contains(&channels), "expected mono or stereo WAV");
     ensure!(
-        (8_000..=192_000).contains(&rate),
+        (8_000..=384_000).contains(&rate),
         "unsupported WAV sample rate"
     );
     ensure!(bits == 8 || bits == 16, "expected 8-bit or 16-bit PCM");
@@ -242,6 +253,16 @@ mod tests {
         assert!(mixer.play_wav(&[0; 12], 1.0, 0.0).is_err());
         assert!(mixer.play_wav(&wav(48_000, 16, 2, &[0]), 1.0, 0.0).is_err());
         assert_eq!(mixer.active_voices(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn accepts_the_cookers_highest_pcm_rate() -> Result<()> {
+        let mut mixer = AudioMixer::new(48_000, 1)?;
+        mixer.play_wav(&wav(384_000, 16, 1, &[8192]), 1.0, 0.0)?;
+        let mut output = [[0.; 2]; 1];
+        mixer.render(&mut output);
+        assert!(output[0][0] > 0.1);
         Ok(())
     }
 }
