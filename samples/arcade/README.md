@@ -37,7 +37,7 @@ node tools/test-arcade.mjs http://127.0.0.1:8732
 
 `tools/check` includes all nine headless routes. The browser test uses Chrome with the Playwright dependency in the CI workflow. It checks the pixel grid, rendered landmarks, wins, retries, menu, portrait sizing and simultaneous touch. Screenshots go to `.rgine/captures/`. Tests use a controlled frame clock. Actual frame rate and physical phone usability need separate measurements.
 
-The menu has small English, Arabic and Japanese catalogs. Open the preview with `?locale=ar` or `?locale=ja`, or use the language buttons, to inspect right-to-left direction, CJK text, and English fallback for untranslated keys. The selection persists across scene changes. This verifies browser text behavior; shipped font assets and physical-device rendering are not covered yet.
+The menu has small English, Arabic and Japanese catalogs. Open the preview with `?locale=ar` or `?locale=ja`, or use the language buttons, to inspect right-to-left direction, CJK text, and English fallback for untranslated keys. The selection persists across scene changes and reloads through the versioned browser save slot. This verifies browser text behavior; shipped font assets and physical-device rendering are not covered yet.
 
 ## Inspect performance
 
