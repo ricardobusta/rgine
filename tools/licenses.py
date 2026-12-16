@@ -18,12 +18,14 @@ def choose(expr):
     return next((lic for lic in ALLOWED if lic in choices), None)
 
 
-def inventory(platform=None):
+def inventory(platform=None, all_features=True):
     executable = "cargo" if sys.platform == "win32" else "tools/cargo"
     command = [executable, "metadata", "--locked", "--format-version", "1"]
     metadata = json.loads(subprocess.check_output(command, cwd=ROOT))
     packages = {p["id"]: p for p in metadata["packages"]}
     tree = [executable, "tree", "--locked", "--workspace", "--prefix", "none"]
+    if all_features:
+        tree.append("--all-features")
     tree.extend(["-p", "rgine-render", "--target", platform] if platform else ["--target", "all"])
     active = set()
     for line in subprocess.check_output(tree, cwd=ROOT, text=True).splitlines():
@@ -71,4 +73,6 @@ def inventory(platform=None):
 if __name__ == "__main__":
     inventory()
     if len(sys.argv) == 2:
-        Path(sys.argv[1]).write_text(inventory("wasm32-unknown-unknown"), encoding="utf8")
+        Path(sys.argv[1]).write_text(
+            inventory("wasm32-unknown-unknown", all_features=False), encoding="utf8"
+        )
