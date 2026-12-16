@@ -5,6 +5,8 @@ mod audio;
 mod display;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+#[cfg(feature = "physics-2d")]
+mod physics2d;
 mod presentation_pool;
 mod project;
 #[cfg(not(target_arch = "wasm32"))]
@@ -18,6 +20,8 @@ pub use audio::*;
 pub use display::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::*;
+#[cfg(feature = "physics-2d")]
+pub use physics2d::*;
 pub use presentation_pool::*;
 pub use project::*;
 use script::Script;

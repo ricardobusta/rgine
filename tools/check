@@ -5,7 +5,9 @@ python3 tools/check-tree.py
 tools/cargo fmt --all --check
 python3 tools/licenses.py
 tools/cargo clippy --locked --workspace --all-targets -- -D warnings
+tools/cargo clippy --locked -p rgine-runtime --features physics-2d --all-targets -- -D warnings
 tools/cargo test --locked --workspace
+tools/cargo test --locked -p rgine-runtime --features physics-2d physics2d --lib
 tools/cargo build --locked -p rgine
 python3 tools/test-mcp.py
 python3 tools/test-batch.py
