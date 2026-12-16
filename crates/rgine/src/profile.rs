@@ -54,6 +54,9 @@ pub fn measure(
     };
     let mut peak_gpu = rgine_render::GpuAssets::default();
     let mut peak_triangles = 0;
+    let mut peak_mesh_draw_calls = 0;
+    let mut peak_mesh_instances = 0;
+    let mut peak_instance_upload_bytes = 0;
     let mut peak_bytes = 0;
     let (mut step, mut elapsed) = (0, 0);
     let started = Instant::now();
@@ -79,6 +82,10 @@ pub fn measure(
             if index >= warmup {
                 rendering.push(submission.as_secs_f64() * 1_000_000.);
                 peak_triangles = peak_triangles.max(triangles);
+                peak_mesh_draw_calls = peak_mesh_draw_calls.max(renderer.mesh_draw_calls());
+                peak_mesh_instances = peak_mesh_instances.max(renderer.mesh_instances());
+                peak_instance_upload_bytes =
+                    peak_instance_upload_bytes.max(renderer.instance_upload_bytes());
                 let gpu = renderer.gpu_assets();
                 if gpu.bytes() > peak_gpu.bytes() {
                     peak_gpu = gpu;
@@ -118,6 +125,8 @@ pub fn measure(
         "build":if cfg!(debug_assertions){"debug"}else{"release"},
         "frames":frames,"warmup":warmup,"elapsedMs":elapsed_ms,
         "cpuUpdateUs":stats(samples),"cpuRenderSubmitUs":stats(rendering),"peakTriangles":peak_triangles,"peakResidentBytes":peak_bytes,
+        "peakMeshDrawCalls":render.then_some(peak_mesh_draw_calls),"peakMeshInstances":render.then_some(peak_mesh_instances),
+        "peakInstanceUploadBytes":render.then_some(peak_instance_upload_bytes),
         "peakGpuAssetBytes":render.then_some(peak_gpu.bytes()),"gpuAssetsAtPeak":render.then_some(peak_gpu),
         "gpuTimingScope":"render_passes","gpuTimestampSupported":gpu_timestamp_supported,"gpuTimestampCoverage":gpu_timestamp_coverage,
         "gpuMs":stats(gpu),"assets":session.assets.report()}),

@@ -23,6 +23,10 @@ target/debug/rgine --project samples/target-run validate
 for scenario in aiming combat pause_retry save_restore; do
     target/debug/rgine --project samples/target-run test --scenario "$scenario"
 done
+python3 tools/test-instance-grid.py
+target/debug/rgine --project samples/instance-grid validate
+target/debug/rgine --project samples/instance-grid test --scenario field
+target/debug/rgine --project samples/instance-grid test --scenario controls
 for scenario in jump push aim command drive quest leap kart grove; do
     target/debug/rgine --project samples/arcade test --scenario "$scenario"
 done

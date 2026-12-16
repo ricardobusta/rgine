@@ -123,6 +123,7 @@ export function frameMeter(game, canvas) {
                 "          submit      "+timing.submitP95Ms.toFixed(2)+" ms",
                 gpuLine,
                 stats.triangles+" triangles   GPU assets "+kib(stats.gpuAssetBytes)+" KiB",
+                stats.meshDrawCalls+" mesh draws   "+stats.meshInstances+" instances   "+kib(stats.instanceUploadBytes)+" KiB uploaded",
                 "CPU resident "+kib(stats.residentBytes)+" KiB"
             ].join("\n");
             frames.length = update.length = submit.length = 0;

@@ -1,0 +1,16 @@
+version = 1
+name = "Instance Grid"
+description = "A generated 256-entity moving mesh field for instancing, transform uploads, and profiling."
+entry = "field"
+actions = ["freeze", "hide_row"]
+
+[scenes]
+field = "field.json"
+
+[tests]
+field = "field-replay.json"
+controls = "controls.json"
+
+[assets]
+marker = { path = "marker.rgm" }
+ui-field = { path = "field.html" }

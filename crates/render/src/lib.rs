@@ -19,6 +19,7 @@ pub use timings::{AdapterUnavailable, Offscreen};
 use anyhow::Result;
 use glam::{Mat4, Vec3};
 use rgine_runtime::{Image, Material, Session};
+use std::collections::HashMap;
 use wgpu::util::DeviceExt;
 
 #[repr(C)]
@@ -55,6 +56,19 @@ struct MaterialTexture {
     sampler: wgpu::Sampler,
     bind_group: wgpu::BindGroup,
     bytes: u64,
+}
+
+struct ActorBatch {
+    vertices: std::ops::Range<u32>,
+    entities: Vec<usize>,
+    instances: std::ops::Range<u32>,
+}
+
+#[derive(Default)]
+struct GeometryStats {
+    vertices: u32,
+    draws: u32,
+    instances: u32,
 }
 
 impl MaterialTexture {
@@ -213,9 +227,14 @@ struct Renderer {
     vertices: Option<wgpu::Buffer>,
     water_vertices: Option<wgpu::Buffer>,
     water_count: u32,
+    static_count: u32,
     poses: Option<wgpu::Buffer>,
     transforms: Vec<[f32; 5]>,
-    actors: Vec<(usize, std::ops::Range<u32>)>,
+    next_transforms: Vec<[f32; 5]>,
+    actors: Vec<ActorBatch>,
+    mesh_draw_calls: u32,
+    mesh_instances: u32,
+    instance_upload_bytes: u64,
     count: u32,
     size: wgpu::Extent3d,
     scene: String,
@@ -437,9 +456,14 @@ impl Renderer {
             vertices: None,
             water_vertices: None,
             water_count: 0,
+            static_count: 0,
             poses: None,
             transforms: Vec::new(),
+            next_transforms: Vec::new(),
             actors: Vec::new(),
+            mesh_draw_calls: 0,
+            mesh_instances: 0,
+            instance_upload_bytes: 0,
             count: 0,
             size,
             scene: String::new(),
@@ -468,33 +492,77 @@ impl Renderer {
     fn geometry(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
-        game: &Session,
         bindings: &wgpu::BindGroup,
-    ) -> u32 {
-        let scene = &game.project.scenes[&game.frame.scene];
-        let mut count = 0;
+    ) -> GeometryStats {
+        let mut stats = GeometryStats::default();
         if let (Some(vertices), Some(poses)) = (&self.vertices, &self.poses) {
             pass.set_bind_group(0, bindings, &[]);
             pass.set_vertex_buffer(0, vertices.slice(..));
-            count = self.actors.first().map_or(
-                (vertices.size() / size_of::<Vertex>() as u64) as u32,
-                |(_, range)| range.start,
-            );
-            if count > 0 {
+            pass.set_vertex_buffer(1, poses.slice(..));
+            if self.static_count > 0 {
                 pass.set_vertex_buffer(1, poses.slice(..20));
-                pass.draw(0..count, 0..1);
+                pass.draw(0..self.static_count, 0..1);
+                stats.vertices += self.static_count;
+                stats.draws += 1;
             }
-            for (slot, (index, range)) in self.actors.iter().enumerate() {
-                if game.frame.state["hidden"][&scene.entities[*index].id] == true {
+            pass.set_vertex_buffer(1, poses.slice(..));
+            for batch in &self.actors {
+                if batch.instances.is_empty() {
                     continue;
                 }
-                let offset = 20 * (slot as u64 + 1);
-                pass.set_vertex_buffer(1, poses.slice(offset..offset + 20));
-                pass.draw(range.clone(), 0..1);
-                count += range.end - range.start;
+                pass.draw(batch.vertices.clone(), batch.instances.clone());
+                stats.vertices += (batch.vertices.end - batch.vertices.start)
+                    * (batch.instances.end - batch.instances.start);
+                stats.instances += batch.instances.end - batch.instances.start;
+                stats.draws += 1;
             }
         }
-        count
+        stats
+    }
+
+    fn prepare_actor_instances(&mut self, game: &Session) {
+        self.next_transforms.clear();
+        self.next_transforms.push([0., 0., 0., 0., 1.]);
+        let scene = &game.project.scenes[&game.frame.scene];
+        for batch in &mut self.actors {
+            let start = self.next_transforms.len() as u32;
+            for &index in &batch.entities {
+                let entity = &scene.entities[index];
+                if game.frame.state["hidden"][&entity.id] == true {
+                    continue;
+                }
+                let [x, y, z] = entity.position;
+                let [x, y, z, yaw] = game
+                    .frame
+                    .poses
+                    .get(&entity.id)
+                    .map(|v| v.map(|n| n as f32))
+                    .unwrap_or([x, y, z, 0.]);
+                let (sin, cos) = yaw.to_radians().sin_cos();
+                self.next_transforms.push([x, y, z, sin, cos]);
+            }
+            batch.instances = start..self.next_transforms.len() as u32;
+        }
+        let mut dirty_start = None;
+        let mut uploaded = 0_u64;
+        for index in 1..=self.next_transforms.len() {
+            let dirty = index < self.next_transforms.len()
+                && self.transforms.get(index) != Some(&self.next_transforms[index]);
+            if dirty {
+                dirty_start.get_or_insert(index);
+            } else if let Some(start) = dirty_start.take()
+                && let Some(buffer) = &self.poses
+            {
+                self.queue.write_buffer(
+                    buffer,
+                    (start * 20) as u64,
+                    bytemuck::cast_slice(&self.next_transforms[start..index]),
+                );
+                uploaded += ((index - start) * 20) as u64;
+            }
+        }
+        self.instance_upload_bytes = uploaded;
+        std::mem::swap(&mut self.transforms, &mut self.next_transforms);
     }
 
     fn draw(
@@ -573,30 +641,46 @@ impl Renderer {
                     );
                 }
             }
+            self.static_count = vertices.len() as u32;
             self.actors.clear();
+            let mut actor_lookup = HashMap::new();
             for (index, entity) in scene.entities.iter().enumerate().filter(|(_, e)| e.movable) {
-                if let Some(mesh) = entity
-                    .components
-                    .asset
-                    .as_deref()
-                    .and_then(|id| game.assets.mesh(id))
-                {
-                    let material = surface(&entity.components, mesh.has_uv);
-                    let start = vertices.len() as u32;
-                    vertices.extend(
-                        mesh.vertices
-                            .iter()
-                            .map(|&[x, y, z, r, g, b, u, v]| Vertex {
+                let Some(asset) = entity.components.asset.as_deref() else {
+                    continue;
+                };
+                let Some(mesh) = game.assets.mesh(asset) else {
+                    continue;
+                };
+                let material = surface(&entity.components, mesh.has_uv);
+                let key = (asset.to_owned(), material);
+                let batch_index =
+                    if let Some(&batch_index) = actor_lookup.get(&key) {
+                        batch_index
+                    } else {
+                        let start = vertices.len() as u32;
+                        vertices.extend(mesh.vertices.iter().map(|&[x, y, z, r, g, b, u, v]| {
+                            Vertex {
                                 position: [x, y, z],
                                 color: [r, g, b],
                                 uv: [u, v],
                                 material,
-                            }),
-                    );
-                    self.actors.push((index, start..vertices.len() as u32));
-                }
+                            }
+                        }));
+                        let batch_index = self.actors.len();
+                        self.actors.push(ActorBatch {
+                            vertices: start..vertices.len() as u32,
+                            entities: Vec::new(),
+                            instances: 1..1,
+                        });
+                        actor_lookup.insert(key, batch_index);
+                        batch_index
+                    };
+                self.actors[batch_index].entities.push(index);
             }
-            self.transforms = vec![[0., 0., 0., 0., 1.]; self.actors.len() + 1];
+            let actor_count: usize = self.actors.iter().map(|batch| batch.entities.len()).sum();
+            let identity = [0., 0., 0., 0., 1.];
+            self.transforms = vec![identity; actor_count + 1];
+            self.next_transforms = Vec::with_capacity(actor_count + 1);
             self.vertices = None;
             self.water_vertices = None;
             self.water_count = water_vertices.len() as u32;
@@ -631,23 +715,7 @@ impl Renderer {
             self.revision.clone_from(&game.project.revision);
             self.hidden = hidden;
         }
-        if let Some(buffer) = &self.poses
-            && !self.actors.is_empty()
-        {
-            for (slot, (index, _)) in self.actors.iter().enumerate() {
-                let entity = &scene.entities[*index];
-                let [x, y, z] = entity.position;
-                let [x, y, z, yaw] = frame
-                    .poses
-                    .get(&entity.id)
-                    .map(|v| v.map(|n| n as f32))
-                    .unwrap_or([x, y, z, 0.]);
-                let (sin, cos) = yaw.to_radians().sin_cos();
-                self.transforms[slot + 1] = [x, y, z, sin, cos];
-            }
-            self.queue
-                .write_buffer(buffer, 0, bytemuck::cast_slice(&self.transforms));
-        }
+        self.prepare_actor_instances(game);
         let (eye, direction) = frame.view();
         let aspect = self.size.width as f32 / self.size.height as f32;
         let required = 2. * ((scene.min_horizontal_fov.to_radians() * 0.5).tan() / aspect).atan();
@@ -708,7 +776,7 @@ impl Renderer {
                     end_of_pass_write_index: last.then_some(range.end - 1),
                 })
         };
-        self.cast_shadows(&mut encoder, game, uniforms, timestamp(true, false));
+        self.cast_shadows(&mut encoder, uniforms, timestamp(true, false));
         let start_view = || {
             if self.caster.is_none() {
                 timestamp(true, false)
@@ -757,7 +825,7 @@ impl Renderer {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(1, &self.shadows.solid, &[]);
-            self.geometry(&mut pass, game, &r.geometry);
+            self.geometry(&mut pass, &r.geometry);
         }
         let [r, g, b] = scene.ambient.map(|linear| {
             let c = f64::from(linear);
@@ -821,7 +889,10 @@ impl Renderer {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(1, &self.shadows.solid, &[]);
-            self.count = self.geometry(&mut pass, game, &self.material.bind_group);
+            let stats = self.geometry(&mut pass, &self.material.bind_group);
+            self.count = stats.vertices;
+            self.mesh_draw_calls = stats.draws;
+            self.mesh_instances = stats.instances;
             if let Some(water) = &self.water_vertices {
                 pass.set_pipeline(&self.water_pipeline);
                 pass.set_bind_group(1, &self.shadows.water, &[]);

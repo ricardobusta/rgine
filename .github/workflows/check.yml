@@ -70,3 +70,8 @@ jobs:
         shell: bash
       - run: target/debug/rgine --project samples/target-run export --development --output target/target-run
       - run: node tools/test-target-run.mjs target/target-run
+      - run: python3 tools/test-instance-grid.py
+      - run: target/debug/rgine --project samples/instance-grid validate
+      - run: target/debug/rgine --project samples/instance-grid test --scenario field
+      - run: target/debug/rgine --project samples/instance-grid test --scenario controls
+      - run: node tools/test-instance-grid.mjs samples/instance-grid
