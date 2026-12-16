@@ -250,7 +250,11 @@ where
 {
     let mut mixer = AudioMixer::new(rate, max_voices)?;
     Ok(move |output: &mut [T], _: &cpal::OutputCallbackInfo| {
-        while let Ok(voice) = receiver.try_recv() {
+        // Bound callback work even when the producer filled the handoff queue.
+        for _ in 0..8 {
+            let Ok(voice) = receiver.try_recv() else {
+                break;
+            };
             let resident = mixer
                 .voices
                 .iter()
@@ -275,20 +279,9 @@ where
         while offset < frames {
             let count = (frames - offset).min(block.len());
             mixer.render(&mut block[..count]);
-            for frame in 0..count {
-                for channel in 0..channels {
-                    let sample = if channels == 1 {
-                        (block[frame][0] + block[frame][1]) * 0.5
-                    } else if channel == 0 {
-                        block[frame][0]
-                    } else if channel == 1 {
-                        block[frame][1]
-                    } else {
-                        0.0
-                    };
-                    output[(offset + frame) * channels + channel] = T::from_sample(sample);
-                }
-            }
+            let start = offset * channels;
+            let end = (offset + count) * channels;
+            convert_block(&block[..count], &mut output[start..end], channels);
             offset += count;
         }
         let after = mixer
@@ -299,6 +292,28 @@ where
         decoded_bytes.fetch_sub(before - after, Ordering::AcqRel);
         output[frames * channels..].fill(T::from_sample(0.0));
     })
+}
+
+#[cfg(feature = "audio-device")]
+fn convert_block<T: cpal::Sample + cpal::FromSample<f32>>(
+    stereo: &[[f32; 2]],
+    output: &mut [T],
+    channels: usize,
+) {
+    for (frame, out) in stereo.iter().zip(output.chunks_exact_mut(channels)) {
+        for (channel, sample) in out.iter_mut().enumerate() {
+            let value = if channels == 1 {
+                (frame[0] + frame[1]) * 0.5
+            } else if channel == 0 {
+                frame[0]
+            } else if channel == 1 {
+                frame[1]
+            } else {
+                0.0
+            };
+            *sample = T::from_sample(value);
+        }
+    }
 }
 
 fn word(bytes: &[u8], at: usize) -> Result<u16> {
@@ -451,5 +466,18 @@ mod tests {
         mixer.render(&mut output);
         assert!(output[0][0] > 0.1);
         Ok(())
+    }
+
+    #[cfg(feature = "audio-device")]
+    #[test]
+    fn device_conversion_handles_mono_stereo_and_surround() {
+        let block = [[0.5, -0.25], [-1.0, 1.0]];
+        let mut mono = [0.0; 2];
+        convert_block(&block, &mut mono, 1);
+        assert_eq!(mono, [0.125, 0.0]);
+        let mut surround = [0i16; 12];
+        convert_block(&block, &mut surround, 6);
+        assert_eq!(&surround[..6], &[16384, -8192, 0, 0, 0, 0]);
+        assert_eq!(&surround[6..], &[-32768, 32767, 0, 0, 0, 0]);
     }
 }
