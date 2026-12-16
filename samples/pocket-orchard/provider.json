@@ -1,0 +1,16 @@
+{
+  "seed": 73,
+  "steps": [
+    {"input":{"calendar":100},"expect":{"/state/credits":0}},
+    {"input":{"actions":["service_request"],"calendar":100},"expect":{"/state/adPending":true}},
+    {"input":{"actions":["service_cancel"],"calendar":100},"expect":{"/state/adPending":false,"/state/credits":0}},
+    {"input":{"actions":["service_reward"],"calendar":100},"expect":{"/state/credits":0,"/state/adClaims":0}},
+    {"input":{"actions":["service_request"],"calendar":100}},
+    {"input":{"actions":["service_unavailable"],"calendar":100},"expect":{"/state/credits":0,"/state/adClaims":0}},
+    {"input":{"actions":["service_request"],"calendar":100}},
+    {"input":{"actions":["service_fail"],"calendar":100},"expect":{"/state/credits":0,"/state/adClaims":0}},
+    {"input":{"actions":["service_request"],"calendar":100}},
+    {"input":{"actions":["service_reward"],"calendar":100},"expect":{"/state/credits":40,"/state/adClaims":1,"/checkpoint/adClaims":1}},
+    {"input":{"actions":["service_reward"],"calendar":100},"expect":{"/state/credits":40,"/state/adClaims":1}}
+  ]
+}

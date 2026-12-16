@@ -54,3 +54,11 @@ jobs:
       - run: target/debug/rgine --project samples/verdant-walk export --development --output target/verdant-walk
       - run: node tools/test-verdant.mjs target/verdant-walk
       - run: node tools/test-decode.mjs target/verdant-walk
+      - run: target/debug/rgine --project samples/pocket-orchard validate
+      - run: |
+          for scenario in growth offline provider clock_rollback save_migration; do
+            target/debug/rgine --project samples/pocket-orchard test --scenario "$scenario"
+          done
+        shell: bash
+      - run: target/debug/rgine --project samples/pocket-orchard export --development --output target/pocket-orchard
+      - run: node tools/test-orchard.mjs target/pocket-orchard

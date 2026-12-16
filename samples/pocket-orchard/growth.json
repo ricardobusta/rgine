@@ -1,0 +1,12 @@
+{
+  "seed": 73,
+  "steps": [
+    {"input":{"calendar":1000},"expect":{"/state/rate":2,"/state/capacity":3600}},
+    {"input":{"calendar":1010},"expect":{"/state/pending":10}},
+    {"input":{"actions":["claim"],"calendar":1010},"expect":{"/state/credits":20,"/state/claims":1,"/checkpoint/version":2}},
+    {"input":{"actions":["claim"],"calendar":1010},"expect":{"/state/credits":20,"/state/claims":1}},
+    {"input":{"calendar":1015},"expect":{"/state/pending":5}},
+    {"input":{"actions":["claim"],"calendar":1015},"expect":{"/state/credits":30,"/state/pending":0}},
+    {"input":{"actions":["upgrade"],"calendar":1015},"expect":{"/state/credits":5,"/state/level":1,"/state/rate":3,"/state/capacity":7200}}
+  ]
+}

@@ -30,7 +30,7 @@ The first playable milestone passes when the standalone sample runs on the first
 
 - A responsive 2D layout sample checks pointer and touch input, safe-area changes, localization, and save migration.
 - A real-time action sample checks scheduled events, aiming, collisions, reusable entities, pause/retry, and score persistence.
-- A time-based progression sample checks controlled clocks, durable claims, fake service outcomes, and portable rendering costs.
+- [Pocket Orchard](../samples/pocket-orchard/README.md) checks controlled clocks, durable claims, capped offline accrual, versioned save migration, and fake service outcomes. A representative instanced workload and physical-device profiling remain open.
 - A first-person interaction sample checks hierarchy, object references, inventory conditions, door motion, and feedback through a complete route.
 
 Build each sample and its tests from engine-owned content. Keep acceptance criteria focused on the engine contract so individual sample themes do not become runtime dependencies.
