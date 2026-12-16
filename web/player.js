@@ -7,7 +7,7 @@ const canvas = document.querySelector("canvas");
 const hud = document.querySelector("main");
 const status = document.querySelector("#status");
 const allowedTags = new Set("div section span button strong em br p h1 h2 h3 small label output style".split(" "));
-const allowedAttributes = new Set("style class data-action data-bind data-capture data-release data-visible data-move data-stick data-deadzone data-button data-look aria-label role".split(" "));
+const allowedAttributes = new Set("style class data-action data-bind data-capture data-release data-visible data-move data-stick data-deadzone data-button data-look data-l10n aria-label role".split(" "));
 
 function parseHud(bytes, actions) {
     const template = document.createElement("template");
@@ -22,6 +22,26 @@ function parseHud(bytes, actions) {
     }
     validateControls(template.content, actions);
     return template.content;
+}
+
+function localizeHud(root, localization, selectedTag) {
+    const elements = root.querySelectorAll("[data-l10n]");
+    if (!localization) {
+        if (elements.length) throw Error("HUD uses data-l10n but game.toml has no localization catalogs");
+        return;
+    }
+    const tag = localization.locales[selectedTag] ? selectedTag : localization.default;
+    const locale = localization.locales[tag];
+    const fallback = localization.locales[localization.fallback];
+    document.documentElement.lang = tag;
+    root.lang = tag;
+    root.dir = locale.direction;
+    for (const element of elements) {
+        const key = element.dataset.l10n;
+        const message = locale.messages[key] ?? fallback.messages[key];
+        if (message === undefined) throw Error(`Missing localization key ${key} in ${tag} and fallback catalog`);
+        element.textContent = message;
+    }
 }
 
 async function fetchFile(path) {
@@ -40,6 +60,9 @@ async function start() {
     await init();
     let project = await (await fetchFile("project.json")).json();
     document.title = project.name;
+    const requestedLocale = new URL(location.href).searchParams.get("locale");
+    const selectedLocale = project.localization && project.localization.locales[requestedLocale]
+        ? requestedLocale : project.localization?.default;
     function validateMedia(doc, name, bytes) {
         if (Object.entries(doc.assets).some(([id,asset])=>id.startsWith("ui-") && asset.path===name)) {
             parseHud(bytes,doc.actions);
@@ -267,6 +290,7 @@ async function start() {
             const layout = game.payload("ui-" + scene);
             hud.replaceChildren();
             if (layout) hud.append(parseHud(layout, project.actions));
+            localizeHud(hud, project.localization, selectedLocale);
             if (hud.querySelector("[data-capture],[data-release]") && document.pointerLockElement === canvas) {
                 document.exitPointerLock();
             }

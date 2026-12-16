@@ -4,6 +4,37 @@ description = "Nine short genre demos. Select 1 to 9. WASD or arrows move, Space
 entry = "menu"
 actions = ["1","2","3","4","5","6","7","8","9","jump","restart","Escape","start"]
 
+[localization]
+default = "en"
+fallback = "en"
+
+[localization.locales.en]
+direction = "ltr"
+
+[localization.locales.en.messages]
+sample_title = "Pocket Arcade"
+genre_platformer = "Platformer"
+genre_puzzle = "Puzzle"
+genre_fps = "FPS"
+genre_rts = "RTS"
+genre_racing = "Racing"
+genre_action_rpg = "Action RPG"
+genre_platformer_3d = "3D Platformer"
+genre_racing_3d = "3D Racing"
+genre_action_rpg_3d = "3D Action RPG"
+
+[localization.locales.ar]
+direction = "rtl"
+
+[localization.locales.ar.messages]
+sample_title = "أركيد الجيب"
+
+[localization.locales.ja]
+direction = "ltr"
+
+[localization.locales.ja.messages]
+sample_title = "ポケットアーケード"
+
 [pixel]
 width = 256
 height = 224

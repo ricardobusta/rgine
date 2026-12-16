@@ -82,7 +82,7 @@ impl Preview {
         self.index = json!({
             "stream":stream,
             "livePreview":true, "name":project.manifest.name, "saveId":project.manifest.save_id,
-            "revision":project.revision, "files":files,
+            "revision":project.revision, "files":files, "localization":project.manifest.localization,
             "assets":project.manifest.assets, "actions":project.manifest.actions
         })
         .to_string()

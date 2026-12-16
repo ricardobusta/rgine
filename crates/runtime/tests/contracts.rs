@@ -9,6 +9,42 @@ fn fixture() -> Result<Project> {
 }
 
 #[test]
+fn localization_catalogs_validate_and_appear_in_project_schema() -> Result<()> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/contracts");
+    let config = b"\n[localization]\ndefault = \"en\"\nfallback = \"en\"\n\
+[localization.locales.en]\ndirection = \"ltr\"\n\
+[localization.locales.en.messages]\nstart = \"Start\"\n";
+    let project = Project::read(|path| {
+        let mut bytes = fs::read(root.join(path))?;
+        if path == "game.toml" {
+            bytes.extend_from_slice(config);
+        }
+        Ok(bytes)
+    })?;
+    let localization = project.manifest.localization.as_ref().unwrap();
+    assert_eq!(localization.default, "en");
+    assert_eq!(localization.locales["en"].messages["start"], "Start");
+    assert!(rgine_runtime::schemas()["game.toml"]["properties"]["localization"].is_object());
+
+    let result = Project::read(|path| {
+        let mut bytes = fs::read(root.join(path))?;
+        if path == "game.toml" {
+            bytes.extend_from_slice(config);
+            bytes = String::from_utf8(bytes)?
+                .replace("fallback = \"en\"", "fallback = \"missing\"")
+                .into_bytes();
+        }
+        Ok(bytes)
+    });
+    let error = match result {
+        Ok(_) => panic!("missing fallback locale was accepted"),
+        Err(error) => error,
+    };
+    assert!(format!("{error:#}").contains("localization fallback locale is missing"));
+    Ok(())
+}
+
+#[test]
 fn replay_standalone_contract_probes() -> Result<()> {
     for name in ["offline", "reflow"] {
         let a = replay(fixture()?, name, None)?;

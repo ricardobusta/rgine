@@ -210,4 +210,29 @@ try {
             throw error;
         } finally {await page.close();}
     }
+    for (const [tag,title,direction] of [
+        ["ar","أركيد الجيب","rtl"],
+        ["ja","ポケットアーケード","ltr"]
+    ]) {
+        const page=await browser.newPage({viewport:{width:768,height:672}});
+        page.setDefaultTimeout(6000);
+        await page.addInitScript(()=>{
+            let frame,now;
+            window.requestAnimationFrame=callback=>{frame=callback;};
+            window.advance=async ticks=>{
+                if(now===undefined){now=performance.now();performance.now=()=>now;}
+                while(ticks-->0){now+=1000/60;await frame(now);}
+            };
+        });
+        await page.goto(base+"/?locale="+tag);
+        await page.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
+        await page.evaluate(()=>window.advance(2));
+        assert.equal(await page.locator("html").getAttribute("lang"),tag);
+        assert.equal(await page.locator("main").getAttribute("dir"),direction);
+        assert.equal(await page.locator("h1").textContent(),title);
+        assert.equal(await page.locator('[data-l10n="genre_platformer"]').textContent(),"Platformer",
+            "missing locale key should use the configured fallback catalog");
+        await page.close();
+    }
+    console.log("Arabic RTL, Japanese CJK and per-key fallback passed");
 } finally {await browser?.close();server?.close();}
