@@ -9,6 +9,7 @@ license.workspace = true
 default = []
 audio-device = ["dep:cpal"]
 physics-2d = ["dep:rapier2d"]
+physics-3d = ["dep:rapier3d"]
 
 [dependencies]
 anyhow.workspace = true
@@ -24,6 +25,12 @@ rapier2d = {
     version = "=0.36.1",
     default-features = false,
     features = ["dim2", "f32", "std", "block-solver", "enhanced-determinism"],
+    optional = true,
+}
+rapier3d = {
+    version = "=0.36.1",
+    default-features = false,
+    features = ["dim3", "f32", "std", "enhanced-determinism"],
     optional = true,
 }
 

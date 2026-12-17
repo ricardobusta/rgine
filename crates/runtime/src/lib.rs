@@ -7,6 +7,8 @@ mod display;
 mod native;
 #[cfg(feature = "physics-2d")]
 mod physics2d;
+#[cfg(feature = "physics-3d")]
+mod physics3d;
 mod presentation_pool;
 mod project;
 #[cfg(not(target_arch = "wasm32"))]
@@ -22,6 +24,8 @@ pub use display::*;
 pub use native::*;
 #[cfg(feature = "physics-2d")]
 pub use physics2d::*;
+#[cfg(feature = "physics-3d")]
+pub use physics3d::*;
 pub use presentation_pool::*;
 pub use project::*;
 use script::Script;
