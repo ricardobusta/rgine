@@ -69,10 +69,26 @@ Only remove generated workspace data while the project is not building or editin
 - Let game scripts compose interaction conditions and ordered actions using entity handles, inventory state, and scheduled timers or tweens. Entity activation, removal and transform commands update their render and collision state at a defined tick boundary. Preview snapshots can report the targeted entity and the outcome of a blocked or completed action. The escape-room fixture checks that a reload preserves completed steps and one-time actions.
 - Support relative pointer motion for camera controls and absolute pointer positions with stable IDs for UI and board controls. The host reports coordinate transforms, focus changes, and cancellation. UI capture routes a drag to its owner through release or cancellation. Replays record the input actions and viewport or lifecycle changes needed to reproduce the route.
 - For the first 3D sample, the physics module exposes static collision, kinematic capsule movement and ray queries. Scripts own movement rules, inventory, interaction outcomes and progression. Record normalized movement, look, jump, inspect and interact actions for replay. Hosts translate pointer capture, focus and platform input into those actions.
-- The optional `physics-2d` runtime feature exposes `PhysicsWorld2D` with fixed 60 Hz stepping, fixed/dynamic/kinematic bodies, ball/box/capsule colliders, material parameters, impulses, kinematic targets, body removal, poses, velocity, and ray queries. It uses Rapier 0.36.1 with enhanced determinism enabled and is covered by standalone native tests plus a WebAssembly compile. Projects do not yet declare physics bodies in scene files or drive this world from Rhai; scene-schema integration, contact/sensor events, debug drawing, 3D physics, and cross-platform replay guarantees remain open.
+- The optional `physics-2d` and `physics-3d` runtime features expose fixed 60 Hz Rapier worlds with fixed/dynamic/kinematic bodies; ball, box, and capsule colliders; contact materials; impulses; kinematic targets; scoped body handles; removal; pose/velocity access; and ray queries. Both use Rapier 0.36.1 with enhanced determinism enabled and are covered by standalone native tests plus WebAssembly compilation. Projects do not yet declare physics bodies in scene files or drive these worlds from Rhai; scene-schema integration, contact/sensor events, debug drawing, mesh colliders, and cross-platform replay guarantees remain open.
 - The first working runtime uses interpreted **Rhai** because the candidate Luau/mlua build did not compile with the installed WebAssembly toolchain. The host limits operations, recursion, string, array, map and serialized-state size. JSON state crosses the runtime boundary. The same scripts compile in native and browser hosts. This is a prototype choice, not a final scripting-language decision. Measure script size, instruction costs, reload compatibility and iOS packaging before locking the API.
 - Hot reload compiles and validates the candidate script, UI, or data revision before activation. Transfer versioned, serializable script instance state at a safe boundary. A failed validation or state migration keeps the previous live revision and reports the failing location. Structural changes can request a scene restart with a clear diagnostic. Keep per-session applied revisions and distinguish the last valid preview from current source files.
 - The runner can pause, advance a fixed number of ticks, inject input, and export a bounded view of state. Preview and headless test runners execute the same gameplay schedule. Include test controls in development runners and bundle gameplay scripts with the normal runtime bindings for release builds.
+
+### Physics module contract
+
+The current Rust physics APIs are optional foundation modules. Select
+`rgine-runtime/physics-2d` or `rgine-runtime/physics-3d` when building the
+runtime; each uses Rapier 0.36.1 with the enhanced-determinism feature. Worlds
+advance exactly one 1/60-second step per `step()` call. Dimensions, positions,
+velocities, impulses, gravity and ray distances use world units; 3D body
+rotations use normalized `[x,y,z,w]` quaternions and 2D rotations use radians.
+The primitive body descriptions include fixed, dynamic, position-kinematic and
+velocity-kinematic modes with ball, box and capsule colliders. Query results
+reflect the most recently stepped collision world. Handles are scoped to the
+world that created them and become invalid after removal. Project files and
+Rhai do not yet configure or command these worlds; add a versioned scene schema,
+script-facing commands, collision/sensor events, and replay serialization
+before presenting physics as a game-authoring feature.
 
 ## Live browser preview
 

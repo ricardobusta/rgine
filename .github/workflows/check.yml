@@ -28,7 +28,7 @@ jobs:
           fetch-depth: 0
       - run: python3 tools/check-tree.py --staged
       - run: rustup target add wasm32-unknown-unknown
-      - run: tools/cargo check --locked --target wasm32-unknown-unknown -p rgine-runtime --features physics-2d
+      - run: tools/cargo check --locked --target wasm32-unknown-unknown -p rgine-runtime --features physics-2d,physics-3d
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - run: tools/build-web
       - run: cargo build --locked -p rgine
