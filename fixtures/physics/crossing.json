@@ -1,0 +1,11 @@
+{
+  "seed": 12,
+  "steps": [
+    {"ticks": 4, "expect": {"/scene":"gate", "/physics/tick":4, "/physics/bodies/actor/position/0":-1.0, "/physics/movements/actor/grounded":false}},
+    {"input":{"lifecycle":"suspend"}, "expect":{"/physics/tick":4}},
+    {"input":{"lifecycle":"resume","actions":["save"]}, "expect":{"/physics/tick":5,"/checkpoint/physics/tick":5,"/checkpoint/physics/journal/4/commands/actor/vector/0":0.25}},
+    {"ticks": 4, "expect": {"/state/entries":1}},
+    {"ticks": 10, "expect": {"/scene":"drop", "/state/landed":false}},
+    {"ticks": 60, "expect": {"/scene":"drop", "/state/entries":1, "/state/landed":true}}
+  ]
+}

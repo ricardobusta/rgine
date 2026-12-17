@@ -1,0 +1,8 @@
+{
+  "seed": 15,
+  "steps": [
+    {"ticks":30,"expect":{"/skeletons/flag/tick":30,"/skeletons/flag/joints/tip/worldPosition/0":1.0}},
+    {"input":{"lifecycle":"suspend"},"ticks":5,"expect":{"/skeletons/flag/tick":30}},
+    {"input":{"lifecycle":"resume"},"ticks":30,"expect":{"/skeletons/flag/tick":0,"/skeletons/flag/joints/tip/worldPosition/0":0.0}}
+  ]
+}

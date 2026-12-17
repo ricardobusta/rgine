@@ -1,7 +1,9 @@
 //! Device-independent native PCM mixing. Decode and enqueue away from the
 //! output callback, then fill caller-owned interleaved stereo blocks.
-use anyhow::{Context, Result, ensure};
-use std::f32::consts::FRAC_PI_2;
+use crate::{SpatialVoice, spatial_audio::stereo_gains};
+#[cfg(feature = "audio-device")]
+use anyhow::Context;
+use anyhow::{Result, ensure};
 #[cfg(feature = "audio-device")]
 use std::sync::{
     Arc,
@@ -42,7 +44,7 @@ impl AudioMixer {
         Ok(Self {
             rate: output_rate,
             max_voices,
-            max_frames_per_voice: 384_000 * 60 * 10,
+            max_frames_per_voice: crate::pcm::MAX_WAV_FRAMES,
             max_decoded_bytes: 128 * 1024 * 1024,
             master_gain: 1.0,
             voices: Vec::with_capacity(max_voices),
@@ -52,6 +54,26 @@ impl AudioMixer {
     /// Decode PCM WAV and queue it. Full voice capacity rejects the new voice.
     /// Pan ranges from -1 (left) to 1 (right), with equal-power gains.
     pub fn play_wav(&mut self, bytes: &[u8], gain: f32, pan: f32) -> Result<()> {
+        self.play_wav_with_pitch(bytes, gain, pan, 1.0)
+    }
+
+    /// Queue WAV playback with a rate multiplier in [0.25, 4].
+    pub fn play_wav_with_pitch(
+        &mut self,
+        bytes: &[u8],
+        gain: f32,
+        pan: f32,
+        pitch: f32,
+    ) -> Result<()> {
+        self.play(bytes, gain, pan, pitch, false)
+    }
+
+    /// Play a spatial cue using the listener mix from the supplied snapshot.
+    pub fn play_spatial_wav(&mut self, bytes: &[u8], voice: &SpatialVoice) -> Result<()> {
+        self.play(bytes, voice.gain, voice.pan, 1.0, true)
+    }
+
+    fn play(&mut self, bytes: &[u8], gain: f32, pan: f32, pitch: f32, mono: bool) -> Result<()> {
         ensure!(
             self.voices.len() < self.max_voices,
             "audio voice limit reached"
@@ -64,11 +86,25 @@ impl AudioMixer {
             pan.is_finite() && (-1.0..=1.0).contains(&pan),
             "invalid audio pan"
         );
-        let (rate, samples) = decode_wav(bytes, self.max_frames_per_voice)?;
-        self.push_voice(rate, samples, gain, pan)
+        ensure!(
+            crate::audio_cue::PITCH_RANGE.contains(&pitch),
+            "invalid audio pitch"
+        );
+        let (rate, mut samples) = decode_wav(bytes, self.max_frames_per_voice)?;
+        if mono {
+            downmix(&mut samples);
+        }
+        self.push_voice(rate, samples, gain, pan, pitch)
     }
 
-    fn push_voice(&mut self, rate: u32, samples: Vec<[f32; 2]>, gain: f32, pan: f32) -> Result<()> {
+    fn push_voice(
+        &mut self,
+        rate: u32,
+        samples: Vec<[f32; 2]>,
+        gain: f32,
+        pan: f32,
+        pitch: f32,
+    ) -> Result<()> {
         let resident = self
             .voices
             .iter()
@@ -78,13 +114,13 @@ impl AudioMixer {
             resident.saturating_add(samples.len() * 8) <= self.max_decoded_bytes,
             "audio memory limit reached"
         );
-        let angle = (pan + 1.0) * FRAC_PI_2 * 0.5;
+        let [left, right] = stereo_gains(gain, pan);
         self.voices.push(Voice {
             samples,
             cursor: 0.0,
-            step: f64::from(rate) / f64::from(self.rate),
-            left: gain * angle.cos(),
-            right: gain * angle.sin(),
+            step: f64::from(rate) * f64::from(pitch) / f64::from(self.rate),
+            left,
+            right,
         });
         Ok(())
     }
@@ -226,6 +262,20 @@ impl AudioOutput {
 
     /// Decodes and sends a voice. Returns an error if the handoff queue is full.
     pub fn play_wav(&self, bytes: &[u8], gain: f32, pan: f32) -> Result<()> {
+        self.play_wav_with_pitch(bytes, gain, pan, 1.0)
+    }
+
+    /// Decode and send a voice with a rate multiplier in [0.25, 4].
+    pub fn play_wav_with_pitch(&self, bytes: &[u8], gain: f32, pan: f32, pitch: f32) -> Result<()> {
+        self.play(bytes, gain, pan, pitch, false)
+    }
+
+    /// Queue a spatial cue with its current snapshot gains.
+    pub fn play_spatial_wav(&self, bytes: &[u8], voice: &SpatialVoice) -> Result<()> {
+        self.play(bytes, voice.gain, voice.pan, 1.0, true)
+    }
+
+    fn play(&self, bytes: &[u8], gain: f32, pan: f32, pitch: f32, mono: bool) -> Result<()> {
         ensure!(
             gain.is_finite() && (0.0..=4.0).contains(&gain),
             "invalid audio gain"
@@ -234,7 +284,14 @@ impl AudioOutput {
             pan.is_finite() && (-1.0..=1.0).contains(&pan),
             "invalid audio pan"
         );
-        let (rate, samples) = decode_wav(bytes, 384_000 * 60 * 10)?;
+        ensure!(
+            crate::audio_cue::PITCH_RANGE.contains(&pitch),
+            "invalid audio pitch"
+        );
+        let (rate, mut samples) = decode_wav(bytes, crate::pcm::MAX_WAV_FRAMES)?;
+        if mono {
+            downmix(&mut samples);
+        }
         let bytes = samples.len() * 8;
         let mut used = self.decoded_bytes.load(Ordering::Acquire);
         loop {
@@ -254,13 +311,13 @@ impl AudioOutput {
                 Err(actual) => used = actual,
             }
         }
-        let angle = (pan + 1.0) * FRAC_PI_2 * 0.5;
+        let [left, right] = stereo_gains(gain, pan);
         let voice = Voice {
             samples,
             cursor: 0.0,
-            step: f64::from(rate) / f64::from(self.rate),
-            left: gain * angle.cos(),
-            right: gain * angle.sin(),
+            step: f64::from(rate) * f64::from(pitch) / f64::from(self.rate),
+            left,
+            right,
         };
         match self.sender.try_send(DeviceCommand::Play(voice)) {
             Ok(()) => Ok(()),
@@ -392,68 +449,22 @@ fn convert_block<T: cpal::Sample + cpal::FromSample<f32>>(
     }
 }
 
-fn word(bytes: &[u8], at: usize) -> Result<u16> {
-    Ok(u16::from_le_bytes(
-        bytes.get(at..at + 2).context("truncated WAV")?.try_into()?,
-    ))
-}
-
-fn dword(bytes: &[u8], at: usize) -> Result<u32> {
-    Ok(u32::from_le_bytes(
-        bytes.get(at..at + 4).context("truncated WAV")?.try_into()?,
-    ))
+fn downmix(samples: &mut [[f32; 2]]) {
+    for sample in samples {
+        *sample = [(sample[0] + sample[1]) * 0.5; 2];
+    }
 }
 
 fn decode_wav(bytes: &[u8], max_frames: usize) -> Result<(u32, Vec<[f32; 2]>)> {
-    ensure!(
-        bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WAVE",
-        "expected RIFF/WAVE audio"
-    );
-    ensure!(
-        dword(bytes, 4)? as usize == bytes.len() - 8,
-        "invalid RIFF size"
-    );
-    let mut format = None;
-    let mut data = None;
-    let mut at = 12;
-    while at + 8 <= bytes.len() {
-        let size = dword(bytes, at + 4)? as usize;
-        let start = at + 8;
-        let end = start.checked_add(size).context("WAV chunk overflow")?;
-        ensure!(end <= bytes.len(), "truncated WAV chunk");
-        match &bytes[at..at + 4] {
-            b"fmt " => {
-                ensure!(size >= 16, "incomplete WAV format");
-                format = Some((
-                    word(bytes, start)?,
-                    word(bytes, start + 2)?,
-                    dword(bytes, start + 4)?,
-                    word(bytes, start + 14)?,
-                ));
-            }
-            b"data" => data = Some(&bytes[start..end]),
-            _ => {}
-        }
-        at = end + (size & 1);
-    }
-    ensure!(at == bytes.len(), "invalid WAV chunk padding");
-    let (encoding, channels, rate, bits) = format.context("missing WAV format")?;
-    ensure!(encoding == 1, "expected uncompressed PCM WAV");
-    ensure!((1..=2).contains(&channels), "expected mono or stereo WAV");
-    ensure!(
-        (8_000..=384_000).contains(&rate),
-        "unsupported WAV sample rate"
-    );
-    ensure!(bits == 8 || bits == 16, "expected 8-bit or 16-bit PCM");
-    let data = data.context("missing WAV data")?;
+    let crate::pcm::Pcm {
+        rate,
+        channels,
+        bits,
+        stride,
+        data,
+        frames,
+    } = crate::pcm::parse_wav(bytes, max_frames)?;
     let bytes_per_sample = usize::from(bits / 8);
-    let stride = bytes_per_sample * usize::from(channels);
-    ensure!(data.len().is_multiple_of(stride), "incomplete PCM frame");
-    let frames = data.len() / stride;
-    ensure!(
-        frames > 0 && frames <= max_frames,
-        "WAV frame count out of bounds"
-    );
     let mut output = Vec::with_capacity(frames);
     for frame in data.chunks_exact(stride) {
         let sample = |channel: usize| -> f32 {
@@ -474,6 +485,58 @@ fn decode_wav(bytes: &[u8], max_frames: usize) -> Result<(u32, Vec<[f32; 2]>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spatial_mixer_downmixes_stereo_and_applies_snapshot_gains() -> Result<()> {
+        use crate::{SpatialSound, spatial_audio::SpatialAudio};
+        let clip = wav(16_000, 16, 2, &[0, 24576, 0, 24576]);
+        let mut audio = SpatialAudio::default();
+        audio.start(
+            SpatialSound {
+                asset: "tone".into(),
+                position: [2., 0., 0.],
+                gain: 1.,
+            },
+            1,
+            Some(&clip),
+        )?;
+        let mut mixer = AudioMixer::new(16_000, 1)?;
+        for (yaw, expected) in [(0., [0., 0.1875]), (180., [0.1875, 0.])] {
+            audio.update(1, glam::Vec3::ZERO, yaw);
+            mixer.play_spatial_wav(&clip, &audio.voices[0])?;
+            let mut output = [[0.; 2]; 3];
+            mixer.render(&mut output);
+            assert_eq!(output, [expected, expected, [0.; 2]]);
+            assert_eq!(mixer.active_voices(), 0);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn spatial_voice_budget_retires_oldest_and_rejects_overlong_clips() -> Result<()> {
+        use crate::{SpatialSound, spatial_audio::SpatialAudio};
+        let cue = || SpatialSound {
+            asset: "tone".into(),
+            position: [0.; 3],
+            gain: 1.,
+        };
+        let clip = wav(8_000, 8, 1, &vec![0; 40_000]);
+        let long = wav(8_000, 8, 1, &vec![0; 40_002]);
+        let mut audio = SpatialAudio::default();
+        assert!(audio.start(cue(), 0, Some(&long)).is_err());
+        for tick in 1..=4 {
+            audio.start(cue(), tick, Some(&clip))?;
+        }
+        assert_eq!(
+            audio
+                .voices
+                .iter()
+                .map(|voice| voice.id)
+                .collect::<Vec<_>>(),
+            [2, 3, 4]
+        );
+        Ok(())
+    }
 
     fn wav(rate: u32, bits: u16, channels: u16, samples: &[i16]) -> Vec<u8> {
         let width = bits / 8;
@@ -524,6 +587,20 @@ mod tests {
         mixer.render(&mut out[..1]);
         assert_eq!(out[0], [0.0, 0.0]);
         assert!(mixer.set_master_gain(2.0).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn cue_pitch_changes_playback_duration_and_applies_gain() -> Result<()> {
+        let mut mixer = AudioMixer::new(8_000, 1)?;
+        let clip = wav(8_000, 16, 1, &[16384; 4]);
+        assert!(mixer.play_wav_with_pitch(&clip, 0.5, -1.0, 0.0).is_err());
+        assert_eq!(mixer.active_voices(), 0);
+        mixer.play_wav_with_pitch(&clip, 0.5, -1.0, 2.0)?;
+        let mut output = [[0.; 2]; 4];
+        mixer.render(&mut output);
+        assert_eq!(output, [[0.25, 0.], [0.25, 0.], [0., 0.], [0., 0.]]);
+        assert_eq!(mixer.active_voices(), 0);
         Ok(())
     }
 

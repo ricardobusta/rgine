@@ -1,5 +1,11 @@
 use super::*;
 
+#[cfg(target_arch = "wasm32")]
+pub(super) struct Compressed {
+    pub(super) path: String,
+    pub(super) blocks: Vec<u8>,
+}
+
 pub(super) struct Batch {
     pipeline: wgpu::RenderPipeline,
     bind: wgpu::BindGroup,
@@ -23,9 +29,21 @@ impl Batch {
         })
     }
 
-    fn new(renderer: &Renderer, image: &rgine_runtime::Image, hash: String) -> Self {
+    fn new(renderer: &Renderer, image: &rgine_runtime::Image, hash: String, path: &str) -> Self {
         let device = &renderer.device;
         let format = renderer.format;
+        #[cfg(target_arch = "wasm32")]
+        let compressed = renderer
+            .compressed_sprite
+            .as_ref()
+            .filter(|atlas| atlas.path == path)
+            .map(|atlas| atlas.blocks.as_slice());
+        #[cfg(not(target_arch = "wasm32"))]
+        let compressed: Option<&[u8]> = {
+            let _ = path;
+            None
+        };
+        let pixels = compressed.unwrap_or(&image.rgba);
         let shader = device.create_shader_module(wgpu::include_wgsl!("sprites.wgsl"));
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("pixel sprites"),
@@ -78,12 +96,16 @@ impl Batch {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                format: if compressed.is_some() {
+                    wgpu::TextureFormat::Bc3RgbaUnormSrgb
+                } else {
+                    wgpu::TextureFormat::Rgba8UnormSrgb
+                },
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             },
             wgpu::util::TextureDataOrder::LayerMajor,
-            &image.rgba,
+            pixels,
         );
         let view = texture.create_view(&Default::default());
         let sampler = device.create_sampler(&Default::default());
@@ -107,13 +129,23 @@ impl Batch {
             bind,
             hash,
             buffer,
-            atlas_bytes: image.rgba.len() as u64,
+            atlas_bytes: pixels.len() as u64,
             vertices: Vec::new(),
         }
     }
 
     pub(super) fn prepare(renderer: &mut Renderer, game: &Session) {
         let scene = &game.project.scenes[&game.frame.scene];
+        #[cfg(target_arch = "wasm32")]
+        if renderer.compressed_sprite.as_ref().is_some_and(|atlas| {
+            scene
+                .atlas
+                .as_ref()
+                .is_none_or(|id| game.project.manifest.assets[id].path != atlas.path)
+        }) {
+            renderer.compressed_sprite = None;
+            renderer.sprites = None;
+        }
         let Some(id) = &scene.atlas else {
             renderer.sprites = None;
             return;
@@ -126,7 +158,7 @@ impl Batch {
             .is_none_or(|batch| batch.hash != hash.as_str())
         {
             let image = game.assets.image(id).expect("active scene owns its atlas");
-            renderer.sprites = Some(Self::new(renderer, image, hash.to_string()));
+            renderer.sprites = Some(Self::new(renderer, image, hash.to_string(), path));
         }
         let batch = renderer.sprites.as_mut().unwrap();
         let count = game.frame.sprites.len();

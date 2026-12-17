@@ -1,27 +1,52 @@
 //! Shared simulation and project data for Rgine hosts.
+mod animation;
 mod assets;
 #[cfg(not(target_arch = "wasm32"))]
 mod audio;
+mod audio_cue;
+mod build_profile;
 mod display;
+mod foot_ik;
+mod input_settings;
+#[cfg(feature = "scene-inspector")]
+mod inspector;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+mod pcm;
 #[cfg(feature = "physics-2d")]
 mod physics2d;
 #[cfg(feature = "physics-3d")]
 mod physics3d;
+#[cfg(all(test, any(feature = "physics-2d", feature = "physics-3d")))]
+mod physics_event_tests;
+#[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
+mod physics_events;
+#[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
+pub mod physics_scene;
 mod presentation_pool;
 mod project;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod saves;
 mod script;
+mod services;
 mod session;
+mod spatial_audio;
 
+pub use animation::{Clip, Influence, Joint, Skeleton, Skin, Track, VertexWeights};
 pub use assets::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use audio::*;
+pub use audio_cue::{AudioCue, SoundPlayback};
+pub use build_profile::{BuildMode, BuildOptions, BuildProfile, ExportTarget};
 pub use display::*;
+pub use foot_ik::FootIk;
+pub use input_settings::{Binding, ControllerButton, InputSettings, ResolvedBinding};
+#[cfg(feature = "scene-inspector")]
+pub use inspector::InspectorEdit;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::*;
+#[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
+pub use physics_events::{PhysicsEvent, PhysicsEventKind};
 #[cfg(feature = "physics-2d")]
 pub use physics2d::*;
 #[cfg(feature = "physics-3d")]
@@ -29,7 +54,12 @@ pub use physics3d::*;
 pub use presentation_pool::*;
 pub use project::*;
 use script::Script;
+pub use script::compact_script;
+pub use services::{
+    Capability, RewardProvider, RewardStatus, ServiceConfig, ServiceRequest, ServiceResult,
+};
 pub use session::*;
+pub use spatial_audio::{SpatialSound, SpatialVoice};
 
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};

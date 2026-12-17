@@ -2,16 +2,18 @@
 fn near(x,z,a,b,r) { (x-a)*(x-a)+(z-b)*(z-b) <= r*r }
 fn update(s,e) {
     let actions=e.input.actions;
-    if "Escape" in actions { return #{state:#{},scene:"menu"}; }
-    if "restart" in actions { return #{state:#{},scene:s.mode}; }
+    if "Escape" in actions { return #{state:s,scene:"menu"}; }
+    if "restart" in actions { return #{state:s,scene:s.mode}; }
     if e.phase=="enter" {
-        s=#{mode:e.data.mode,x:0.0,y:0.0,z:3.0,yaw:0.0,vy:0.0,ground:true,
+        let completed=if s.completed == () { [] } else { s.completed };
+        s=#{mode:e.data.mode,completed:completed,x:0.0,y:0.0,z:3.0,yaw:0.0,vy:0.0,ground:true,
             tick:0,score:0,lost:false,won:false,hidden:#{},aim:false,reason:"Try again",
             hp:3,foe:2,key:false,ex:0.0,ez:0.0,cooldown:0,hurt:0};
         if s.mode=="leap" { s.x= -1.5; }
         if s.mode=="kart" { s.z=0.0; }
     }
     if e.phase!="step" { s.title=e.data.title; s.goal=e.data.goal; s.help=e.data.help; }
+    if s.completed == () { s.completed = []; }
     s.drive=s.mode=="kart"; s.press=!s.drive;
 
     let dx=e.input.movement[0];
@@ -105,9 +107,16 @@ fn update(s,e) {
         s.counter="HP "+s.hp.to_string()+"  Slime "+s.foe.to_string();
     }
     poses.hero=[s.x,s.y,s.z,s.yaw];
-    if run && s.won {sound="clear";}
+    let checkpoint=();
+    if run && s.won {
+        sound="clear";
+        if !(s.mode in s.completed) {
+            s.completed.push(s.mode);
+            checkpoint=#{version:2, completed:s.completed};
+        }
+    }
     s.done=s.won || s.lost;
     s.playing=!s.done;
     s.result=if s.won {"Stage clear!"} else {s.reason};
-    #{state:s, poses:poses, camera:camera, sound:sound}
+    #{state:s, poses:poses, camera:camera, sound:sound, checkpoint:checkpoint}
 }

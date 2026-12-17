@@ -1,0 +1,14 @@
+version = 1
+name = "Skinning probe"
+description = "A two-joint mesh with a fixed base and a moving tip."
+entry = "stage"
+actions = []
+
+[scenes]
+stage = "stage.json"
+
+[assets.flag]
+path = "flag.rgm"
+
+[tests]
+bend = "bend.json"

@@ -1,0 +1,50 @@
+{
+  "fixtures/animation": {"bend": 5},
+  "fixtures/lod": {"distances": 5},
+  "fixtures/contracts": {
+    "reflow": 10,
+    "offline": 12,
+    "spatial": 11
+  },
+  "fixtures/physics": {
+    "crossing": 14
+  },
+  "samples/arcade": {
+    "jump": 4,
+    "push": 4,
+    "aim": 4,
+    "command": 4,
+    "drive": 4,
+    "quest": 4,
+    "leap": 10,
+    "kart": 10,
+    "grove": 10
+  },
+  "samples/instance-grid": {
+    "field": 4,
+    "controls": 12
+  },
+  "samples/pocket-orchard": {
+    "growth": 15,
+    "offline": 12,
+    "provider": 19,
+    "clock_rollback": 7,
+    "save_migration": 6
+  },
+  "samples/sunwake": {
+    "crossing": 25,
+    "resume": 10
+  },
+  "samples/signal-vault": {
+    "escape": 32
+  },
+  "samples/target-run": {
+    "aiming": 2,
+    "combat": 25,
+    "pause_retry": 12,
+    "save_restore": 4
+  },
+  "samples/verdant-walk": {
+    "walk": 8
+  }
+}

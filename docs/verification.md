@@ -2,6 +2,22 @@
 
 Status **Partially implemented** · The test layers below describe the target coverage. Performance thresholds remain provisional until standalone workloads and hardware are fixed.
 
+See the [test suite and implementation handoff](test-plan.md) for runnable
+commands and a milestone coverage map. The release replay suite discovers
+registered routes in all engine-owned fixtures and samples. The local run
+covered 30 authored routes, 304 assertions and 180 comparisons across six
+cooking profiles on one host. The [browser parity test](../tools/test-parity.py)
+compares 244 snapshots from those routes per backend, 488 total across Chrome
+WebGPU and WebGL2 on macOS. Physical device verification is separate.
+
+The [save recovery probe](../tools/test-save-recovery.mjs) passed on Chrome
+WebGPU and WebGL2 on macOS. It covers denied storage, a transaction abort with
+a successful retry, and preservation of existing data after a rejected
+restore or a newer record encountered before or during play. All three
+checkpoint protection cases run in the required web lane. The quick lane
+also verifies that Instance Grid leaves its animation at tick 5 through
+120 suspended steps and advances to tick 6 on resume.
+
 ## Test layers
 
 | Layer | What it verifies |
@@ -23,6 +39,73 @@ Run fast simulation, schema and tool tests on each change. Run GPU/browser smoke
 
 ## Current check evidence
 
+The distance-based mesh probe on Apple M3 Max Metal keeps 256 actors in one
+draw and reduces submitted triangles from 3,072 to 256 at the farther
+position. Returning to the nearer position restores 3,072 triangles. The
+[packaged browser probe](../tools/test-lod.mjs) verifies both geometry colors
+and draw counts as its camera moves from two detailed meshes through a
+mixed batch to two coarse meshes, then returns. It checks that both meshes
+stay resident and that pose storage stays at one transform per actor.
+
+The Instance Grid headless profile records two live HUD cues at peak in an
+eight-slot pool and zero overflows across 90 measured frames after five
+warmup frames. The acceptance case also fills a single-slot pool across two
+replay loops. It observes two measured rejections, ignores the warmup
+rejection, and verifies that expired cues release the slot. See the
+[profiling acceptance test](../tools/acceptance/test_workloads.py).
+
+The [animation fixture](../fixtures/animation/bend.json) exercises joint
+inheritance, suspension and clip looping. The [packaged browser test](../tools/test-animation.mjs)
+tracks the colored tip through deformation and checks that the fixed base
+stays in place. It also checks the vertex upload size and confirms that
+redrawing an unchanged pose performs no skin upload. Native unit coverage
+checks bind pose, quaternion interpolation, hierarchy and weighted vertices.
+An Apple M3 Max Metal release profile of the same scene at 1280 × 720
+recorded 432 peak skin upload bytes, four triangles, and GPU render-pass
+timestamps for all 30 measured frames after five warmup frames. The fixture
+checks the rendering path and upload counter at small scale.
+
+The [spatial audio replay](../fixtures/contracts/spatial.json) exercises a
+streamed, original synthesized PCM test tone. It checks its fixed-tick expiry
+and suspension cleanup. Native tests measure the actual mixed channels and
+verify that invalid WAV data leaves the session and leases unchanged. The
+[browser probe](../tools/test-spatial.mjs) checks on-demand fetching, mono
+playback, pan and gain changes during listener movement, and disconnection
+when the voice completes on Chrome WebGPU and WebGL2.
+
+The [physics checkpoint tests](../crates/runtime/tests/contracts.rs) restore
+a 2D world while its sensor-entry event is pending. Subsequent snapshots
+match an uninterrupted replay through the transition and 3D landing. The
+quick lane also restores a 3D world partway through a fall after an impulse
+and checks the final pose and velocity after landing. Invalid checkpoints,
+including a mismatched layout and an out-of-range tick, leave the current
+session intact.
+The [packaged physics probe](../tools/test-physics.mjs) saves through the
+browser UI, reloads from IndexedDB at physics tick four, passes through the
+sensor once, and reaches the 3D contact on Chrome WebGPU and WebGL2.
+
+The 3D landing scene uses a two-triangle floor and the ball falls under gravity
+from scene entry. The packaged replay matches the native snapshot on both
+Chrome backends. A Rust probe uses a translated and rotated single triangle
+to check ray hits on both faces, a miss inside the mesh bounds where no
+triangle exists, and grounded character motion. The CLI regression rejects
+out-of-range indices, degenerate faces, empty meshes, and meshes attached to
+dynamic, kinematic, or sensor bodies.
+
+The [Signal Vault route](../samples/signal-vault/escape.json) checks 32
+assertions, including a rejected out-of-order pickup, collision while the gate
+rises, cleared targeting and passage at the end of the lift, and a reset after
+completion. The [packaged browser probe](../tools/test-signal-vault.mjs) checks
+the full route with real input, portrait focus feedback and a sampled view of
+the closed and open gate. Runtime invariants check activation across reload,
+reactivation, and rollback when a patch also contains an invalid ID.
+
+The [Pocket Arcade browser test](../tools/test-arcade.mjs) passed in Chrome on
+macOS on both WebGPU and WebGL2. It upgraded a seeded v1 checkpoint before
+gameplay, preserved the record while clearing and retrying stages, and
+restored all nine clears after reload. The quick lane verifies migration
+idempotence and rejects newer versions and invalid stage IDs.
+
 The [Pocket Orchard sample](../samples/pocket-orchard/README.md) runs five controlled-calendar replays for growth, capped offline accrual, fake provider results, clock rollback, and v1 save migration. Its browser test restores a legacy checkpoint, advances time without waiting, persists a claim across reload, checks the upgraded storage cap, and rejects cancelled, failed, unavailable, unsolicited, and duplicate rewards. The probe runs against exported WebGPU and WebGL2 builds and is included in CI. This verifies save and progression behavior; it does not measure an instanced rendering workload or sustained physical-device performance.
 
 The [Target Run sample](../samples/target-run/README.md) has four headless scenarios for changing aim, cooldown rejection, target hits and score, scheduled reuse with generation counters, pause/resume, retry, and versioned best-score restore. Its browser probe checks a real Space fire, pauses while further fire input and 20 frame advances leave score unchanged, reloads the saved best score in WebGPU and WebGL2, and retries without losing the record. These are contract-sized gameplay checks, not a production combat or performance benchmark.
@@ -30,6 +113,184 @@ The [Target Run sample](../samples/target-run/README.md) has four headless scena
 The [Instance Grid profile](../samples/instance-grid/report.md) ran 300 measured release frames after 30 warmups at 1280 × 720 on Apple M3 Max/Metal, with positive GPU intervals on all frames. It recorded 256 instances in two main-view mesh draws, 5,120 changed-transform upload bytes per frame, and 7,732 GPU asset bytes. The [browser counter probe](../tools/test-instance-grid.mjs) also verified zero uploads for a frozen workload and 240-instance compaction on WebGPU and WebGL2. This is a desktop smoke workload, not a mobile performance or sustained thermal result.
 
 On 2026-12-16, `tools/check` passed formatting, the permissive Cargo license allow-list (211 active packages), Clippy with warnings denied, 11 CLI unit tests, 15 runtime contract tests, CLI build, and the generic stdio MCP contract. The MCP contract covers the project guide and indexed scene, prefab, asset and replay discovery; scene and prefab field edits; source reads and edits; preview/reload; revision conflicts; invalid-source recovery; replay; and profiling. The project-workspace test confirms `.rgine/` creates ignored `cache`, `builds`, `captures`, `logs`, `profiles`, `temp`, and `transactions` directories while preserving existing ignore rules. The itch HTML5 export produced and validated an 18-file contract ZIP with root `index.html` and 10,179,631 expanded bytes. Browser automation on the extracted ZIP passed on WebGPU and WebGL2 for rendering, keyboard, audio, touch, reflow, and save behavior. `python3 tools/test-codex-host.py` passed through Codex app-server discovery, edit/reload, replay, CPU profile, requested render profile with graceful no-adapter reporting, asynchronous profile cancellation/completion, and release itch export/manifest reading. It was rerun after stream-index metadata changes. The sandboxed run covered no-adapter behavior. A [second run with Metal access](#codex-gpu-profiling) covered direct and queued GPU timings. No upload to an itch.io draft has been performed. Hosted CI and mobile and desktop export readiness also remain unverified. Cargo reports a non-fatal future-compatibility warning from `block` 0.1.6.
+
+## Audio cue variation
+
+The standalone audio cue case replays eight occurrences from two streamed
+WAV assets. It checks clip selection, volume and pitch bounds, the selected
+asset lease, a different seed, unchanged single-clip playback, and rejection
+of missing scene declarations and reversed pitch ranges. The native replay
+from cooked web assets returns the same clip and mix as the authored replay.
+The native PCM test checks that doubling pitch halves a four-sample clip's
+duration and that the configured gain scales its output.
+
+A local development HTML5 ZIP passed package validation with both recordings
+and the updated Web Audio host. Browser playback and hardware audio output
+remain separate acceptance gates.
+
+## Named build profiles
+
+The CLI acceptance case exports a named static web and itch.io ZIP pair,
+checks that hardening applies only to the ZIP, and reads build profile
+provenance from both package indexes. It builds a selected target, then
+rejects an unselected target, invalid options and an unpinned release.
+A package-size failure during the second export leaves the published build
+list unchanged.
+
+A local profile also published a macOS application and an itch.io ZIP in
+one build. The bundled macOS executable advanced three ticks from a separate
+working directory, and the ZIP passed the HTML5 package checks.
+
+The MCP job test discovers the same project-owned settings, queues a
+revision-pinned target and checks the immutable artifact manifest. An
+identical request keeps its job ID after a source edit. A new request for
+the stale revision fails before publication.
+
+## Desktop build manager
+
+The catalog case builds and discovers both web formats, ignores in-progress
+and incomplete builds, and reports when sources have changed since export.
+The localhost HTTP case serves both formats, delivers WebAssembly with the
+correct MIME type, and rejects parent paths and foreign hosts. The macOS Tk
+smoke test opened a project using the window controls, built its profile,
+selected the resulting artifact and launched the packaged native player.
+Windows and Linux window and native launch checks remain open.
+
+## Blender and FBX model cooking
+
+Blender 5.0.1 on macOS converted the original test meshes from both FBX
+and Blender source files. Independent cold cooks produced byte-identical
+GLBs and the same runtime bundle digest. The export verified transformed
+runtime geometry and contained neither original source nor authoring settings.
+
+Editing a declared dependency changed the relevant conversion key.
+Preview retained its last good mesh after a corrupt Blender file and
+published a new mesh when the source was repaired and its geometry moved.
+The local WebKit test removed both original model files after export and
+rendered the 24 packaged triangles on WebGL2 and WebGPU. It served only the
+packaged runtime files.
+
+## Terrain foot placement
+
+The standalone replay covers two actors sharing a rig over a fixed box and
+a triangle mesh, a sensor above the surface, an unreachable drop, a missed
+probe, clip-timed contact weights, and disabled IK. It checks that the
+solved legs retain both segment lengths and that cooked replay matches source
+replay.
+
+Metal captures on Apple M3 Max showed the enabled feet landing on separate
+step heights. The WebKit probe on WebGL2 and WebGPU placed the same feet at
+world Y 0.29 and 0.55. Each browser uploaded 1,512 bytes of skinned vertices
+for the posed mesh and zero bytes on an unchanged draw.
+
+## Rebindable controls
+
+The package case verifies both authored and engine defaults and rejects
+duplicate key assignments and invalid controller button indices. The
+browser input module cases exercise assignment, clearing, conflicts,
+preference restoration, reset, raw device IDs, and connection or
+disconnection while a button is held.
+
+Local WebKit runs on WebGL2 and WebGPU opened the packaged Controls menu,
+remapped a keyboard key and a synthetic standard controller button,
+confirmed both triggered the intended gameplay action, reloaded the
+page and restored the remaps from IndexedDB, then reset to the defaults.
+Physical controllers, joysticks and native remapping need separate checks.
+
+## Development scene inspector
+
+The runtime test moves a parent and follows the resulting child position,
+verifies targeting and built-in collision, and checks that a scene change
+discards the edits. The package test checks explicit opt-in, named profile
+options, release rejection, disabled browser saves, and the absence of the
+inspector module and bindings in ordinary exports.
+
+The local WebKit probe opened a standalone development package on WebGL2 and
+WebGPU. In both backends, moving the parent shifted the child's inspected
+world X from 0 to 4. Disabling and resetting the child changed the main mesh
+draw count from one to zero and back to one. This verifies the render
+submission path. Rapier body controls and pixel-level comparison remain open.
+
+## Android device inspection
+
+With Android Platform Tools available, run `rgine android-device` to list
+attached devices and running emulators. Use `rgine android-device --package
+org.example.game --serial emulator-5554` for an already running app. Omit the
+serial when there is one authorized device. Set `RGINE_ADB` to select a
+different local ADB executable. The report includes recent PID-filtered logs,
+CPU snapshots, memory details, and available Android UI frame statistics.
+Engine GPU execution times and native surface frame pacing require separate
+instrumentation. Use a physical device for release performance budgets.
+[ADB](https://developer.android.com/tools/adb) · [Logcat](https://developer.android.com/tools/logcat) · [dumpsys](https://developer.android.com/tools/dumpsys).
+
+## Native macOS package
+
+The macOS acceptance case inspects the app's property list and resources.
+It runs the bundled executable for three ticks from a different working
+directory, then removes a required payload and checks the startup error.
+The local window smoke test ran the exported high-resolution scene for 12
+presented Metal frames on an Apple M3 Max. The probe checks startup and
+presentation. Input, audio, save persistence, and signing have separate
+acceptance gates.
+
+## Linux desktop package
+
+Cross-linked the ARM64 Linux player with its ALSA dependency and exported it
+from a Mac against a disposable game project. Checks verified that the staged
+ELF matched the input bytes, the executable permission and resource layout,
+Linux-specific WAV cooking, notices, and budget rejection without publishing.
+The exporter rejected a Mach-O player with the same filename. The Ubuntu
+workflow is configured for isolated executable startup, a missing-resource
+probe, and an Xvfb Vulkan presentation check. Those Linux runtime checks still
+need a hosted run.
+
+## Windows desktop package
+
+Cross-linked an x86-64 Windows player and exported a development package on
+macOS. The seven-file package passed checks for the PE executable, installed
+layout, notices, and cooked resources. The exporter rejected a Mach-O file
+named `rgine-player.exe` without publishing an output. The Windows CI lane
+builds the host and runs its package and startup case. Windows startup and
+presentation still need verification on a Windows runner.
+
+## Compact web exports
+
+The required ZIP test checks repeatable output, removal of a synthetic source
+comment, and an equivalent native replay from the packaged scripts. An MCP
+contract checks that the export result and artifact manifest agree on the
+packaged script bytes. A local native run replayed all 30 authored routes
+against extracted hardened web content and passed 304 assertions. Hardened
+browser startup remains unverified.
+
+The encrypted-media acceptance case verifies a static export and an extracted
+itch.io ZIP. It checks that a second export has a fresh key, that the CLI
+rejects changed payload bytes or the wrong key, and that the shipped loading
+module can decrypt local media using Node Web Crypto. The module rejects
+modified ciphertext and authenticated metadata. The MCP integration case
+checks the protection report and encrypted archive contents.
+
+## Scene import and reward callbacks
+
+The migration lane verifies the Godot format-3 text adapter on a synthetic
+scene. It checks plan and apply, local translations, parent references,
+actionable reports, malformed input, repeatable output, re-import conflicts
+and rollback of an interrupted scene registration.
+
+The Unity adapter acceptance case exercises the CLI on a synthetic text
+prefab. It checks local file ID and hierarchy mapping, deterministic
+re-import, actionable component findings, asset GUID retention, and safe
+rejection when the source or its sidecar changes after planning.
+
+The Unreal interchange cases cover text glTF and binary GLB, selection of
+the declared scene, translation from a matrix, malformed hierarchy and GLB
+length rejection, and source ID retention across node reordering. They also
+check Blueprint findings and that failed re-imports preserve the last scene.
+
+The reward replay checks attempt correlation and filters early, late and
+duplicate confirmations. The native session contract retries a confirmation
+after a rejected tick and verifies a single credit. The exported browser
+player also restores the fully committed balance and ignores a confirmation
+from the previous session.
 
 ## Asset cooking and memory checks
 

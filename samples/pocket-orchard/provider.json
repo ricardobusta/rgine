@@ -1,16 +1,15 @@
-{
-  "seed": 73,
-  "steps": [
-    {"input":{"calendar":100},"expect":{"/state/credits":0}},
-    {"input":{"actions":["service_request"],"calendar":100},"expect":{"/state/adPending":true}},
-    {"input":{"actions":["service_cancel"],"calendar":100},"expect":{"/state/adPending":false,"/state/credits":0}},
-    {"input":{"actions":["service_reward"],"calendar":100},"expect":{"/state/credits":0,"/state/adClaims":0}},
-    {"input":{"actions":["service_request"],"calendar":100}},
-    {"input":{"actions":["service_unavailable"],"calendar":100},"expect":{"/state/credits":0,"/state/adClaims":0}},
-    {"input":{"actions":["service_request"],"calendar":100}},
-    {"input":{"actions":["service_fail"],"calendar":100},"expect":{"/state/credits":0,"/state/adClaims":0}},
-    {"input":{"actions":["service_request"],"calendar":100}},
-    {"input":{"actions":["service_reward"],"calendar":100},"expect":{"/state/credits":40,"/state/adClaims":1,"/checkpoint/adClaims":1}},
-    {"input":{"actions":["service_reward"],"calendar":100},"expect":{"/state/credits":40,"/state/adClaims":1}}
-  ]
-}
+{"seed":73,"steps":[
+  {"input":{"calendar":100},"expect":{"/state/credits":0}},
+  {"input":{"calendar":100,"actions":["service_request"]},"expect":{"/state/adPending":true,"/services/rewardedAds/attempt":"reward-2"}},
+  {"input":{"calendar":100,"services":[{"capability":"rewarded_ads","attempt":"reward-2","status":"cancelled"}]},"expect":{"/state/adPending":false,"/state/credits":0}},
+  {"input":{"calendar":100,"services":[{"capability":"rewarded_ads","attempt":"reward-2","status":"confirmed"}]},"expect":{"/state/credits":0,"/state/adClaims":0}},
+  {"input":{"calendar":100,"actions":["service_request"]}},
+  {"input":{"calendar":100,"services":[{"capability":"rewarded_ads","attempt":"reward-5","status":"unavailable"}]},"expect":{"/state/credits":0,"/state/adClaims":0}},
+  {"input":{"calendar":100,"actions":["service_request"]}},
+  {"input":{"calendar":100,"services":[{"capability":"rewarded_ads","attempt":"reward-7","status":"failed"}]},"expect":{"/state/credits":0,"/state/adClaims":0}},
+  {"input":{"calendar":100,"actions":["service_request"]}},
+  {"input":{"calendar":100,"services":[{"capability":"rewarded_ads","attempt":"reward-9","status":"confirmed"}]},"expect":{"/state/credits":0,"/services/rewardedAds/accepted":false}},
+  {"input":{"calendar":100,"services":[{"capability":"rewarded_ads","attempt":"reward-9","status":"accepted"}]},"expect":{"/services/rewardedAds/accepted":true}},
+  {"input":{"calendar":100,"services":[{"capability":"rewarded_ads","attempt":"reward-2","status":"confirmed"},{"capability":"rewarded_ads","attempt":"reward-9","status":"confirmed"},{"capability":"rewarded_ads","attempt":"reward-9","status":"confirmed"}]},"expect":{"/state/credits":40,"/state/adClaims":1,"/checkpoint/adClaims":1}},
+  {"input":{"calendar":100,"services":[{"capability":"rewarded_ads","attempt":"reward-9","status":"confirmed"}]},"expect":{"/state/credits":40,"/state/adClaims":1}}
+]}

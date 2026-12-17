@@ -18,6 +18,10 @@ The scenarios supply calendar time directly, so large elapsed periods run in a
 few simulation steps and clock rollback is reproducible. Browser progress is
 stored in the project's versioned checkpoint slot. The fake provider buttons
 exercise accepted, confirmed, cancelled, failed and unavailable outcomes.
+Select **Request**, then **Accept** and **Confirm** to grant credit. The replay
+also tries early, stale and repeated confirmations to verify that each accepted
+attempt grants credit at most once. The packaged browser test restores the
+credited balance after reloading.
 
 The sample is a rules and save-workflow probe, not a mobile performance result.
 It does not yet represent an instanced rendering workload or replace a sustained

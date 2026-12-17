@@ -1,6 +1,16 @@
 //! Portable Rgine render passes.
 #[cfg(not(target_arch = "wasm32"))]
 mod capture;
+#[cfg(all(
+    feature = "desktop-player",
+    any(target_os = "macos", target_os = "linux", target_os = "windows")
+))]
+mod desktop;
+#[cfg(all(
+    feature = "desktop-player",
+    any(target_os = "macos", target_os = "linux", target_os = "windows")
+))]
+pub use desktop::DesktopSurface;
 mod mips;
 mod reflection;
 mod shadow;
@@ -60,8 +70,15 @@ struct MaterialTexture {
 
 struct ActorBatch {
     vertices: std::ops::Range<u32>,
-    entities: Vec<usize>,
+    skin_entity: Option<usize>,
     instances: std::ops::Range<u32>,
+    skin_tick: Option<u64>,
+}
+
+struct ActorPlan {
+    entity: usize,
+    base_batch: usize,
+    alternatives: Vec<(f32, usize)>,
 }
 
 #[derive(Default)]
@@ -210,6 +227,8 @@ impl GpuAssets {
 struct Renderer {
     format: wgpu::TextureFormat,
     sprites: Option<sprites::Batch>,
+    #[cfg(target_arch = "wasm32")]
+    compressed_sprite: Option<sprites::Compressed>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
@@ -232,6 +251,10 @@ struct Renderer {
     transforms: Vec<[f32; 5]>,
     next_transforms: Vec<[f32; 5]>,
     actors: Vec<ActorBatch>,
+    actor_plans: Vec<ActorPlan>,
+    selected_instances: Vec<(usize, [f32; 5])>,
+    skin_vertices: Vec<Vertex>,
+    skin_upload_bytes: u64,
     mesh_draw_calls: u32,
     mesh_instances: u32,
     instance_upload_bytes: u64,
@@ -270,11 +293,16 @@ impl Renderer {
     ) -> Result<Self> {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
-                required_features: if profile {
-                    adapter.features() & wgpu::Features::TIMESTAMP_QUERY
-                } else {
-                    wgpu::Features::empty()
-                },
+                required_features: adapter.features()
+                    & (if profile {
+                        wgpu::Features::TIMESTAMP_QUERY
+                    } else {
+                        wgpu::Features::empty()
+                    } | if adapter.get_info().backend == wgpu::Backend::BrowserWebGpu {
+                        wgpu::Features::TEXTURE_COMPRESSION_BC
+                    } else {
+                        wgpu::Features::empty()
+                    }),
                 required_limits: wgpu::Limits::downlevel_webgl2_defaults()
                     .using_resolution(adapter.limits()),
                 ..Default::default()
@@ -439,6 +467,8 @@ impl Renderer {
         Ok(Self {
             format,
             sprites: None,
+            #[cfg(target_arch = "wasm32")]
+            compressed_sprite: None,
             device,
             queue,
             pipeline,
@@ -461,6 +491,10 @@ impl Renderer {
             transforms: Vec::new(),
             next_transforms: Vec::new(),
             actors: Vec::new(),
+            actor_plans: Vec::new(),
+            selected_instances: Vec::new(),
+            skin_vertices: Vec::new(),
+            skin_upload_bytes: 0,
             mesh_draw_calls: 0,
             mesh_instances: 0,
             instance_upload_bytes: 0,
@@ -524,24 +558,42 @@ impl Renderer {
         self.next_transforms.clear();
         self.next_transforms.push([0., 0., 0., 0., 1.]);
         let scene = &game.project.scenes[&game.frame.scene];
+        let eye = game.frame.view().0;
+        self.selected_instances.clear();
         for batch in &mut self.actors {
-            let start = self.next_transforms.len() as u32;
-            for &index in &batch.entities {
-                let entity = &scene.entities[index];
-                if game.frame.state["hidden"][&entity.id] == true {
-                    continue;
-                }
-                let [x, y, z] = entity.position;
-                let [x, y, z, yaw] = game
-                    .frame
-                    .poses
-                    .get(&entity.id)
-                    .map(|v| v.map(|n| n as f32))
-                    .unwrap_or([x, y, z, 0.]);
-                let (sin, cos) = yaw.to_radians().sin_cos();
-                self.next_transforms.push([x, y, z, sin, cos]);
+            batch.instances = 0..0;
+        }
+        for plan in &self.actor_plans {
+            let entity = &scene.entities[plan.entity];
+            if !game.frame.entity_active(&entity.id) {
+                continue;
             }
-            batch.instances = start..self.next_transforms.len() as u32;
+            let ([x, y, z], yaw) = game.frame.actor_pose(entity);
+            let mut batch = plan.base_batch;
+            if !plan.alternatives.is_empty() {
+                let distance_sq = Vec3::new(x, y, z).distance_squared(eye);
+                let reached = plan
+                    .alternatives
+                    .partition_point(|(threshold, _)| distance_sq >= *threshold);
+                if reached > 0 {
+                    batch = plan.alternatives[reached - 1].1;
+                }
+            }
+            let (sin, cos) = yaw.to_radians().sin_cos();
+            self.actors[batch].instances.end += 1;
+            self.selected_instances.push((batch, [x, y, z, sin, cos]));
+        }
+        let mut offset = 1;
+        for batch in &mut self.actors {
+            let count = batch.instances.end;
+            batch.instances = offset..offset;
+            offset += count;
+        }
+        self.next_transforms.resize(offset as usize, [0.; 5]);
+        for &(batch, transform) in &self.selected_instances {
+            let range = &mut self.actors[batch].instances;
+            self.next_transforms[range.end as usize] = transform;
+            range.end += 1;
         }
         let mut dirty_start = None;
         let mut uploaded = 0_u64;
@@ -565,6 +617,47 @@ impl Renderer {
         std::mem::swap(&mut self.transforms, &mut self.next_transforms);
     }
 
+    fn prepare_skinned_vertices(&mut self, game: &Session) {
+        self.skin_upload_bytes = 0;
+        let Some(buffer) = &self.vertices else { return };
+        let scene = &game.project.scenes[&game.frame.scene];
+        let vertices = &mut self.skin_vertices;
+        for batch in &mut self.actors {
+            if batch.instances.is_empty() {
+                continue;
+            }
+            let Some(index) = batch.skin_entity else {
+                continue;
+            };
+            let entity = &scene.entities[index];
+            let (tick, palette) = game.entity_skin_palette(index).expect("validated skeleton");
+            if batch.skin_tick == Some(tick) {
+                continue;
+            }
+            let mesh = game
+                .assets
+                .mesh(entity.components.asset.as_deref().unwrap())
+                .expect("resident skin mesh");
+            let material = surface(&entity.components, mesh.has_uv);
+            vertices.clear();
+            vertices.extend(mesh.vertices.iter().zip(&entity.skin_weights).map(
+                |(&[x, y, z, r, g, b, u, v], weights)| Vertex {
+                    position: weights.transform([x, y, z], palette),
+                    color: [r, g, b],
+                    uv: [u, v],
+                    material,
+                },
+            ));
+            self.queue.write_buffer(
+                buffer,
+                u64::from(batch.vertices.start) * size_of::<Vertex>() as u64,
+                bytemuck::cast_slice(vertices.as_slice()),
+            );
+            self.skin_upload_bytes += (vertices.len() * size_of::<Vertex>()) as u64;
+            batch.skin_tick = Some(tick);
+        }
+    }
+
     fn draw(
         &mut self,
         game: &Session,
@@ -577,7 +670,7 @@ impl Renderer {
         let hidden: Vec<_> = scene
             .entities
             .iter()
-            .filter(|e| !e.movable && frame.state["hidden"][&e.id] == true)
+            .filter(|e| !e.movable && !frame.entity_active(&e.id))
             .map(|e| e.id.clone())
             .collect();
         if scene.id != self.scene || self.hidden != hidden || self.revision != game.project.revision
@@ -607,7 +700,7 @@ impl Renderer {
                     .as_deref()
                     .and_then(|id| game.assets.mesh(id))
                 {
-                    let offset = Vec3::from_array(entity.position);
+                    let offset = Vec3::from_array(frame.scene_position(entity));
                     let destination = if entity.components.material == Material::Water {
                         &mut water_vertices
                     } else {
@@ -627,7 +720,7 @@ impl Renderer {
                 {
                     box_mesh(
                         &mut vertices,
-                        entity.position.into(),
+                        frame.scene_position(entity).into(),
                         size.into(),
                         Vec3::from_array(rgb.map(|v| {
                             let c = v as f32 / 255.;
@@ -643,41 +736,57 @@ impl Renderer {
             }
             self.static_count = vertices.len() as u32;
             self.actors.clear();
+            self.actor_plans.clear();
+            self.skin_vertices = Vec::new();
             let mut actor_lookup = HashMap::new();
             for (index, entity) in scene.entities.iter().enumerate().filter(|(_, e)| e.movable) {
-                let Some(asset) = entity.components.asset.as_deref() else {
-                    continue;
+                let skin_entity = entity.skin.as_ref().map(|_| index);
+                let mut mesh_batch = |asset: &str| {
+                    let mesh = game.assets.mesh(asset).expect("resident scene mesh");
+                    let material = surface(&entity.components, mesh.has_uv);
+                    *actor_lookup
+                        .entry((asset.to_owned(), material, skin_entity))
+                        .or_insert_with(|| {
+                            let start = vertices.len() as u32;
+                            vertices.extend(mesh.vertices.iter().map(
+                                |&[x, y, z, r, g, b, u, v]| Vertex {
+                                    position: [x, y, z],
+                                    color: [r, g, b],
+                                    uv: [u, v],
+                                    material,
+                                },
+                            ));
+                            let batch_index = self.actors.len();
+                            self.actors.push(ActorBatch {
+                                vertices: start..vertices.len() as u32,
+                                skin_entity,
+                                instances: 1..1,
+                                skin_tick: None,
+                            });
+                            batch_index
+                        })
                 };
-                let Some(mesh) = game.assets.mesh(asset) else {
-                    continue;
-                };
-                let material = surface(&entity.components, mesh.has_uv);
-                let key = (asset.to_owned(), material);
-                let batch_index =
-                    if let Some(&batch_index) = actor_lookup.get(&key) {
-                        batch_index
-                    } else {
-                        let start = vertices.len() as u32;
-                        vertices.extend(mesh.vertices.iter().map(|&[x, y, z, r, g, b, u, v]| {
-                            Vertex {
-                                position: [x, y, z],
-                                color: [r, g, b],
-                                uv: [u, v],
-                                material,
-                            }
-                        }));
-                        let batch_index = self.actors.len();
-                        self.actors.push(ActorBatch {
-                            vertices: start..vertices.len() as u32,
-                            entities: Vec::new(),
-                            instances: 1..1,
-                        });
-                        actor_lookup.insert(key, batch_index);
-                        batch_index
-                    };
-                self.actors[batch_index].entities.push(index);
+                let base_batch = mesh_batch(
+                    entity
+                        .components
+                        .asset
+                        .as_deref()
+                        .expect("validated mesh ID"),
+                );
+                let alternatives = entity
+                    .components
+                    .lod
+                    .iter()
+                    .map(|level| (level.distance * level.distance, mesh_batch(&level.asset)))
+                    .collect();
+                self.actor_plans.push(ActorPlan {
+                    entity: index,
+                    base_batch,
+                    alternatives,
+                });
             }
-            let actor_count: usize = self.actors.iter().map(|batch| batch.entities.len()).sum();
+            let actor_count = self.actor_plans.len();
+            self.selected_instances = Vec::with_capacity(actor_count);
             let identity = [0., 0., 0., 0., 1.];
             self.transforms = vec![identity; actor_count + 1];
             self.next_transforms = Vec::with_capacity(actor_count + 1);
@@ -697,7 +806,7 @@ impl Renderer {
                     &wgpu::util::BufferInitDescriptor {
                         label: Some("scene"),
                         contents: bytemuck::cast_slice(&vertices),
-                        usage: wgpu::BufferUsages::VERTEX,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                     },
                 ));
             }
@@ -716,6 +825,7 @@ impl Renderer {
             self.hidden = hidden;
         }
         self.prepare_actor_instances(game);
+        self.prepare_skinned_vertices(game);
         let (eye, direction) = frame.view();
         let aspect = self.size.width as f32 / self.size.height as f32;
         let required = 2. * ((scene.min_horizontal_fov.to_radians() * 0.5).tan() / aspect).atan();

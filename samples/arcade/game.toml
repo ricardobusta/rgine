@@ -14,6 +14,7 @@ direction = "ltr"
 
 [localization.locales.en.messages]
 sample_title = "Pocket Arcade"
+stages_cleared = "Stages cleared"
 genre_platformer = "Platformer"
 genre_puzzle = "Puzzle"
 genre_fps = "FPS"
@@ -29,12 +30,14 @@ direction = "rtl"
 
 [localization.locales.ar.messages]
 sample_title = "أركيد الجيب"
+stages_cleared = "المراحل المكتملة"
 
 [localization.locales.ja]
 direction = "ltr"
 
 [localization.locales.ja.messages]
 sample_title = "ポケットアーケード"
+stages_cleared = "クリアしたステージ"
 
 [pixel]
 width = 256

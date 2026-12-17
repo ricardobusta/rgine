@@ -8,6 +8,7 @@ button{color:#fff6d7;background:#22203ef5;border:2px solid #aaa4db;border-radius
 button:hover,button:focus-visible{background:#45325e;transform:translateY(-2px);border-color:#fff1c3}
 strong{background:var(--ink);color:#231930;font:bold 18px monospace;padding:10px 13px;border-radius:6px}
 em{display:block;color:var(--ink);font:700 11px monospace;text-transform:uppercase;letter-spacing:.12em;margin-top:3px}
+.progress{margin:12px 0 0;font-weight:600;font-variant-numeric:tabular-nums}
 .languages{position:absolute;inset-block-start:10px;inset-inline-end:12px;display:flex;gap:5px}
 .languages button{color:#fff6d7;background:#22203ef5;border:1px solid #aaa4db;border-radius:5px;padding:5px 8px;font:600 12px system-ui;cursor:pointer}
 .languages button[aria-pressed="true"]{background:#59416f;border-color:#fff1c3}
@@ -28,4 +29,4 @@ em{display:block;color:var(--ink);font:700 11px monospace;text-transform:upperca
 <button data-action="7" style="--ink:#a4e6ff"><strong>7</strong><span>Sky Steps<em data-l10n="genre_platformer_3d">3D Platformer</em></span></button>
 <button data-action="8" style="--ink:#ffb467"><strong>8</strong><span>Ridge Rush<em data-l10n="genre_racing_3d">3D Racing</em></span></button>
 <button data-action="9" style="--ink:#a5f6bc"><strong>9</strong><span>Grove Quest<em data-l10n="genre_action_rpg_3d">3D Action RPG</em></span></button>
-</div></section>
+</div><p class="progress"><span data-l10n="stages_cleared">Stages cleared</span> <span data-bind="completionCount">0</span> / 9</p></section>

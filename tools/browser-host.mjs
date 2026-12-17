@@ -2,10 +2,12 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 
-export async function hostBuild(directory) {
+export async function hostBuild(directory, prefix = "/") {
     const types = {".html":"text/html", ".js":"text/javascript", ".wasm":"application/wasm", ".json":"application/json"};
     const server = createServer(async (req, res) => {
-        const name = new URL(req.url, "http://localhost").pathname.slice(1) || "index.html";
+        const path = new URL(req.url, "http://localhost").pathname;
+        if (!path.startsWith(prefix)) return res.writeHead(404).end();
+        const name = path.slice(prefix.length) || "index.html";
         if (!/^[a-zA-Z0-9_-]+(?:\.[a-z]+)?$/.test(name)) return res.writeHead(404).end();
         try {
             const bytes = await readFile(join(directory, name));

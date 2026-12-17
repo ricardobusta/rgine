@@ -45,17 +45,22 @@ impl Preview {
         let mut watched = BTreeMap::new();
         let result = workspace.snapshot(|| {
             watched.clear();
-            Project::read_cached(self.current.as_ref(), |name| {
-                let before = stamp(workspace, name);
-                let reuse = before.is_some() && self.valid_stamps.get(name) == Some(&before);
-                watched.insert(name.to_owned(), before);
-                if reuse
-                    && let Some(bytes) = self.current.as_ref().and_then(|p| p.sources.get(name))
-                {
-                    return Ok(bytes.clone());
-                }
-                Ok(fs::read(workspace.source(name)?)?.into())
-            })
+            crate::model_import::read(
+                workspace,
+                self.current.as_ref(),
+                &crate::jobs::Progress::default(),
+                |name| {
+                    let before = stamp(workspace, name);
+                    let reuse = before.is_some() && self.valid_stamps.get(name) == Some(&before);
+                    watched.insert(name.to_owned(), before);
+                    if reuse
+                        && let Some(bytes) = self.current.as_ref().and_then(|p| p.sources.get(name))
+                    {
+                        return Ok(bytes.clone());
+                    }
+                    Ok(fs::read(workspace.source(name)?)?.into())
+                },
+            )
         });
         self.watched = watched;
         let project = match result {
@@ -65,28 +70,69 @@ impl Preview {
                 return;
             }
         };
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|old| old.web_features() != project.web_features())
+        {
+            self.error = Some(format!(
+                "physics modules changed, run {} and restart preview",
+                project.web_build_command()
+            ));
+            return;
+        }
+        // The watch list retains the authoring inputs. The browser receives
+        // only the compiled model and the runtime inventory.
+        let player_project = if project.manifest.model_import.is_some() {
+            let runtime = project.cook().and_then(|(_, sources)| {
+                Project::read_cached(None, |name| {
+                    sources
+                        .get(name)
+                        .cloned()
+                        .context("missing generated preview asset")
+                })
+            });
+            match runtime {
+                Ok(runtime) => Some(runtime),
+                Err(error) => {
+                    self.error = Some(format!("{error:#}"));
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        let player = player_project.as_ref().unwrap_or(&project);
         let mut blobs = BTreeMap::new();
         let mut files = BTreeMap::new();
-        for (name, bytes) in &project.sources {
-            let hash = project.source_hash(name).to_hex().to_string();
+        for (name, bytes) in &player.sources {
+            let hash = player.source_hash(name).to_hex().to_string();
             files.insert(name, hash.clone());
             blobs.insert(hash, bytes.clone());
         }
-        let stream = match project.stream_plan() {
+        let stream = match player.stream_plan() {
             Ok(plan) => plan,
             Err(err) => {
                 self.error = Some(format!("{err:#}"));
                 return;
             }
         };
-        self.index = json!({
+        let mut index = json!({
             "stream":stream,
             "livePreview":true, "name":project.manifest.name, "saveId":project.manifest.save_id,
             "revision":project.revision, "files":files, "localization":project.manifest.localization,
-            "assets":project.manifest.assets, "actions":project.manifest.actions
-        })
-        .to_string()
-        .into_bytes();
+            "assets":player.manifest.assets, "actions":project.manifest.actions
+        });
+        if let Some(settings) = &project.manifest.input {
+            match settings.resolve(&project.manifest.actions) {
+                Ok(bindings) => index["inputBindings"] = json!(bindings),
+                Err(error) => {
+                    self.error = Some(format!("{error:#}"));
+                    return;
+                }
+            }
+        }
+        self.index = index.to_string().into_bytes();
         self.blobs = blobs;
         self.revision.clone_from(&project.revision);
         self.current = Some(project);
@@ -107,16 +153,23 @@ fn send(req: Request, code: u16, kind: &str, bytes: &[u8]) {
 }
 
 pub fn serve(workspace: Workspace, host: &Path, port: u16) -> Result<()> {
-    let host_file = |name: &str| {
-        fs::read(host.join(name)).context("build the browser host with tools/build-web first")
-    };
-    let wasm = host_file("rgine_render_bg.wasm")?;
-    let bindings = host_file("rgine_render.js")?;
     let mut preview = Preview::default();
     preview.refresh(&workspace);
     if let Some(error) = &preview.error {
         return Err(anyhow!("{error}"));
     }
+    let host = crate::export::select_host(
+        host,
+        preview
+            .current
+            .as_ref()
+            .context("missing preview project")?,
+    )?;
+    let host_file = |name: &str| {
+        fs::read(host.join(name)).context("build the browser host with tools/build-web first")
+    };
+    let wasm = host_file("rgine_render_bg.wasm")?;
+    let bindings = host_file("rgine_render.js")?;
     let server = Server::http(("127.0.0.1", port)).map_err(|error| anyhow!("{error}"))?;
     let address = server.server_addr().to_string();
     println!("http://{address}/");
@@ -146,6 +199,14 @@ pub fn serve(workspace: Workspace, host: &Path, port: u16) -> Result<()> {
             ),
             "/preview.js" => ("text/javascript", include_bytes!("../../../web/preview.js")),
             "/saves.js" => ("text/javascript", include_bytes!("../../../web/saves.js")),
+            "/bindings.js" => (
+                "text/javascript",
+                include_bytes!("../../../web/bindings.js"),
+            ),
+            "/input-settings.js" => (
+                "text/javascript",
+                include_bytes!("../../../web/input-settings.js"),
+            ),
             "/rgine_render.js" => ("text/javascript", &bindings),
             "/rgine_render_bg.wasm" => ("application/wasm", &wasm),
             "/project.json" => {

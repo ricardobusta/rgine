@@ -8,6 +8,16 @@ license.workspace = true
 [lib]
 crate-type = ["rlib","cdylib"]
 
+[features]
+physics-2d = ["rgine-runtime/physics-2d"]
+physics-3d = ["rgine-runtime/physics-3d"]
+desktop-player = ["dep:winit", "rgine-runtime/audio-device"]
+scene-inspector = ["rgine-runtime/scene-inspector"]
+
+[[bin]]
+name = "rgine-player"
+required-features = ["desktop-player"]
+
 [dependencies]
 anyhow.workspace = true
 rgine-runtime.workspace = true
@@ -20,7 +30,16 @@ serde.workspace = true
 pollster = "0.4"
 png = "0.18"
 
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["rwh_06"], optional = true }
+serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11"], optional = true }
+serde_json.workspace = true
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+blake3 = "1"
 wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"

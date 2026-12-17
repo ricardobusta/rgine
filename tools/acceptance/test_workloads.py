@@ -1,0 +1,143 @@
+"""Production sample acceptance, including lifecycle, data upgrades and scale."""
+import json
+import subprocess
+
+from project import ProjectCase, ROOT
+
+
+class Workloads(ProjectCase):
+    def protect_save(self, failure):
+        self.copy_project("samples/target-run")
+        out = self.root / ".rgine/builds/recovery"
+        self.invoke("export", "--development", "--output", out)
+        result = subprocess.run(["node", "tools/test-save-recovery.mjs", out, failure],
+                                cwd=ROOT, capture_output=True, text=True, timeout=90)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_m1_5_rejected_payload_survives_restart(self):
+        self.protect_save("rejected")
+
+    def test_m1_5_newer_checkpoint_survives_restart(self):
+        self.protect_save("newer")
+
+    def test_m1_5_checkpoint_upgraded_during_play_survives_restart(self):
+        self.protect_save("concurrent")
+
+    def route(self, name, steps):
+        path = self.root / name
+        path.write_text(json.dumps(dict(seed=31, steps=steps)))
+
+    def test_m2_7_arcade_progress_upgrade(self):
+        self.copy_project("samples/arcade")
+        route = "jump-route.json"
+        first = {"version": 1, "completed": ["jump", "push", "jump"]}
+        self.route(route, [
+            dict(input={"saved": first}, expect={"/checkpoint/version": 2,
+                 "/checkpoint/completed": ["jump", "push"], "/state/completed": ["jump", "push"]})
+        ])
+        migrated = self.invoke("test", "--scenario", "jump")["snapshot"]["checkpoint"]
+        self.route(route, [dict(input={"saved": migrated},
+                                expect={"/state/completed":["jump","push"], "/state/completionCount":2})])
+        self.assertNotIn("checkpoint", self.invoke("test", "--scenario", "jump")["snapshot"])
+        self.route(route, [dict(input={"saved": {"version": 999}}, expect={"/tick":1})])
+        self.invoke("test", "--scenario", "jump", reject="newer")
+        self.route(route, [dict(input={"saved": {"version": 2, "completed": ["missing"]}},
+                                expect={"/tick":1})])
+        self.invoke("test", "--scenario", "jump", reject="Invalid Arcade stage")
+
+    def test_m2_8_suspension_does_not_consume_animation_ticks(self):
+        self.copy_project("samples/instance-grid")
+        self.route("controls.json", [
+            dict(ticks=5, expect={"/state/tick": 5}),
+            dict(input={"lifecycle":"suspend"}, ticks=120, expect={"/tick":5, "/state/tick":5}),
+            dict(input={"lifecycle":"resume"}, expect={"/tick":6, "/state/tick":6}),
+        ])
+        self.invoke("test", "--scenario", "controls")
+
+    def test_m2_8_profile_reports_pool_and_frame_coverage(self):
+        self.copy_project("samples/instance-grid")
+        profile = self.invoke("profile", "--scenario", "field", "--warmup", "5", "--frames", "90")
+        self.assertIn("presentationPool", profile)
+        pool = profile["presentationPool"]
+        self.assertGreater(pool["highWater"], 0)
+        self.assertLessEqual(pool["active"], pool["highWater"])
+        self.assertLessEqual(pool["highWater"], pool["capacity"])
+        self.assertEqual(pool["overflows"], 0)
+        self.assertEqual(profile["cpuUpdateUs"]["samples"], 90)
+        self.assertEqual(pool, {"capacity":8,"active":2,"highWater":2,"overflows":0})
+
+        # Two cues contend for one slot at entry. The first loop is warmup,
+        # and each measured loop has one rejected cue and ends empty.
+        manifest = self.root / "game.toml"
+        manifest.write_text(manifest.read_text().replace('field = "field-replay.json"', 'field = "pool.json"'))
+        scene_path = self.root / "field.json"
+        scene = json.loads(scene_path.read_text())
+        scene["presentation_capacity"] = 1
+        scene_path.write_text(json.dumps(scene))
+        (self.root / "field.rhai").write_text('''
+            fn update(s,e) {
+                if e.tick == 1 && e.phase == "step" {
+                    return #{state:s, present:[#{text:"first",ticks:1},#{text:"second",ticks:2}]};
+                }
+                #{state:s}
+            }
+        ''')
+        self.route("pool.json", [
+            dict(expect={"/presentationPool/active":1,"/presentationCue/text":"first","/presentationPool/overflows":1}),
+            dict(expect={"/presentationPool/active":0,"/presentationCue":None}),
+        ])
+        self.invoke("test", "--scenario", "field")
+        report = self.invoke("profile", "--scenario", "field", "--warmup", "2", "--frames", "4")
+        self.assertEqual(report["presentationPool"], {"capacity":1,"active":0,"highWater":1,"overflows":2})
+        self.assertEqual(report["cpuUpdateUs"]["samples"], 4)
+
+    def test_m3_2_distance_lod_reduces_drawn_geometry(self):
+        self.copy_project("samples/instance-grid")
+        path = self.root / "field.json"
+        scene = json.loads(path.read_text())
+        scene["entities"] = [e for e in scene["entities"] if e.get("movable")]
+        self.assertEqual(len(scene["entities"]), 256)
+        # Keep every actor directly in front of the camera at both distances.
+        for entity in scene["entities"]:
+            entity["components"]["lod"] = [{"distance": 25, "asset": "coarse"}]
+        (self.root / "field.rhai").write_text("fn update(s,e) { #{state:s} }")
+        manifest = self.root / "game.toml"
+        manifest.write_text(manifest.read_text() + '\n[assets.coarse]\npath = "coarse.rgm"\n')
+        marker = (self.root / "marker.rgm").read_bytes()
+        self.assertEqual(marker[:4], b"RGM1")
+        (self.root / "coarse.rgm").write_bytes(marker[:4 + 3 * 24])
+        def measure(z):
+            for index, entity in enumerate(scene["entities"]):
+                entity["position"] = [(index % 16 - 8) / 8, (index // 16) / 8, z]
+            path.write_text(json.dumps(scene))
+            report = self.invoke("profile", "--scenario", "field", "--warmup", "1",
+                                 "--frames", "4", "--render")
+            self.assertTrue(report["renderAvailable"], report["renderError"])
+            self.assertEqual(report["peakMeshInstances"], 256)
+            self.assertEqual(report["peakMeshDrawCalls"], 1)
+            return report["peakTriangles"]
+        near, far, restored = measure(-5), measure(-50), measure(-5)
+        self.assertGreater(near, far)
+        self.assertEqual(near, 256 * ((len(marker) - 4) // (3 * 24)))
+        self.assertEqual(far, 256)
+        self.assertEqual(near, restored)
+
+    def test_m3_2_rejects_invalid_lod(self):
+        self.copy_project("fixtures/lod")
+        path = self.root / "stage.json"
+        scene = json.loads(path.read_text())
+        lod = scene["entities"][0]["components"]["lod"]
+        for levels, error in [
+            ([{"distance": 0, "asset": "coarse"}], "LOD distances"),
+            ([{"distance": 16, "asset": "coarse"}, {"distance": 15, "asset": "detail"}], "LOD distances"),
+            ([{"distance": 15, "asset": "detail"}], "distinct registered mesh"),
+            ([{"distance": 15, "asset": "missing"}], "distinct registered mesh"),
+        ]:
+            with self.subTest(levels=levels):
+                lod[:] = levels
+                path.write_text(json.dumps(scene))
+                self.invoke("validate", reject=error)
+        lod[:] = [{"distance": 15, "asset": "coarse"}]
+        scene["entities"][0]["movable"] = False
+        path.write_text(json.dumps(scene))
+        self.invoke("validate", reject="requires an unskinned movable mesh")

@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "id": "stage",
+  "script": "stage.rhai",
+  "fixed_camera": true,
+  "spawn": [
+    0,
+    0.25,
+    3
+  ],
+  "entities": [
+    {
+      "id": "flag",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "movable": true,
+      "components": {
+        "asset": "flag"
+      },
+      "skin": {
+        "skeleton": "flag",
+        "weights": [
+          [
+            {
+              "joint": "root",
+              "weight": 1
+            }
+          ],
+          [
+            {
+              "joint": "root",
+              "weight": 1
+            }
+          ],
+          [
+            {
+              "joint": "root",
+              "weight": 1
+            }
+          ],
+          [
+            {
+              "joint": "root",
+              "weight": 1
+            }
+          ],
+          [
+            {
+              "joint": "root",
+              "weight": 1
+            }
+          ],
+          [
+            {
+              "joint": "root",
+              "weight": 1
+            }
+          ],
+          [
+            {
+              "joint": "root",
+              "weight": 0.5
+            },
+            {
+              "joint": "tip",
+              "weight": 0.5
+            }
+          ],
+          [
+            {
+              "joint": "root",
+              "weight": 0.5
+            },
+            {
+              "joint": "tip",
+              "weight": 0.5
+            }
+          ],
+          [
+            {
+              "joint": "tip",
+              "weight": 1
+            }
+          ],
+          [
+            {
+              "joint": "root",
+              "weight": 0.5
+            },
+            {
+              "joint": "tip",
+              "weight": 0.5
+            }
+          ],
+          [
+            {
+              "joint": "tip",
+              "weight": 1
+            }
+          ],
+          [
+            {
+              "joint": "tip",
+              "weight": 1
+            }
+          ]
+        ]
+      }
+    }
+  ],
+  "skeletons": {
+    "flag": {
+      "joints": [
+        {
+          "id": "tip",
+          "parent": "root",
+          "translation": [
+            0,
+            0.45,
+            0
+          ]
+        },
+        {
+          "id": "root"
+        }
+      ],
+      "clip": {
+        "duration_ticks": 60,
+        "loop": true,
+        "tracks": [
+          {
+            "joint": "tip",
+            "translation": [
+              [
+                0,
+                [
+                  0,
+                  0.45,
+                  0
+                ]
+              ],
+              [
+                30,
+                [
+                  1,
+                  0.45,
+                  0
+                ]
+              ],
+              [
+                60,
+                [
+                  0,
+                  0.45,
+                  0
+                ]
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

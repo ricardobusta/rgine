@@ -1,10 +1,11 @@
 //! Offline cooking only. Cache metadata stays out of the player and shipped packages.
+mod ktx2;
 mod media;
 use crate::jobs::Progress;
 
 use crate::workspace::{Workspace, atomic_write};
 use anyhow::{Context, Result, ensure};
-use rgine_runtime::{CookProfile, CookTarget, Manifest, Project, Sources, dependencies};
+use rgine_runtime::{CookProfile, CookTarget, Image, Manifest, Project, Sources, dependencies};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -26,6 +27,26 @@ fn importer() -> String {
     h.finalize().to_hex().to_string()
 }
 
+fn texture_variant(
+    cache: &Path,
+    importer: &str,
+    fallback: &[u8],
+) -> Result<(String, String, usize, bool)> {
+    let mut key = blake3::Hasher::new();
+    key.update(importer.as_bytes());
+    key.update(include_bytes!("cook/ktx2.rs"));
+    key.update(blake3::hash(fallback).as_bytes());
+    let key = key.finalize().to_hex().to_string();
+    let (bytes, hit) = if let Some(cached) = lookup(cache, &key) {
+        (cached, true)
+    } else {
+        let bytes = ktx2::encode(&Image::decode(fallback)?);
+        store(cache, &key, &bytes)?;
+        (bytes.into(), false)
+    };
+    Ok((key, digest(&bytes), bytes.len(), hit))
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
@@ -37,6 +58,7 @@ pub struct Bundle {
     pub manifest: Manifest,
     pub sources: Sources,
     pub report: Value,
+    pub sprite_textures: BTreeMap<String, String>,
 }
 
 pub fn parse_target(value: &str) -> Result<CookTarget, String> {
@@ -79,7 +101,7 @@ fn digest(bytes: &[u8]) -> String {
 
 // Keep raw, content-addressed blobs separate from lookup records. The blob is
 // durable before its key becomes visible. A damaged or missing pair is a miss.
-fn lookup(cache: &Path, key: &str) -> Option<Arc<[u8]>> {
+pub(crate) fn lookup(cache: &Path, key: &str) -> Option<Arc<[u8]>> {
     let index = cache.join(format!("{key}.key"));
     let metadata = index.symlink_metadata().ok()?;
     if !metadata.is_file() || metadata.len() != 64 {
@@ -102,7 +124,7 @@ fn lookup(cache: &Path, key: &str) -> Option<Arc<[u8]>> {
     (blake3::hash(&bytes) == hash).then(|| bytes.into())
 }
 
-fn store_blob(cache: &Path, bytes: &[u8]) -> Result<String> {
+pub(crate) fn store_blob(cache: &Path, bytes: &[u8]) -> Result<String> {
     let hash = digest(bytes);
     let path = cache.join(format!("{hash}.blob"));
     if !path
@@ -115,7 +137,7 @@ fn store_blob(cache: &Path, bytes: &[u8]) -> Result<String> {
     Ok(hash)
 }
 
-fn store(cache: &Path, key: &str, bytes: &[u8]) -> Result<()> {
+pub(crate) fn store(cache: &Path, key: &str, bytes: &[u8]) -> Result<()> {
     let hash = blake3::Hash::from_hex(store_blob(cache, bytes)?)?;
     let check = blake3::hash(&[key.as_bytes(), hash.as_bytes()].concat());
     let record = [hash.as_bytes().as_slice(), check.as_bytes().as_slice()].concat();
@@ -155,6 +177,9 @@ pub fn run_with_progress(
     let mut source_bytes = 0u64;
     let mut asset_bytes = 0u64;
     let mut variants = BTreeMap::new();
+    let mut texture_variants = BTreeMap::new();
+    let mut texture_hits = 0;
+    let mut texture_bytes = 0u64;
     let total = inputs.len() as u64;
     for (path, ids) in inputs {
         progress.step("cook", variants.len() as u64, total)?;
@@ -212,6 +237,17 @@ pub fn run_with_progress(
             json!({"key":key,"source":source,"inputBytes":input.len(),
             "outputBytes":bytes.len(),"settings":settings}),
         );
+        if path.ends_with(".png") && profile.texture_format.is_some() {
+            let (key, hash, size, hit) = texture_variant(&cache, &version, &bytes)
+                .with_context(|| format!("cook {target:?} KTX2 texture {path}"))?;
+            texture_hits += usize::from(hit);
+            texture_bytes += size as u64;
+            texture_variants.insert(path.clone(), hash);
+            let variant = variants.get_mut(&path).unwrap();
+            variant["fallback"] = json!(digest(&bytes));
+            variant["texture"] =
+                json!({"container":"ktx2","format":"bc3-srgb","key":key,"bytes":size});
+        }
         sources.insert(path, bytes);
     }
     sources.insert(
@@ -223,6 +259,7 @@ pub fn run_with_progress(
         sources.get(path).cloned().context("missing cooked file")
     })?;
     let mut files = BTreeMap::new();
+    let mut portable_files = BTreeMap::new();
     for (path, bytes) in &cooked.sources {
         progress.step("index", files.len() as u64, cooked.sources.len() as u64)?;
         let hash = if variants
@@ -233,10 +270,26 @@ pub fn run_with_progress(
         } else {
             store_blob(&cache, bytes)?
         };
-        files.insert(path, hash);
+        if let Some(texture) = texture_variants.get(path) {
+            portable_files.insert(path, hash);
+            files.insert(path, texture.clone());
+        } else {
+            files.insert(path, hash);
+        }
     }
     let stream = cooked.stream_plan()?;
-    let index = json!({"version":1,"importer":version,"target":target,"files":files,"grids":stream["grids"],"materialGrids":stream["materialGrids"],"variants":variants});
+    let sprite_textures = cooked
+        .scenes
+        .values()
+        .filter_map(|scene| {
+            let path = &manifest.assets.get(scene.atlas.as_ref()?)?.path;
+            Some((path.clone(), texture_variants.get(path)?.clone()))
+        })
+        .collect();
+    let mut index = json!({"version":1,"importer":version,"target":target,"files":files,"grids":stream["grids"],"materialGrids":stream["materialGrids"],"variants":variants});
+    if !portable_files.is_empty() {
+        index["portableFiles"] = json!(portable_files);
+    }
     let data = serde_json::to_vec(&index)?;
     let bundle = digest(&data);
     let location = cache.join(format!("{bundle}.json"));
@@ -245,16 +298,24 @@ pub fn run_with_progress(
         cooked.manifest.cook.is_empty(),
         "build settings leaked into runtime manifest"
     );
-    let report = json!({"target":target,"revision":project.revision,"profile":profile,
+    let mut report = json!({"target":target,"revision":project.revision,"profile":profile,
         "bootstrapBytes":stream["bootstrapBytes"],"bootstrapFiles":stream["bootstrapFiles"],
         "bundle":bundle,"index":location,"files":files.len(),"assets":variants.len(),
         "sourceAssetBytes":source_bytes,"cookedAssetBytes":asset_bytes,
         "hits":hits,"misses":misses,"copied":variants.len()-hits-misses});
+    if !texture_variants.is_empty() {
+        report["textureVariants"] = json!({"count":texture_variants.len(),"hits":texture_hits,
+            "misses":texture_variants.len()-texture_hits,"bytes":texture_bytes});
+    }
+    if let Some(models) = crate::model_import::report(project, &cache)? {
+        report["models"] = models;
+    }
     Ok(Bundle {
         stream,
         manifest,
         sources: cooked.sources,
         report,
+        sprite_textures,
     })
 }
 

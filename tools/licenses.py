@@ -14,19 +14,23 @@ def choose(expr):
     # Accept known simple disjunctions only. Review new compound expressions.
     if expr == "(MIT OR Apache-2.0) AND Unicode-3.0":
         return "MIT AND Unicode-3.0"
+    if expr == "Apache-2.0 AND ISC":
+        return expr
     choices = (expr or "").replace("/", " OR ").split(" OR ")
     return next((lic for lic in ALLOWED if lic in choices), None)
 
 
-def inventory(platform=None, all_features=True):
+def inventory(platform=None, features=""):
     executable = "cargo" if sys.platform == "win32" else "tools/cargo"
     command = [executable, "metadata", "--locked", "--format-version", "1"]
     metadata = json.loads(subprocess.check_output(command, cwd=ROOT))
     packages = {p["id"]: p for p in metadata["packages"]}
-    tree = [executable, "tree", "--locked", "--workspace", "--prefix", "none"]
-    if all_features:
-        tree.append("--all-features")
-    tree.extend(["-p", "rgine-render", "--target", platform] if platform else ["--target", "all"])
+    tree = [executable, "tree", "--locked", "--prefix", "none"]
+    if platform:
+        tree.extend(["-p", "rgine-render", "--target", platform,
+                     "--edges", "normal", "--features", features])
+    else:
+        tree.extend(["--workspace", "--all-features", "--target", "all"])
     active = set()
     for line in subprocess.check_output(tree, cwd=ROOT, text=True).splitlines():
         match = re.match(r"^([A-Za-z0-9_.+-]+) v([^ ]+)", line.strip())
@@ -46,7 +50,8 @@ def inventory(platform=None, all_features=True):
     seen = {k for k in packages if (packages[k]["name"], packages[k]["version"]) in active}
     apache = next(Path(p["manifest_path"]).parent / "LICENSE-APACHE"
                   for p in packages.values() if p["name"] == "serde")
-    notices = [(ROOT / "LICENSE").read_text()]
+    mit = (ROOT / "LICENSE").read_text()
+    notices = [mit]
     rhai = ROOT / "vendor/rhai"
     notices.append("Rhai 1.27.0 (MIT OR Apache-2.0)")
     notices.extend((rhai / name).read_text(encoding="utf8")
@@ -63,16 +68,23 @@ def inventory(platform=None, all_features=True):
         if not files and "Apache-2.0" in p["license"].split(" OR "):
             files = [apache]
             policy = "Apache-2.0"
-        if not files and policy != "CC0-1.0":
+        # These legacy crates declare MIT and the same upstream author in
+        # their registry manifests, but omit the license file from the archives.
+        legacy_mit = (name, version) in {("block", "0.1.6"), ("malloc_buf", "0.0.6")}
+        if not files and policy != "CC0-1.0" and not (legacy_mit and policy == "MIT"):
             raise SystemExit(f"Missing notice text for {name} {version}")
         notices.append(f"{name} {version} — {policy}\nhttps://crates.io/crates/{name}/{version}")
+        if not files and legacy_mit:
+            notices.append(mit.replace("Copyright (c) 2026 Rgine contributors",
+                                       f"Copyright (c) {', '.join(p['authors'])}"))
         notices.extend(f.read_text(encoding="utf8") for f in files)
     return "\n\n".join(notices)
 
 
 if __name__ == "__main__":
     inventory()
-    if len(sys.argv) == 2:
+    if len(sys.argv) >= 2:
         Path(sys.argv[1]).write_text(
-            inventory("wasm32-unknown-unknown", all_features=False), encoding="utf8"
+            inventory(sys.argv[3] if len(sys.argv) > 3 else "wasm32-unknown-unknown",
+                      features=sys.argv[2] if len(sys.argv) > 2 else ""), encoding="utf8"
         )

@@ -50,8 +50,19 @@ def exercise(process, root, host):
 
     rpc("initialize", protocolVersion="2025-06-18")
     operations = {t["name"] for t in rpc("tools/list")["tools"]}
-    assert {"build_export","job_start","job_status","job_cancel"} <= operations
+    assert {"build_export","build_export_profile","job_start","job_status","job_cancel"} <= operations
     assert operations == set(tool("project_inspect", view="capabilities")["content"]["operations"])
+    project_file = root / "game.toml"
+    with project_file.open("a") as manifest_file:
+        manifest_file.write("""
+[build_profiles.playtest]
+mode = "development"
+targets = ["itch-html5-zip"]
+[build_profiles.playtest.options.itch-html5-zip]
+harden = true
+""")
+    profile = tool("project_inspect", view="build-profiles")["content"]["playtest"]
+    assert profile["targets"] == ["itch-html5-zip"] and profile["mode"] == "development"
     first = tool("preview_start", seed=7)
     revision = first["appliedRevision"]
     tool("job_status", failure="unknown job", jobId="../game.toml")
@@ -111,16 +122,46 @@ def exercise(process, root, host):
         assert manifest == json.loads(archive.read("project.json"))
         for name in archive.namelist():
             assert archive.read(name) == (static / name).read_bytes()
+    hardened = succeed(tool("build_export", operation="compact", harden=True, encryptAssets=True, **build))
+    compact_package = Path(hardened["path"])
+    compact_manifest = json.loads(rpc("resources/read", uri=hardened["manifestUri"])["contents"][0]["text"])
+    assert compact_manifest["protection"] == hardened["protection"]
+    assert hardened["protection"]["packagedScriptBytes"] < hardened["protection"]["originalScriptBytes"]
+    assert hardened["protection"]["sealedPayloadCount"] > 0
+    with zipfile.ZipFile(compact_package) as archive:
+        assert archive.read(compact_manifest["files"]["board.rhai"]) != (root / "board.rhai").read_bytes()
+        assert archive.read(compact_manifest["files"]["click.wav"])[:4] != b"RIFF"
+    named = dict(revision=new, operation="named", profileName="playtest", target="itch-html5-zip")
+    named_job = tool("build_export_profile", **named)
+    named_result = succeed(named_job)
+    named_manifest = json.loads(rpc("resources/read", uri=named_result["manifestUri"])["contents"][0]["text"])
+    assert named_result["buildProfileName"] == named_manifest["buildProfileName"] == "playtest"
+    assert named_result["protection"]["scripts"] == "rhai-compact"
+    wrong_target = until(tool("build_export_profile", **dict(named, operation="named-invalid", target="web-static")))
+    assert wrong_target["status"] == "failed" and "not in build profile" in wrong_target["error"]
+    published = {static, package, compact_package, Path(named_result["path"])}
     # A later edit must not change the manifest of a finished build.
     tool("project_apply_edit", edit=dict(edit,value=4), revision=new, operation="restore")
+    assert tool("build_export_profile", **named)["jobId"] == named_job["jobId"]
+    stale_profile = until(tool("build_export_profile", **dict(named, operation="named-stale")))
+    assert stale_profile["status"] == "failed" and "revision conflict" in stale_profile["error"]
     assert manifest == json.loads(rpc("resources/read", uri=uri)["contents"][0]["text"])
     cli = root / ".rgine/temp/cli.zip"
     subprocess.run(["target/debug/rgine", "--project", root, "export", "--development",
                     "--itch", "--host", host, "--output", cli], stdout=subprocess.DEVNULL, check=True)
     assert cli.read_bytes() != package.read_bytes()
     subprocess.run([sys.executable, "tools/test-itch-package.py", package], check=True)
+    source = project_file.read_text()
+    project_file.write_text(source + "\n[budgets.web]\nmax_uncompressed_bytes = 1\n")
+    limited_revision = tool("project_inspect")["revision"]
+    over_budget = until(tool("build_export", operation="oversize", **dict(build, revision=limited_revision)))
+    assert over_budget["status"] == "failed" and "size budget exceeded" in over_budget["error"], over_budget
+    unpublished = f'rgine://project/builds/{over_budget["jobId"]}/project.json'
+    assert unpublished not in {resource["uri"] for resource in rpc("resources/list")["resources"]}
+    assert set(builds.iterdir()) == published
+    project_file.write_text(source)
     until(tool("build_export", operation="disconnect", **dict(build,revision=tool("project_inspect")["revision"])), "compress")
-    return {static, package}
+    return published
 
 
 def main():

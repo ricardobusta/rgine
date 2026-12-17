@@ -45,6 +45,9 @@ try{
         }
         const readStats=async()=>JSON.parse(await page.locator("#rgine-stats").getAttribute("data-resources"));
         let stats=await readStats();
+        const pulse = page.locator("[data-presentation]");
+        assert.equal(await pulse.textContent(),"Field pulse");
+        assert.deepEqual(stats.presentationPool,{capacity:8,active:2,highWater:2,overflows:0});
         assert.equal(stats.meshInstances,256,mode+" should submit all active actors");
         assert.equal(stats.meshDrawCalls,2,mode+" should use one static and one instanced mesh draw");
         assert.equal(stats.instanceUploadBytes,256*20,mode+" should upload each changed transform once");
@@ -55,8 +58,10 @@ try{
             mode==="webgl2"?"Gl":"BrowserWebGpu");
 
         await page.locator('[data-action="freeze"]').click();
-        await page.evaluate(()=>window.advance(31));
+        await page.evaluate(()=>window.advance(60));
         stats=await readStats();
+        assert.equal(await pulse.textContent(),"");
+        assert.deepEqual(stats.presentationPool,{capacity:8,active:0,highWater:2,overflows:0});
         assert.equal(stats.meshInstances,256);
         assert.equal(stats.instanceUploadBytes,0,
             "unchanged instance transforms should not be uploaded");

@@ -1,0 +1,254 @@
+use super::{Finding, Mapping, Node};
+use anyhow::{Context, Result, bail, ensure};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub fn read(text: &str) -> Result<Mapping> {
+    let mut lines = text
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .enumerate()
+        .map(|(i, line)| (i + 1, line));
+    let (_, header) = lines
+        .find(|(_, line)| !ignored(line))
+        .context("expected [gd_scene] header")?;
+    let (kind, fields) = section(header.trim())?;
+    ensure!(
+        kind == "gd_scene" && fields.get("format") == Some(&"3"),
+        "expected format-3 Godot text scene"
+    );
+
+    let mut nodes = Vec::<Node>::new();
+    let mut findings = Vec::new();
+    let mut paths = BTreeSet::new();
+    let mut active = None;
+    let mut positioned = false;
+    let mut seen_section = false;
+    while let Some((line_number, line)) = lines.next() {
+        if ignored(line) {
+            continue;
+        }
+        let line = line.trim();
+        (|| -> Result<()> {
+            if line.starts_with('[') {
+                let (kind, fields) = section(line)?;
+                ensure!(kind != "gd_scene", "duplicate scene header");
+                seen_section = true;
+                active = None;
+                if kind != "node" {
+                    findings.push(Finding::unsupported(
+                        format!("line {line_number}"),
+                        line,
+                        "Resolve this resource or connection in the source editor and map it to Rgine content.",
+                    ));
+                    return Ok(());
+                }
+
+                let name = required_string(&fields, "name")?;
+                ensure!(
+                    !name.is_empty() && !name.contains('/') && !matches!(name.as_str(), "." | ".."),
+                    "invalid node name"
+                );
+                let parent = fields.get("parent").map(|raw| string(raw)).transpose()?;
+                let path = match parent.as_deref() {
+                    None if nodes.is_empty() => ".".to_owned(),
+                    None => bail!("expected a single root node"),
+                    Some(parent) => {
+                        ensure!(paths.contains(parent), "unknown parent {parent:?}");
+                        if parent == "." { name.clone() } else { format!("{parent}/{name}") }
+                    }
+                };
+                ensure!(paths.insert(path.clone()), "duplicate node path {path}");
+                let node_type = fields.get("type").map(|raw| string(raw)).transpose()?;
+                let dimensions = match node_type.as_deref() {
+                    Some("Node3D") => 3,
+                    Some("Node2D") => 2,
+                    _ => 0,
+                };
+                if dimensions == 0 && node_type.as_deref() != Some("Node") {
+                    findings.push(Finding::unsupported(
+                        path.clone(), line,
+                        "Replace the node type or scene instance with an appropriate Rgine entity and components.",
+                    ));
+                }
+                for (key, raw) in &fields {
+                    if !matches!(*key, "name" | "type" | "parent") {
+                        findings.push(Finding::unsupported(
+                            path.clone(), format!("{key}={raw}"),
+                            "Review the source node attribute and map its semantics in Rgine.",
+                        ));
+                    }
+                }
+                positioned = false;
+                active = Some((nodes.len(), dimensions));
+                nodes.push(Node { name, key: path, parent, position: [0.; 3] });
+            } else {
+                ensure!(seen_section, "expected section before properties");
+                let (property, value) = line.split_once('=').context("expected property assignment")?;
+                let property = property.trim();
+                ensure!(!property.is_empty(), "empty property name");
+                let mut value = value.to_owned();
+                let mut syntax = ValueSyntax::default();
+                syntax.scan(&value)?;
+                while syntax.incomplete() {
+                    let (_, next) = lines.next().context("unterminated property value")?;
+                    syntax.scan("\n")?;
+                    syntax.scan(next)?;
+                    value.push('\n');
+                    value.push_str(next);
+                }
+                let Some((index, dimensions)) = active else {
+                    return Ok(());
+                };
+                let node = &mut nodes[index];
+                if property == "position" && dimensions > 0 {
+                    ensure!(!positioned, "duplicate position at {}", node.key);
+                    node.position = position(value.trim(), dimensions)?;
+                    positioned = true;
+                } else {
+                    findings.push(Finding::unsupported(
+                        node.key.clone(), format!("{property} ={value}"),
+                        "Review the source property and recreate its visual or gameplay effect in Rgine.",
+                    ));
+                }
+            }
+            Ok(())
+        })().with_context(|| format!("Godot scene line {line_number}"))?;
+    }
+    ensure!(!nodes.is_empty(), "scene contains no nodes");
+    Ok(Mapping { nodes, findings })
+}
+
+fn ignored(line: &str) -> bool {
+    let line = line.trim_start();
+    line.is_empty() || line.starts_with(';')
+}
+
+#[derive(Default)]
+struct ValueSyntax {
+    quoted: bool,
+    escaped: bool,
+    closing: Vec<char>,
+}
+
+impl ValueSyntax {
+    fn scan(&mut self, line: &str) -> Result<()> {
+        for c in line.chars() {
+            if self.quoted {
+                if self.escaped {
+                    self.escaped = false;
+                } else if c == '\\' {
+                    self.escaped = true;
+                } else if c == '"' {
+                    self.quoted = false;
+                }
+            } else {
+                match c {
+                    '"' => self.quoted = true,
+                    '(' => self.closing.push(')'),
+                    '[' => self.closing.push(']'),
+                    '{' => self.closing.push('}'),
+                    ')' | ']' | '}' => {
+                        ensure!(self.closing.pop() == Some(c), "unbalanced property value")
+                    }
+                    ';' => break,
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn incomplete(&self) -> bool {
+        self.quoted || !self.closing.is_empty()
+    }
+}
+
+fn string(raw: &str) -> Result<String> {
+    serde_json::from_str(raw).with_context(|| format!("expected quoted text, got {raw:?}"))
+}
+
+fn required_string(fields: &BTreeMap<&str, &str>, key: &str) -> Result<String> {
+    string(fields.get(key).with_context(|| format!("missing {key}"))?)
+}
+
+fn section(line: &str) -> Result<(&str, BTreeMap<&str, &str>)> {
+    let body = line
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .context("malformed section")?;
+    let mut tokens = Vec::new();
+    let mut start = 0;
+    let mut quoted = false;
+    let mut escaped = false;
+    let mut brackets = Vec::new();
+    for (i, c) in body.char_indices() {
+        if quoted {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                quoted = false;
+            }
+        } else {
+            match c {
+                '"' => quoted = true,
+                '(' => brackets.push(')'),
+                '[' => brackets.push(']'),
+                '{' => brackets.push('}'),
+                ')' | ']' | '}' => ensure!(brackets.pop() == Some(c), "unbalanced section value"),
+                c if c.is_whitespace() && brackets.is_empty() => {
+                    if start < i {
+                        tokens.push(&body[start..i]);
+                    }
+                    start = i + c.len_utf8();
+                }
+                _ => {}
+            }
+        }
+    }
+    ensure!(!quoted && brackets.is_empty(), "unfinished section value");
+    if start < body.len() {
+        tokens.push(&body[start..]);
+    }
+    let mut tokens = tokens.into_iter();
+    let kind = tokens.next().context("empty section")?;
+    let mut fields = BTreeMap::new();
+    for token in tokens {
+        let (key, value) = token
+            .split_once('=')
+            .context("expected section attribute")?;
+        ensure!(
+            !key.is_empty() && !value.is_empty(),
+            "empty section attribute"
+        );
+        ensure!(
+            fields.insert(key, value).is_none(),
+            "duplicate attribute {key}"
+        );
+    }
+    Ok((kind, fields))
+}
+
+fn position(raw: &str, dimensions: usize) -> Result<[f32; 3]> {
+    let prefix = if dimensions == 2 {
+        "Vector2("
+    } else {
+        "Vector3("
+    };
+    let values = raw
+        .strip_prefix(prefix)
+        .and_then(|s| s.strip_suffix(')'))
+        .context("invalid position vector")?;
+    let mut values = values.split(',').map(str::trim);
+    let mut position = [0_f32; 3];
+    for coordinate in &mut position[..dimensions] {
+        *coordinate = values
+            .next()
+            .context("missing position coordinate")?
+            .parse()?;
+        ensure!(coordinate.is_finite(), "non-finite position");
+    }
+    ensure!(values.next().is_none(), "too many position coordinates");
+    Ok(position)
+}

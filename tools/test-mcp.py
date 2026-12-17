@@ -92,9 +92,13 @@ def exercise(server, root):
                 print(kind, phase, "ms", "median", round(median(samples),2), "p95", round(sorted(samples)[47],2))
         return
     assert "project_read_source" in capabilities["operations"]
-    assert capabilities["exportTargets"] == ["web-static", "itch-html5-zip"]
+    assert capabilities["exportTargets"] == ["web-static", "itch-html5-zip"] + (
+        {"darwin": ["macos"], "linux": ["linux"], "win32": ["windows"]}.get(sys.platform, []))
     assert "asset_cook" in capabilities["operations"]
     assert "target" in tools["asset_cook"]["required"]
+    assert "android_device" in capabilities["operations"]
+    assert {"package", "serial", "logLines"} == set(tools["android_device"]["properties"])
+    tool("android_device", dict(package="invalid/package"), error="invalid Android package ID")
     assert set(capabilities["cookTargets"]) == {"web", "windows", "macos", "linux", "ios", "android"}
     cooked = tool("asset_cook", dict(target="web"))
     assert cooked["revision"] == revision and cooked["target"] == "web"

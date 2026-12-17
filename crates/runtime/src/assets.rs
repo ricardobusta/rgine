@@ -50,6 +50,11 @@ impl Mesh {
             has_uv: !legacy,
         })
     }
+
+    pub(crate) fn vertex_count(bytes: &[u8]) -> Result<usize> {
+        let (body, stride, _) = Self::layout(bytes)?;
+        Ok(body.len() / stride)
+    }
 }
 
 #[derive(Clone)]

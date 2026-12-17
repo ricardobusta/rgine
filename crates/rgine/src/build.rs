@@ -1,0 +1,185 @@
+use crate::{
+    desktop_export::{DesktopBuild, DesktopTarget},
+    export::WebBuild,
+    jobs::Progress,
+    toolchain,
+    workspace::Workspace,
+};
+use anyhow::{Context, Result, ensure};
+use rgine_runtime::{BuildMode, BuildOptions, ExportTarget, Project};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+pub fn parse_target(value: &str) -> std::result::Result<ExportTarget, String> {
+    serde_json::from_value(json!(value)).map_err(|error| error.to_string())
+}
+
+pub(crate) struct Selection<'a> {
+    pub name: Option<&'a str>,
+    pub target: ExportTarget,
+    pub mode: BuildMode,
+    pub options: BuildOptions,
+}
+
+fn desktop(target: ExportTarget) -> Option<DesktopTarget> {
+    match target {
+        ExportTarget::Macos => Some(DesktopTarget::Macos),
+        ExportTarget::Linux => Some(DesktopTarget::Linux),
+        ExportTarget::Windows => Some(DesktopTarget::Windows),
+        ExportTarget::WebStatic | ExportTarget::ItchHtml5Zip => None,
+    }
+}
+
+pub(crate) fn web_host(engine: &Value) -> PathBuf {
+    engine["sourceRoot"]
+        .as_str()
+        .map(PathBuf::from)
+        .unwrap_or_else(toolchain::source_checkout_default)
+        .join("target/web-host")
+}
+
+impl<'a> Selection<'a> {
+    pub fn named(
+        project: &Project,
+        name: &'a str,
+        target: Option<ExportTarget>,
+    ) -> Result<Vec<Self>> {
+        let profile = project
+            .manifest
+            .build_profiles
+            .get(name)
+            .with_context(|| format!("unknown build profile {name}"))?;
+        let targets = if let Some(target) = target.as_ref() {
+            ensure!(
+                profile.targets.contains(target),
+                "target {target:?} is not in build profile {name}"
+            );
+            std::slice::from_ref(target)
+        } else {
+            &profile.targets
+        };
+        Ok(targets
+            .iter()
+            .map(|&target| Self {
+                name: Some(name),
+                target,
+                mode: profile.mode,
+                options: profile.options.get(&target).copied().unwrap_or_default(),
+            })
+            .collect())
+    }
+
+    pub fn suffix(&self) -> &'static str {
+        match self.target {
+            ExportTarget::ItchHtml5Zip => ".zip",
+            ExportTarget::Macos => ".app",
+            _ => "",
+        }
+    }
+
+    pub fn output_name(&self) -> &'static str {
+        match self.target {
+            ExportTarget::WebStatic => "web",
+            ExportTarget::ItchHtml5Zip => "itch-html5.zip",
+            ExportTarget::Macos => "Game.app",
+            ExportTarget::Linux => "linux",
+            ExportTarget::Windows => "windows",
+        }
+    }
+
+    pub fn export(
+        &self,
+        workspace: &Workspace,
+        project: &Project,
+        engine: &Value,
+        host_override: Option<&Path>,
+        output: &Path,
+        progress: &Progress,
+    ) -> Result<Value> {
+        let development = self.mode == BuildMode::Development;
+        ensure!(
+            !self.options.inspector || (self.target.is_web() && development),
+            "scene inspector requires a development build for web"
+        );
+        if let Some(target) = desktop(self.target) {
+            ensure!(
+                !(self.options.harden || self.options.encrypt_assets),
+                "hardening options currently require a web target"
+            );
+            return DesktopBuild {
+                target,
+                host: host_override.unwrap_or(&target.host(engine)),
+                output,
+                development,
+                profile_name: self.name,
+            }
+            .run(workspace, project, engine, progress);
+        }
+        let mut default_host = web_host(engine);
+        if self.options.inspector {
+            default_host.set_file_name("web-inspector-host");
+        }
+        WebBuild {
+            host: host_override.unwrap_or(&default_host),
+            output,
+            development,
+            itch: self.target == ExportTarget::ItchHtml5Zip,
+            harden: self.options.harden,
+            encrypt_assets: self.options.encrypt_assets,
+            inspector: self.options.inspector,
+            profile_name: self.name,
+        }
+        .run(workspace, project, engine.clone(), progress)
+    }
+}
+
+pub fn run_profile(
+    workspace: &Workspace,
+    name: &str,
+    target: Option<ExportTarget>,
+    web_host_override: Option<&Path>,
+    allow_override: bool,
+) -> Result<Value> {
+    let project = workspace.load()?;
+    let builds = Selection::named(&project, name, target)?;
+    let engine = toolchain::verify_project(
+        &workspace.0,
+        allow_override,
+        builds[0].mode == BuildMode::Release,
+    )?;
+    let dir = workspace.artifacts()?.join("builds");
+    let staging = tempfile::Builder::new()
+        .prefix(&format!(".{name}-"))
+        .tempdir_in(&dir)?;
+    let basename = staging
+        .path()
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix('.'))
+        .context("invalid build directory")?;
+    let output = dir.join(basename);
+    let mut artifacts = Vec::new();
+    for build in builds {
+        let host = web_host_override.filter(|_| build.target.is_web());
+        let file = build.output_name();
+        let mut report = build.export(
+            workspace,
+            &project,
+            &engine,
+            host,
+            &staging.path().join(file),
+            &Progress::default(),
+        )?;
+        report["path"] = json!(output.join(file));
+        artifacts.push(report);
+    }
+    ensure!(
+        !crate::export::entry_exists(&output)?,
+        "build directory already exists"
+    );
+    fs::rename(staging.path(), &output)?;
+    Ok(json!({"profile":name, "revision":project.revision, "path":output, "artifacts":artifacts}))
+}

@@ -12,6 +12,11 @@ target/debug/rgine --project samples/arcade preview --port 8732
 
 Click or tap a card, or press its number. Use arrow keys or WASD and Space. On touch screens use the stick and action button. Press **R** to restart and **Escape** to return. If the browser captures the mouse, Escape may release it first.
 
+The menu counts unique stages cleared. The browser stores progress for the
+current origin. Retrying a stage preserves your clears, and replaying a clear
+counts once. The sample upgrades version 1 checkpoints to version 2 by removing
+duplicates and preserving the order of first completion.
+
 | Key | Scene and replay | Goal and controls |
 | --- | --- | --- |
 | 1 | Cloudstep · `jump` | Run right and jump across the gaps. |
@@ -35,7 +40,13 @@ target/debug/rgine --project samples/arcade test --scenario grove
 node tools/test-arcade.mjs http://127.0.0.1:8732
 ```
 
-`tools/check` includes all nine headless routes. The browser test uses Chrome with the Playwright dependency in the CI workflow. It checks the pixel grid, rendered landmarks, wins, retries, menu, portrait sizing and simultaneous touch. Screenshots go to `.rgine/captures/`. Tests use a controlled frame clock. Actual frame rate and physical phone usability need separate measurements.
+`tools/check` includes all nine headless routes and the game save migration
+case. The Chrome test checks the pixel grid, rendered landmarks, wins, retries,
+portrait sizing and simultaneous touch. It seeds a legacy checkpoint, verifies
+its durable upgrade, clears all nine stages and reloads the completed menu on
+both backends. Screenshots go to `.rgine/captures/`. Tests use a controlled
+frame clock. Actual frame rate and physical phone usability need separate
+measurements.
 
 The menu has small English, Arabic and Japanese catalogs. Open the preview with `?locale=ar` or `?locale=ja`, or use the language buttons, to inspect right-to-left direction, CJK text, and English fallback for untranslated keys. The selection persists across scene changes and reloads through the versioned browser save slot. This verifies browser text behavior; shipped font assets and physical-device rendering are not covered yet.
 

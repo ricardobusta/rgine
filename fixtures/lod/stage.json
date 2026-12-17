@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "stage",
+  "script": "stage.rhai",
+  "fixed_camera": true,
+  "entities": [
+    {"id":"near","position":[-1,0,-4],"movable":true,
+     "components":{"asset":"detail","lod":[{"distance":15,"asset":"coarse"}]}},
+    {"id":"far","position":[1,0,-12],"movable":true,
+     "components":{"asset":"detail","lod":[{"distance":15,"asset":"coarse"}]}}
+  ]
+}

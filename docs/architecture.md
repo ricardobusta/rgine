@@ -41,9 +41,85 @@ The sibling checkout path is machine-local configuration, stored in ignored `.rg
 
 ### Browser runtime provenance
 
-Run `tools/build-web` from the pinned engine checkout. It invalidates any previous receipt before compilation. A clean checkout with the same commit at the beginning and end of the build produces `target/web-host/rgine-host.lock`. The first line holds the full engine commit. The next three lines hold Git blob IDs for the JS bindings, Wasm and notices, in that order. The builder and exporter use the engine repository's object format and hash bytes without Git filters. Dirty and unversioned builds remain available for development.
+Run the project's `tools/build-web` command from the pinned engine checkout. It invalidates the selected player's previous receipt before compilation. A clean checkout with the same commit at the beginning and end of the build produces `rgine-host.lock` in that player's directory under `target/web-host`. The first line holds the full engine commit. The second records the selected features and is empty for the default player. The next three lines hold Git blob IDs for the JS bindings, Wasm and notices, in that order. The builder and exporter use the engine repository's object format and hash bytes without Git filters. Dirty and unversioned builds remain available for development.
 
 The release exporter verifies the staged copies before writing a ZIP or publishing a directory. A missing or mismatched receipt requires rebuilding the browser runtime. The receipt stays local. This catches stale or mismatched outputs within a trusted build environment. It provides no cryptographic proof of who built the runtime.
+
+### Named build profiles
+
+Define delivery targets and export settings in the source-controlled
+`game.toml`. This example makes a static web build and a compact itch.io ZIP
+in development mode.
+
+```toml
+[build_profiles.playtest]
+mode = "development"
+targets = ["web-static", "itch-html5-zip"]
+
+[build_profiles.playtest.options.itch-html5-zip]
+harden = true
+```
+
+Run `rgine build-profiles` to list profiles. Run `rgine build --profile
+playtest` to export every target together, or add `--target itch-html5-zip`
+to export one. The CLI stages the set under the project's ignored
+`.rgine/builds` and publishes it as a new directory after every target passes.
+The report contains the project revision and an artifact report for each target.
+
+Targets currently include `web-static`, `itch-html5-zip`, `macos`, `linux`
+and `windows`. The `harden` and `encrypt_assets` options apply to web targets.
+Texture and audio settings come from the project's platform cook table.
+Using `mode = "release"` requires the project's exact clean engine pin and
+matching runtime receipts. Packaged indexes record `buildProfileName` and
+`buildProfile` for named exports. The profile catalog stays in the game source.
+
+Agents use the same profiles through `project_inspect` with
+`view: "build-profiles"`. The `build_export_profile` MCP tool queues one named
+target and checks the project revision before building.
+
+### Desktop build manager
+
+Run `python3 tools/build-manager.py [PROJECT]` with a local Python
+installation that includes Tk. The manager uses the engine checkout's
+compiled CLI, or the executable passed with `--cli`. Project pin checks
+and consent for a dirty or mismatched engine use the same rules as CLI builds.
+
+Open a project to see its profiles and artifacts under `.rgine/builds`.
+The list includes platform, profile, mode and whether the source revision
+matches the open project. Select a named profile to build all configured
+targets or one target. Custom builds expose target, development or release
+mode, and the supported web protection flags. The manager delegates builds to
+the CLI and refreshes the list when publication succeeds.
+
+Native launch checks the host operating system and architecture. Web builds
+and itch.io ZIPs open over an ephemeral loopback port in the default browser.
+The manager serves a ZIP directly and closes the servers with its window.
+Browser saves are scoped to that local origin. Use `--list` for the same
+catalog as JSON or `--serve BUILD` for a headless web playtest of a cataloged ID.
+
+### Development scene inspector
+
+Build a separate inspector-enabled WebAssembly player with
+`tools/build-web --inspector`. If the project needs physics modules, append
+its normal feature list. Export with `rgine export --development --inspector`
+and serve the result over HTTP. The build manager exposes the same option
+for a custom web development build. To enable it in a named profile, set
+`inspector = true` in that development profile's web target options.
+MCP jobs accept the option through the named profile or the `inspector`
+field of a one-off `build_export` request.
+
+The sidebar displays the active scene hierarchy and selected entity's
+resolved data. Edit world-space coordinates or toggle **Enabled** to
+change the running scene. Moving a parent carries its descendants unless
+a descendant has its own world-position edit. **Reset edits** resets the
+selected object's position and activation overrides. Rendering, targeting
+and the built-in scene bounds use the adjusted state. Rapier bodies are
+separate objects and require their own inspector controls.
+
+Edits are held in the live scene and clear on scene replacement or reload.
+The inspector build skips browser save storage. Ordinary packages omit the
+sidebar and its WebAssembly bindings, and export rejects an inspector host
+when packaging an ordinary build. Release profiles cannot request the inspector.
 
 ## Per-project generated workspace
 
@@ -66,29 +142,123 @@ Only remove generated workspace data while the project is not building or editin
 - Platform input becomes timestamped actions. Each fixed tick consumes its input, dispatches scripted behavior in stable order, applies system and physics updates, and commits queued changes. Rendering reads an extracted snapshot and can interpolate independently. Scene activation and script reload happen at a safe tick boundary. Asynchronous I/O and GPU work hand results back explicitly.
 - Expose fixed simulation time, monotonic elapsed time, and calendar time separately. Test sessions can advance the simulation at arbitrary speed and supply a controlled calendar for suspend/resume and offline progression. Use monotonic time for timing and calendar time for saved timestamps. Games own elapsed-time limits and economy policy.
 - Pausing gameplay stops its ticks and timers while the UI can continue to handle input. Real-time scenarios can check ordered trigger and overlap events, scheduled waves, and cooldowns through game commands. When a pooled gameplay object is reused, reset its state and issue a fresh handle generation so stale callbacks cannot affect the new object.
-- Let game scripts compose interaction conditions and ordered actions using entity handles, inventory state, and scheduled timers or tweens. Entity activation, removal and transform commands update their render and collision state at a defined tick boundary. Preview snapshots can report the targeted entity and the outcome of a blocked or completed action. The escape-room fixture checks that a reload preserves completed steps and one-time actions.
+- Game scripts compose interaction conditions and ordered actions using stable
+  entity IDs, inventory state, and fixed ticks. The [Signal Vault sample](../samples/signal-vault/README.md)
+  uses an animated panel and a separately controlled blocker for its gate.
+  Return `active: #{panel: false}` to deactivate an entity in the current
+  scene, or return `true` for that ID to reactivate it. The patch commits
+  with the script state and residency changes. Drawing and targeting reflect
+  the committed patch immediately. Movement on that step uses the previous
+  collider state. The next movement step uses the updated state. Unknown IDs
+  reject the entire update. Snapshots list nonempty `inactiveEntities`.
+  Compatible reloads preserve inactive IDs that still exist. Entering a scene
+  resets its activation state. The legacy `state.hidden` map can also hide an
+  entity. Deactivating an entity does not change its declared asset residency
+  or an independent optional physics body.
 - Support relative pointer motion for camera controls and absolute pointer positions with stable IDs for UI and board controls. The host reports coordinate transforms, focus changes, and cancellation. UI capture routes a drag to its owner through release or cancellation. Replays record the input actions and viewport or lifecycle changes needed to reproduce the route.
 - For the first 3D sample, the physics module exposes static collision, kinematic capsule movement and ray queries. Scripts own movement rules, inventory, interaction outcomes and progression. Record normalized movement, look, jump, inspect and interact actions for replay. Hosts translate pointer capture, focus and platform input into those actions.
-- The optional `physics-2d` and `physics-3d` runtime features expose fixed 60 Hz Rapier worlds with fixed/dynamic/kinematic bodies; ball, box, and capsule colliders; contact materials; impulses; kinematic targets; scoped body handles; removal; pose/velocity access; and ray queries. Both use Rapier 0.36.1 with enhanced determinism enabled and are covered by standalone native tests plus WebAssembly compilation. Projects do not yet declare physics bodies in scene files or drive these worlds from Rhai; scene-schema integration, contact/sensor events, debug drawing, mesh colliders, and cross-platform replay guarantees remain open.
+- Scenes can opt into a [2D or 3D physics world](#physics-module-contract). The CLI supports both. Web players include the dimensions used across the project's registered scenes.
 - The first working runtime uses interpreted **Rhai** because the candidate Luau/mlua build did not compile with the installed WebAssembly toolchain. The host limits operations, recursion, string, array, map and serialized-state size. JSON state crosses the runtime boundary. The same scripts compile in native and browser hosts. This is a prototype choice, not a final scripting-language decision. Measure script size, instruction costs, reload compatibility and iOS packaging before locking the API.
 - Hot reload compiles and validates the candidate script, UI, or data revision before activation. Transfer versioned, serializable script instance state at a safe boundary. A failed validation or state migration keeps the previous live revision and reports the failing location. Structural changes can request a scene restart with a clear diagnostic. Keep per-session applied revisions and distinguish the last valid preview from current source files.
 - The runner can pause, advance a fixed number of ticks, inject input, and export a bounded view of state. Preview and headless test runners execute the same gameplay schedule. Include test controls in development runners and bundle gameplay scripts with the normal runtime bindings for release builds.
 
 ### Physics module contract
 
-The current Rust physics APIs are optional foundation modules. Select
-`rgine-runtime/physics-2d` or `rgine-runtime/physics-3d` when building the
-runtime; each uses Rapier 0.36.1 with the enhanced-determinism feature. Worlds
-advance exactly one 1/60-second step per `step()` call. Dimensions, positions,
-velocities, impulses, gravity and ray distances use world units; 3D body
-rotations use normalized `[x,y,z,w]` quaternions and 2D rotations use radians.
-The primitive body descriptions include fixed, dynamic, position-kinematic and
-velocity-kinematic modes with ball, box and capsule colliders. Query results
-reflect the most recently stepped collision world. Handles are scoped to the
-world that created them and become invalid after removal. Project files and
-Rhai do not yet configure or command these worlds; add a versioned scene schema,
-script-facing commands, collision/sensor events, and replay serialization
-before presenting physics as a game-authoring feature.
+Compound colliders, authorable joints and constraints, general shape casts
+and overlap queries, cloth and soft bodies, and material combine modes are
+deferred. The current trigger mechanism reports sensor entry and exit.
+
+A version 1 scene can declare one optional `physics` object. Its `dimension`
+is `2d` or `3d`. Gravity and positions use two or three world coordinates.
+The `bodies` map uses stable IDs local to that scene. A body has a `desc`
+and an optional `sensor` flag. In the [2D fixture](../fixtures/physics/gate.json),
+a position-controlled actor walks through a sensor. The [next scene](../fixtures/physics/drop.json)
+uses a dynamic sphere and a fixed triangle-mesh floor.
+
+- Each description specifies `body_type`, `shape` and `position`. Primitive shape kinds
+  are `ball` with `radius`, `box` with `half_extents`, and `capsule_y` with
+  `half_height` and `radius`. Optional density, friction and restitution
+  default to 1, 0.7 and 0. Rotation defaults to identity and uses radians
+  in 2D or an [x, y, z, w] quaternion in 3D.
+- A fixed solid 3D body can declare a `trimesh` shape. Its `vertices` are
+  body-local coordinate triples and each entry in `triangles` contains three
+  zero-based vertex indices. Use consistent winding across shared edges.
+  The collider contacts from both sides and participates in ray and
+  character queries. Scene validation rejects out-of-range indices, degenerate
+  faces, non-finite vertices, and local coordinates outside ±1,000,000 units.
+  Each scene can declare up to 65,536 mesh vertices and 65,536 mesh triangles
+  in total. This format embeds the collision geometry in the scene.
+- Read `event.physics.bodies[id]` for position, rotation and velocity. Use
+  these values to drive sprites, mesh poses or the camera in Rhai. Visual
+  entities and the built-in first-person controller stay independent of
+  the physics bodies. Scene activation creates a fresh world at tick zero.
+- On an active step, Rhai may return a `physics` map keyed by body ID. Each
+  command has an `op` and a `vector` of floating point coordinates.
+  `velocity` sets world units per second for dynamic and `kinematic_velocity`
+  bodies. `impulse` acts on dynamic bodies. `move` requests a displacement
+  for a solid `kinematic_position` body. Fixed bodies reject commands.
+  See the [movement script](../fixtures/physics/gate.rhai).
+- The script reads the last completed physics tick. The runtime validates
+  the entire command map before applying it in ID order, then steps at 60 Hz.
+  `event.physics.active` is false on enter, reload and suspension. Commands
+  cannot accompany a transition. Asset retries and command errors leave the
+  world unchanged. Reload preserves the simulation and pending events when
+  the physics declaration matches. Changing the active declaration requires
+  restarting the scene.
+- `event.physics.movements[id]` reports the last move's allowed translation,
+  `grounded` and `sliding_down_slope`. The controller uses a maximum step
+  height of 0.25 and minimum width of 0.5 world units. It excludes itself
+  and sensors. The Rust `move_character` API queues the resolved pose for
+  the next step. A Rust caller should step the world before the first query.
+- `event.physics.events` lists `contact_started`, `contact_ended`,
+  `sensor_entered` and `sensor_exited` with the physics tick and a pair of
+  body IDs. Rapier checks pairs before integration. Movement on tick 2 can
+  produce an entry on tick 3, visible to the script on tick 4. An overlap
+  lasting multiple ticks generates one entry. Fast motion that crosses an
+  entire sensor between checks can miss it. Sensors allow passage and solid
+  ray queries ignore them. Snapshots expose the latest tick under `physics`.
+- Optional Rust features `physics-2d` and `physics-3d` use Rapier 0.36.1 with
+  enhanced determinism. Handles belong to one world and expire on removal.
+  `events()` is replaced each step and sorted by collider slot and generation.
+  Removal emits an end event with the original handles and `removed` set.
+  Asset-backed colliders, debug drawing and cross-platform replay equivalence for
+  production workloads remain open.
+
+#### Physics checkpoints
+
+With `save_id` set, return `save_physics: true` alongside a normal
+`checkpoint` object from a step in a physics scene. The engine fills the
+reserved `checkpoint.physics` field for the committed physics tick, including
+that step's commands. A suspend notification can save the current tick
+without advancing it. Keep the game's other saved state in its own fields.
+
+On the first active step in a fresh physics world, return
+`restore_physics: event.input.saved.physics` while restoring the game's saved
+state. On this step the engine rebuilds the physics world and skips the usual
+advance. The next active step receives the rebuilt body's state, pending
+contact and sensor events, and movement results. Use the restored physics tick
+for physics logic. Save gameplay counters and player state explicitly.
+Restore cannot accompany new physics commands, suspension, or a scene
+transition.
+
+The version 1 payload records sparse command batches from scene entry and
+checks a fingerprint of the scene ID and physics declaration. It replays
+commands into a fresh simulation, preserving solver state without storing
+backend handles. Use the same pinned engine and physics configuration to
+resume. The journal is limited to 64 KiB and the entire game checkpoint to
+256 KiB. Rebuilding is capped at 21,600 ticks or one million units of
+estimated replay work, whichever is lower. Per-tick work is weighted by
+the square of the body count and one additional unit per 32 mesh triangles,
+rounded up. A save over budget fails
+before the tick commits. Play can continue without capturing a checkpoint.
+Long-running scenes that exceed these bounds need a future checkpoint format.
+Invalid input keeps the last committed session intact.
+
+Build a web host with `tools/build-web` for projects without physics. Append
+`physics-2d`, `physics-3d`, or `physics-2d,physics-3d` for the dimensions
+used across all scenes. Each variant has its own directory and notices under
+`target/web-host`. Browser preview and export select that variant automatically.
+Restart browser preview after changing the set of dimensions.
 
 ## Live browser preview
 
@@ -133,11 +303,87 @@ The portable renderer batches movable entities that share a mesh and material in
 
 Use the first-person interaction fixture to validate an optional portable object highlight. Evaluate a small mask pass and screen-space composite, resize its render target with the viewport, and measure it independently. Interaction state supplies the selected entity, and the renderer owns the highlight implementation. [Testing and profiling](verification.md).
 
+### Native desktop players
+
+Run `tools/build-macos` on macOS, then `rgine export --target macos
+--development` from a game project. For projects with optional physics worlds,
+pass the feature list from `project_inspect` capabilities to the host builder.
+The exporter stages a Mach-O player in `Contents/MacOS` and a digest index,
+cooked resources and notices in `Contents/Resources`. The player resolves
+content relative to the executable and uses the native streamed bundle reader.
+Use `--probe-ticks N` on the bundled executable for a headless startup check
+or `--window-frames N` for a bounded presentation smoke test.
+[Apple application bundle layout](https://developer.apple.com/library/archive/documentation/CoreFoundation/Conceptual/CFBundles/BundleTypes/BundleTypes.html).
+
+Run `tools/build-linux` on Linux, then `rgine export --target linux
+--development`. The export folder contains `bin/rgine-player` and
+`share/rgine` with cooked resources, the digest index and notices. On another
+OS, point `--host` at a prebuilt Linux host directory. The exporter checks that
+the binary header names a supported ELF architecture and reports that
+architecture. Linux presentation uses Vulkan. The first player uses X11,
+including XWayland where installed. [Winit Linux backend features](https://docs.rs/winit/latest/winit/#cargo-features).
+
+Run `tools/build-windows` on Windows, then `rgine export --target windows
+--development`. The package holds `bin/rgine-player.exe` and `share/rgine`.
+Other hosts can use `--host` with a prebuilt Windows player. The exporter
+checks the PE architecture. The Windows player tries Vulkan first and uses
+Direct3D 12 as a fallback.
+
+The player opens a resizable window, runs fixed ticks, and accepts keyboard
+movement, pointer input, and right-click mouse capture. Escape releases
+capture. It attempts native WAV output. The current player presents world
+geometry and sprites. Native HUD compositing, save-slot wiring, retro output
+scaling, and hardware audio acceptance are pending.
+
+Set `max_uncompressed_bytes` under the desktop target budget to cap the
+staged package size. Release export requires a clean pinned checkout and a matching player
+receipt. Developer ID signing, notarization, and an OS and architecture
+support matrix are separate release gates.
+
+### Rendering authoring and planned capabilities
+
+The engine owns render pass scheduling, GPU resource lifetimes, and backend
+fallbacks. Games describe scene lighting, materials, effects and quality in
+versioned data. The CLI and MCP validate and edit the same data, and preview
+reports applied configuration and actual backend capabilities. Games can
+trigger effects through runtime commands. Pipeline scripts and visual graph
+editors are outside this contract.
+
+- Define tilemaps with atlas references, layers and bounded chunk updates.
+  Support 2D lighting through the scene's lighting and layer settings.
+- Support directional, point, spot and area lights. Bake lightmaps and light
+  and reflection probes as reproducible content inputs. Expose global
+  illumination as a quality-profile capability.
+- Configure post-processing in typed scene and quality settings. Choose
+  individual effects, anti-aliasing and upscaling methods against pilot scenes
+  and platform budgets.
+- Add occlusion culling and additional batching modes for static and dynamic
+  geometry alongside existing mesh instancing. Verify that visibility and
+  batching preserve output and report their costs and savings separately.
+- Define bounded CPU and GPU particle emitters and VFX with typed assets,
+  script triggers, capacity controls and testable lifecycle behavior. Quality
+  profiles declare supported effects and portable fallbacks.
+
+### Export size budget
+
+Set a positive `max_uncompressed_bytes` under `[budgets.web]` in
+`game.toml` to cap the total size of a web export. Both the static directory
+and itch.io ZIP check the sum of staged file lengths, including host files,
+notices, the manifest and deduplicated content. The exporter measures the
+package before starting ZIP compression or publishing the directory. The total
+may equal the limit. An over-budget export reports the actual and allowed bytes
+and removes temporary staging.
+
+CLI and MCP export results report `uncompressedBytes` and, when configured,
+`maxUncompressedBytes`. The cooked manifest omits the authoring budget.
+Itch.io package limits also apply. Enforcement currently covers the two web
+artifacts.
+
 ## Project, scenes, and UI
 
 Use `game.toml` for entry scene, modules, and target profiles. Commit `rgine.lock` beside it to pin the engine repository and full commit object ID. Use formatted JSON for scenes and prefabs so edits are reviewable and the schema can be validated. Keep original assets and editable scripts/UI in the project. Give entities, scenes, assets, and prefab instances stable IDs. Engine-generated metadata records version and source provenance. Field additions and changes use explicit schema versions and migrations.
 
-Asset import settings and platform profiles are source-controlled. The [portable cooker](#project-profiles) currently prepares PNG textures and PCM WAV audio. Target-specific GPU compression remains planned, including ASTC/ETC2 on mobile, BC on desktop and browser-compatible Basis/KTX2 variants. Each new format needs runtime capability checks and explicit fallback coverage.
+Asset import settings and platform profiles are source-controlled. The [cooker](#project-profiles) prepares PNG, optional KTX2 textures, and PCM WAV audio. ASTC/ETC2, additional BC formats and Basis transcoding remain planned.
 
 Support game-defined, versioned data sets such as puzzle levels and balance tables alongside scenes. Load and validate them per revision, index by stable ID, and report references and field errors through the shared project commands. Keep gameplay rules and schema declarations in the game module. The test runner can iterate a catalog or run one configured scenario with the same data snapshot as a preview or release build.
 
@@ -179,6 +425,11 @@ An illustrative scene uses stable IDs defined in the project catalog. `required`
 
 ### UI authoring
 
+When a game first needs a reusable control or layout primitive, implement the
+behavior in the engine and cover it with an engine-owned fixture. The game
+supplies its layout and presentation data. CLI, MCP and any future editor use
+the shared UI schema.
+
 Author UI with real `.html` and `.css` files within a documented subset, compiled to the same engine UI tree on native and web. Start with semantic containers, text, buttons, images, selectors, flex layout, lengths, colors, and typography. Bind state and actions through declared attributes and script hooks. Keep HUD, overlays, and menus as scene components or prefab references. Consider Taffy for layout. The UI module owns text shaping, hit testing, focus, clipping, and draw order. Prototype keyboard/touch focus and define platform accessibility coverage before production. [Taffy](https://github.com/DioxusLabs/taffy).
 
 Expose the full viewport and safe content insets independently so world views and scrims can fill the display while interactive UI fits the safe area. Preserve gameplay coordinates across UI reflow. The production UI needs locale variants, fallback font assets, shaping and bidirectional text. Use a modal stack with focus ownership and route Back/Escape to the topmost modal first. Allow previews to set viewport, scale, insets, locale, and pointer type for inspection and tests.
@@ -189,9 +440,46 @@ Use a live scene/component tree, screenshot, and property schema to make world c
 
 ## Asset ownership and cooking
 
+### Blender and FBX source models
+
+Register an original source separately from the virtual runtime mesh in
+`game.toml`. Keep the source files and settings under version control.
+
+```toml
+[assets.crate]
+path = "derived/crate.rgm"
+
+[model_import]
+blender_version = "5.0.1"
+
+[model_import.sources.crate]
+path = "models/crate.blend"
+dependencies = ["models/shared-material.blend"]
+```
+
+The project pins an exact Blender version. Set `RGINE_BLENDER` to the local
+executable or put Blender on the command path. The loader can also use the
+standard Blender application location on macOS. The virtual `.rgm` path must
+be unused by authored files. Use `.fbx` or `.blend` for the original and list
+any relative external inputs explicitly. Blender runs in background and
+offline mode with script auto-execution disabled. [Blender command-line reference](https://docs.blender.org/manual/en/5.0/advanced/command_line/arguments.html)
+
+Project loading and live preview regenerate the cached GLB and static RGM
+whenever the source, a declared dependency, or the converter changes.
+`rgine cook` reports the intermediate GLB path and conversion findings.
+Exports include the required RGM assets and run independently of Blender.
+A conversion failure keeps existing cache entries and the last good
+preview or published build available.
+
+The static RGM preserves mesh transforms, triangle winding, base color,
+vertex color and supported atlas UVs. The cached GLB can carry material
+textures. The RGM uses the engine's color and atlas path. Skeletal animation,
+shape keys, tiled UVs and a general material conversion need separate
+support. Conversion reports identify simplifications in the asset.
+
 ### Project profiles
 
-Keep original files and the profile in the game repository. Run `rgine --project PATH cook --target web` to populate the ignored cache without packaging. Both browser export modes use the web profile automatically. The live preview uses the authored files. Targets are `web`, `windows`, `macos`, `linux`, `android` and `ios`. These selectors prepare content variants. Only the web target currently includes an executable host in an export.
+Keep original files and the profile in the game repository. Run `rgine --project PATH cook --target web` to populate the ignored cache without packaging. Both browser export modes use the web profile automatically. The live preview uses the authored files. Cook profiles exist for `web`, `windows`, `macos`, `linux`, `android` and `ios`. Executable exports are available for web, macOS, Linux and Windows.
 
 ```toml
 # Optional top-level cap on active, staged and retiring CPU asset payloads.
@@ -220,6 +508,27 @@ Settings apply to every matching file on the selected target. Each target is ind
 | `wav_bits` | Encode unsigned 8-bit or signed little-endian 16-bit PCM. The input must be mono or stereo 8/16-bit PCM WAV. Converting rewrites the PCM stream without ancillary chunks such as loop metadata. |
 
 The asset index lists source and derived byte counts, conversion settings and keys. Keys include the target, converter fingerprint, input digest and dependency graph with effective settings. The current fingerprint covers the media converter, runtime asset decoder and pinned dependency lockfile. Under `.rgine/cache/`, lookup records point to BLAKE3-addressed blobs. Cache reads verify the record and the blob, and recover by rebuilding damaged entries. An index named by its own digest resolves the complete cooked project. Profiles and replays are removed from the runtime manifest. Machine paths, cache hits and misses stay in tool reports. A ZIP contains only the runtime and selected cooked files.
+
+### Optional GPU texture variants
+
+Set `texture_format = "ktx2"` and `texture_fallback = "png"` together in a
+cook profile to generate base-level BC3-sRGB KTX2 for its PNG assets. The
+encoder uses the same resized dimensions as the PNG. The cook index lists
+compressed digests in `files` and fallback digests in `portableFiles`.
+Native cooked replay selects PNG and verifies the fallback content hash.
+The cook report counts compressed output bytes and cache reuse separately.
+
+A web export ships compressed variants for sprite atlases alongside the
+portable files. The browser draws the portable atlas while the compressed
+variant loads. A WebGPU device with BC support can upload the verified blocks
+directly when both dimensions are multiples of four. WebGL2 and WebGPU devices
+without BC support keep the PNG path. A failed optional transfer leaves the
+portable atlas active. The runtime still keeps its decoded portable image for
+the active scene. Inspect `spriteTextureFormat` and GPU asset bytes to tell
+which texture is in use. Package budgets include both copies.
+
+BC3 is lossy. Leave it disabled where color fidelity matters more than GPU
+memory. Material atlases and native GPU presentation currently use PNG.
 
 ### Runtime leases
 
@@ -264,6 +573,34 @@ Rgine uses the MIT license. Runtime, toolchain and platform dependencies must us
 
 ## Release protection and threat model
 
+Use `rgine export --harden` or set `harden: true` in the MCP
+`build_export` request to compact the packaged Rhai scripts. The exporter uses
+Rhai's tokenizer, validates the resulting project, and recalculates content
+hashes and startup byte counts before publication. The option applies to
+static web folders and itch.io ZIPs in development and release builds. The
+artifact manifest and result report original and packaged script bytes.
+Authored scripts and the ordinary cook cache retain their source text.
+Packaged script text remains readable and retains identifiers and string
+literals.
+
+Use `rgine export --encrypt-assets` or MCP `build_export` with
+`encryptAssets: true` to protect cooked media in a static web directory or
+itch.io ZIP. AES-256-GCM authenticates each deduplicated payload and its
+plaintext content address. The browser opens media through Web Crypto before
+passing the bytes to the existing runtime digest check and decoder.
+Encrypted exports require a secure browser context, such as HTTPS or
+localhost. The exporter generates a fresh key for each build and embeds it in
+`project.json` for local play without a key server. Encrypted builds therefore
+produce different bytes on each export. Source files and the cook cache retain
+their normal representation. Package-size budgets count encrypted bytes.
+[Web Crypto AES-GCM parameters](https://developer.mozilla.org/en-US/docs/Web/API/AesGcmParams).
+
+`rgine verify --package PATH` verifies content-addressed payloads in an
+exported web folder. For a ZIP, point it at the extracted directory. It checks
+the stored digest, opens encrypted media, and checks the authenticated
+plaintext digest. Verification assumes a trusted package index. Someone who
+can replace the index and its bundled key can create a new valid package.
+
 Release builds may strip symbols, optimize and obfuscate code, bundle scripts into a compact runtime format, and encrypt selected cooked data or asset packs. Treat these as friction against casual inspection and extraction. A client-controlled game must contain the material needed to run and the logic or key path needed to decrypt its content, so a determined player can inspect runtime behavior or recover data; encryption cannot make client-side code or content undecompilable. Do not place signing credentials, service secrets, or authoritative economy logic in a client build. Use server-side authority for valuable secrets or competitive state. Keep project sources readable and editable in the game repository; protection applies to shipped artifacts. Record enabled protection steps in the build manifest and test that each target can still load content offline where offline play is supported.
 
 ## Saves and native services
@@ -272,9 +609,72 @@ Release builds may strip symbols, optimize and obfuscate code, bundle scripts in
 
 The native runtime exposes `AudioMixer` as a device-independent PCM mixer. Decode WAV data and enqueue voices away from the audio callback, then call `render` with a caller-owned interleaved stereo block. Rendering allocates no memory, resamples linearly to the configured output rate, applies equal-power pan and gain, mixes a bounded number of voices, clamps output, and retires completed voices. Invalid or over-limit WAV files fail before a voice is queued. The default decoder accepts mono or stereo, uncompressed 8-bit or 16-bit PCM at 8–384 kHz. An instance bounds voice count at 256 and decoded sample memory at 128 MiB.
 
-Enable the optional Cargo feature `rgine-runtime/audio-device` to use `AudioOutput::open`. It selects the OS default output device through CPAL, supports F32, I16 and U16 device output, and converts mono or multichannel device layouts from the stereo mix. `play_wav` decodes on its caller and hands bounded voices through a nonblocking queue. The callback accepts at most eight queued voice commands per audio block and uses a fixed stack buffer for conversion. Master gain changes apply on the next callback. `clear` schedules all active voices to stop at the next callback. Tests cover gain control, mono, stereo and multichannel output without requiring an audio device. The backend and CPAL are Apache-2.0 licensed. CPAL 0.18.2 declares Rust 1.85 support, below Rgine's 1.89 minimum, and documents Android, iOS, macOS, Windows, Linux and browser backends. This feature currently covers native OS device output. The no-default-feature runtime stays headless and has no CPAL dependency. Device selection, callback scheduling policy, suspend/resume, streaming compressed music, spatial audio, effects, bus routing and real-device checks remain open.
+Enable the optional Cargo feature `rgine-runtime/audio-device` to use `AudioOutput::open`. It selects the OS default output device through CPAL, supports F32, I16 and U16 device output, and converts mono or multichannel device layouts from the stereo mix. `play_wav` decodes on its caller and hands bounded voices through a nonblocking queue. The callback accepts at most eight queued voice commands per audio block and uses a fixed stack buffer for conversion. Master gain changes apply on the next callback. `clear` schedules all active voices to stop at the next callback. Tests cover gain control, mono, stereo and multichannel output without requiring an audio device. The backend and CPAL are Apache-2.0 licensed. CPAL 0.18.2 declares Rust 1.85 support, below Rgine's 1.89 minimum, and documents Android, iOS, macOS, Windows, Linux and browser backends. This feature currently covers native OS device output. The no-default-feature runtime stays headless and has no CPAL dependency. Device selection, callback scheduling policy, suspend/resume, streaming compressed music, effects, bus routing and real-device checks remain open.
+
+#### Audio cue variation
+
+Define an audio cue in `game.toml` to choose among recordings and apply a
+volume and pitch range for each occurrence.
+
+```toml
+[audio_cues.footstep]
+clips = ["footstep-soft", "footstep-hard"]
+volume = [0.65, 0.9]
+pitch = [0.92, 1.08]
+```
+
+Declare each clip as a WAV asset and include every clip in the playing
+scene's `required` or `streamed` list. Use `sound: "footstep"` in Rhai.
+Using a WAV asset ID directly still plays it at its default gain and rate.
+Cue IDs are distinct from asset IDs. A cue accepts 1 to 32 unique clips.
+Volume ranges from 0 to 4 and pitch is a playback-rate multiplier from 0.25
+to 4. Both ranges default to `[1.0, 1.0]`. Pitch also changes duration.
+
+The replay seed, fixed tick, scene, cue ID and script phase determine the
+clip and the two independent draws. Retries use the same values without
+advancing a random generator. The snapshot carries the chosen asset as
+`sound` and its `soundPlayback` gain and pitch. A streamed cue requests
+only the selected clip for that tick. Browser variation playback releases
+its decoded buffer after the source finishes. Cues apply to ordinary
+one-shot sounds.
+
+#### Spatial sounds
+
+Return `spatial_sound: #{asset:"bell", position:[2.0,0.0,-1.0], gain:0.8}`
+from an active Rhai step. The WAV asset must be required or streamed by that
+scene. Emit one spatial cue per step and leave the ordinary `sound` field
+empty on that step. The position is world-fixed. The camera acts as the
+listener. Gain defaults to 1 and falls off inversely with distance outside
+one world unit. Stereo pan follows the listener's right vector with equal-power
+gains. Stereo source files are downmixed to mono before spatial playback.
+
+Native and Wasm snapshots expose live spatial voices under `audio.voices`.
+The tick-based lifetime tracks the authored PCM duration. Each clip is limited
+to five seconds. The runtime retires the oldest voices at 32 live voices or
+16 seconds of total clip duration. Streamed input is held for cue delivery,
+then released. Suspension, scene replacement and reload clear spatial voices.
+Invalid cues and malformed WAV payloads fail before the tick commits.
+
+The browser updates Web Audio pan and gain as the listener moves. Native
+callers can read `Snapshot::spatial_voices()` and pass a voice to
+`play_spatial_wav` on `AudioMixer` or `AudioOutput`. These methods apply the
+supplied listener mix when queuing the clip. Live native voice updates and
+installed-device testing remain open.
 
 For browser checkpoints, set a stable `save_id` in `game.toml`. A Rhai step can return a complete `checkpoint` object of up to 256 KiB alongside `state`. The browser replaces one IndexedDB slot per save ID and origin. On the next launch, a saved object arrives through `event.input.saved` on an initial step after entry. Keep a payload version in the game and handle missing data. In headless replays, supply `input.saved` explicitly and assert the emitted `/checkpoint`. The browser reports unavailable storage and allows play to continue. This initial bridge covers one snapshot slot. Multi-slot transactions and native host integration remain separate work.
+
+The IndexedDB record version describes the storage format. The game manages
+its own payload version. If startup cannot read or restore a checkpoint, the
+player retains the saved data and disables checkpoint writes for that session.
+Each write checks for a newer record version within its read-write transaction
+so a second tab can upgrade a record without an older tab downgrading it.
+Same-version writes still replace the whole checkpoint in commit order. A
+transient write failure allows a later checkpoint to retry.
+
+A game can emit a migrated checkpoint while handling the startup restore.
+The browser commits it before publishing readiness and starting the frame
+loop. A game that accepts the current payload format can skip the write by
+omitting `checkpoint`.
 
 The browser save store also exposes `migrate(slot, version, update)` for atomic synchronous schema upgrades and `replace(slot, version, payload)` for complete versioned snapshots. Migrations reject newer records, and a thrown upgrade leaves the old value intact. Use stable slot names and keep migration callbacks deterministic; do not perform network or asynchronous work inside the callback.
 
@@ -285,6 +685,53 @@ Expose lifecycle events and allow games to checkpoint committed state during pla
 Define services by capability, such as achievements or rewarded ads. Opt into the concrete provider per target. Tooling validates configuration and build-time SDK availability. Keep account and signing credentials outside project files. Use fake providers in preview/CI, and expose vendor-neutral status, lifecycle events, and declared fallbacks for unsupported targets. Publish adapter compatibility with engine versions. A game receives a shared adapter fix when it takes the compatible engine update and ships a rebuilt artifact. [Steamworks SDK](https://partner.steamgames.com/doc/sdk).
 
 For rewarded ads, distinguish availability, request acceptance, closure, and confirmed reward. Return a correlated attempt ID and an explicit result for cancel, failure, or unavailable. Use controllable fake results in scripts and test sessions. The game owns its claim rules and commits any confirmed credit through its save transaction.
+
+The runtime supports the opt-in `[services]` setting `rewarded_ads = "fake"`.
+Rhai requests a reward by returning `services: [#{capability: "rewarded_ads",
+attempt: id}]` on an active tick. The host or replay supplies results with
+the same capability and attempt ID. Scripts receive the accepted sequence in
+`event.services` after correlation. A confirmation needs a prior acceptance.
+Confirmation, closure, cancellation, failure and unavailable results settle
+the attempt. The runtime ignores stale, duplicate and out-of-order results.
+It commits request state with the tick. Rejected updates preserve the request
+for retry, and leaving a scene drops that scene's pending request.
+
+A session allows one pending request and up to 4,096 unique attempt IDs.
+A tick accepts at most 16 fake callbacks. Inspection exposes the current
+attempt under `services.rewardedAds`. A browser HUD can trigger fake outcomes
+through `data-fake-reward` controls. A game saves its confirmed credit through
+the existing checkpoint contract. Attempt IDs belong to the live session.
+
+## Rebindable controls
+
+Add `[input]` to `game.toml` to enable the browser player's **Controls**
+menu. Projects can override defaults for declared actions and the
+`move.left`, `move.right`, `move.forward` and `move.back` movement channels.
+Each device list is optional. An empty list removes its default assignments.
+
+```toml
+[input.bindings.interact]
+keyboard = ["KeyE"]
+gamepad = [{mapping = "standard", button = 2}]
+
+[input.bindings."move.left"]
+keyboard = ["KeyA", "ArrowLeft"]
+```
+
+The menu captures physical key codes and controller buttons independently.
+A control already assigned to another action stays with that action until
+the player clears or rebinds it. Reset restores the project's defaults.
+Standard controllers use browser button indices and a dead-zoned left
+stick for movement. Raw joysticks can bind buttons by browser-reported device
+ID and index. Raw axes have no default assignment. A newly seen or
+reconnected controller must release a held button before it can trigger an
+action. Browsers and operating systems may reserve some controls.
+
+Browser builds with a `save_id` store remaps in a versioned IndexedDB
+preferences slot. If storage is unavailable, the active session retains
+its changes. Refresh live preview after editing the project's defaults.
+Native desktop remapping and a physical device compatibility matrix remain
+open.
 
 ## Pixel grid, touch controls and scripted 3D
 
@@ -320,5 +767,107 @@ Use these controls inside a scene HUD. Declare the button action in the manifest
 A `look` stick produces look deltas. A `hold` button repeats its action each simulation step. Each active control captures one pointer, so players can move and act simultaneously. The host clears contacts on cancellation, focus loss, resize and scene replacement.
 
 For 3D scripts, a mesh entity with `movable: true` accepts a frame pose in `poses[entity_id]` with world x, y, z and yaw in degrees. Omitted poses fall back to the authored position and zero yaw. Set `state.hidden[entity_id]` to hide an entity. The renderer retains vertex data on the GPU, updates a small transform buffer and draws each visible moving mesh. A movable mesh requires a registered RGM asset. Its script owns collision and cannot attach static bounds.
+
+### Mesh level of detail
+
+An unskinned movable mesh can declare up to four alternate registered RGM
+assets in `components.lod`. Entries are ordered by increasing distance.
+For example, `[{"distance":25,"asset":"coarse"}]` uses the coarse mesh from
+25 world units onward. The renderer measures from the current camera eye
+to the actor's current origin, including scripted poses. It selects the
+last threshold reached and restores the more detailed mesh as the camera
+approaches. The selection applies to the main, shadow and reflection passes.
+
+All variants join the scene's required assets and stay resident until the
+scene releases them. Actors using the same mesh and material share resident
+geometry and draw calls regardless of which level selected that mesh. The
+renderer keeps one transform per actor and uploads changed transform ranges.
+Mesh switching leaves collision, scripts and target IDs unchanged. This
+initial path has discrete transitions and uses the main camera distance.
+Per-quality thresholds, transition blending, skinned alternatives and
+on-demand residency remain open.
+
+### Skeletal animation
+
+Declare `skeletons` by ID in a scene. Each skeleton contains a list of joints
+with stable IDs, optional parents, and local bind translations and rotations.
+Rotations use `[x,y,z,w]` quaternions. Joint declarations can appear in any
+order. Each skeleton has one clip with a duration in simulation ticks, an
+optional `loop` flag and tracks keyed by joint name. Tracks contain
+`[tick,value]` keys for translation and rotation. Sampling uses linear
+translation and spherical quaternion interpolation. Missing channels use
+the bind pose. Non-looping clips hold their last pose. The scene clock starts
+at zero on entry, pauses with the simulation, and survives compatible reload.
+
+A movable mesh can declare `skin` with its skeleton ID and one weight record
+per RGM triangle-list vertex. A record contains up to four named joint
+influences whose weights sum to one. The renderer applies the sampled joint
+transforms relative to their bind pose and uses the result in the main,
+shadow and reflection passes. Surface normals come from the deformed
+triangles. Scene validation caps the workload at 256 joints and 8,192
+skinned vertices. The current renderer skins on the CPU and updates a
+visible mesh when its clip tick or solved skin palette changes. Browser render stats expose
+`skinUploadBytes` and native render profiles report `peakSkinUploadBytes`.
+Snapshots expose joint positions in rig space and sample ticks under
+`skeletons`. The entity pose is applied separately by the renderer.
+
+The original [animation fixture](../fixtures/animation/stage.json) exercises
+joint inheritance and weighted deformation. Clip switching, blending,
+glTF skin import and a GPU path remain open.
+
+#### Foot placement
+
+A skinned entity in a 3D physics scene can declare a `foot_ik` list with
+explicit hip, knee and foot joint IDs. Each chain uses a model-space pole
+direction and a bounded downward ray from the sampled ankle. This chain
+reduces its weight during the swing phase of the clip.
+
+```json
+{
+  "id": "left",
+  "hip": "thigh_l",
+  "knee": "shin_l",
+  "foot": "ankle_l",
+  "pole": [0, 0, 1],
+  "probe_above": 0.5,
+  "probe_below": 0.6,
+  "sole_offset": 0.05,
+  "weight_keys": [[0, 1], [12, 0], [24, 1]]
+}
+```
+
+The solver uses upward-facing fixed, solid 3D colliders such as terrain
+triangles, slopes and stairs. It preserves both segment lengths, clamps
+unreachable targets, and keeps the sampled ankle orientation. `weight`
+defaults to 1 and can be set to 0 to preserve the authored animation.
+Optional `weight_keys` multiply that weight at clip ticks so a swinging foot
+can release contact. A missing ground hit keeps the sampled pose. Each
+actor gets its own solved palette even when it shares a rig with other
+actors.
+
+Snapshots report world-space joint positions under `footIk`, with
+`grounded` for a solved ground probe and `clamped` when the probe target
+exceeds reach. The runtime caches results for the same clip tick and actor
+transform against fixed ground. Moving-platform contact, sole alignment to
+terrain normals and pelvis adjustment remain open.
+
+### Transient presentation cues
+
+A scene can set `presentation_capacity` to reserve up to 64 slots. On an
+active step, a script can return `present: [#{text: "Field pulse", ticks: 30}]`.
+The engine expires old cues before inserting new ones. Each cue holds up to
+128 UTF-8 bytes for 1 to 600 simulation ticks. Full pools drop incoming
+cues and increment an overflow counter. Game state and checkpoints are
+independent of the pool. Suspension pauses cue lifetime. Entering a scene
+resets the pool. Reload preserves it when the capacity is unchanged.
+
+The preview snapshot reports `presentationPool` counters and the latest live
+`presentationCue`. An HTML element marked `data-presentation` displays that
+cue as plain text and clears when no cue remains. The browser's render stats
+also report the current scene's pool counters. The CLI and MCP profilers
+report maximum configured capacity, maximum live occupancy, final live count
+and total rejected cues across measured frames. Before the measurement starts,
+warmup can leave live cues in the pool. Its overflow counts are excluded.
+Reports have a null `presentationPool` when no measured frame uses a pool.
 
 An optional frame `camera` array sets world x, y, z, yaw and pitch in degrees. Zero yaw looks down negative Z, positive yaw turns right, and positive pitch looks up. Pitch must stay strictly between −90° and 90°. Use `fixed_camera: true` to disable built-in movement for a scripted rig. Static ray targeting uses the active camera. The sample uses these primitives for tracking jumps, driving and a fixed high-angle arena view.

@@ -1,8 +1,8 @@
 //! A bounded worker per MCP session. Each Project and its Rhai VM live on
 //! the worker thread. Only progress and serialized results cross threads.
-use crate::{cook, export, profile, toolchain, workspace::Workspace};
+use crate::{build::Selection, cook, profile, toolchain, workspace::Workspace};
 use anyhow::{Context, Result, ensure};
-use rgine_runtime::{CookTarget, Project};
+use rgine_runtime::{BuildMode, BuildOptions, CookTarget, ExportTarget};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -18,27 +18,28 @@ use std::{
 const CAPACITY: usize = 8;
 const HISTORY: usize = 32;
 
-#[derive(Debug, Copy, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-enum Target {
-    WebStatic,
-    ItchHtml5Zip,
-}
-
-#[derive(Debug, Copy, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-enum Profile {
-    Development,
-    Release,
-}
-
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Build {
     revision: String,
     operation: String,
-    target: Target,
-    profile: Profile,
+    target: ExportTarget,
+    profile: BuildMode,
+    #[serde(default)]
+    harden: bool,
+    #[serde(default, rename = "encryptAssets")]
+    encrypt_assets: bool,
+    #[serde(default)]
+    inspector: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct NamedBuild {
+    revision: String,
+    operation: String,
+    target: ExportTarget,
+    profile_name: String,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
@@ -69,9 +70,32 @@ enum Task {
     #[schemars(skip)]
     #[serde(skip_deserializing)]
     Export {
-        target: Target,
-        profile: Profile,
+        target: ExportTarget,
+        profile: BuildMode,
+        harden: bool,
+        encrypt_assets: bool,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        inspector: bool,
     },
+    #[schemars(skip)]
+    #[serde(skip_deserializing)]
+    ExportProfile {
+        target: ExportTarget,
+        profile_name: String,
+    },
+}
+
+impl From<NamedBuild> for Request {
+    fn from(build: NamedBuild) -> Self {
+        Self {
+            revision: build.revision,
+            operation: build.operation,
+            task: Task::ExportProfile {
+                target: build.target,
+                profile_name: build.profile_name,
+            },
+        }
+    }
 }
 
 impl From<Build> for Request {
@@ -82,6 +106,9 @@ impl From<Build> for Request {
             task: Task::Export {
                 target: b.target,
                 profile: b.profile,
+                harden: b.harden,
+                encrypt_assets: b.encrypt_assets,
+                inspector: b.inspector,
             },
         }
     }
@@ -189,22 +216,10 @@ impl Job {
     ) -> Result<Value> {
         let progress = Progress(Some(self.state.clone()));
         progress.step("verify", 0, 1)?;
-        let release = matches!(
-            self.request.task,
-            Task::Export {
-                profile: Profile::Release,
-                ..
-            }
-        );
-        ensure!(
-            !(release && allow_override),
-            "release export forbids engine overrides"
-        );
-        let engine = toolchain::verify_project(&workspace.0, allow_override, release)?;
         let project = workspace.snapshot(|| {
-            Project::read(|path| {
+            crate::model_import::read(workspace, None, &progress, |path| {
                 progress.step("load", 0, 0)?;
-                Ok(fs::read(workspace.source(path)?)?)
+                Ok(fs::read(workspace.source(path)?)?.into())
             })
         })?;
         ensure!(
@@ -213,25 +228,52 @@ impl Job {
             self.request.revision,
             project.revision
         );
+        let build = match &self.request.task {
+            Task::Export {
+                target,
+                profile,
+                harden,
+                encrypt_assets,
+                inspector,
+            } => Some(Selection {
+                name: None,
+                target: *target,
+                mode: *profile,
+                options: BuildOptions {
+                    harden: *harden,
+                    encrypt_assets: *encrypt_assets,
+                    inspector: *inspector,
+                },
+            }),
+            Task::ExportProfile {
+                target,
+                profile_name,
+            } => Selection::named(&project, profile_name, Some(*target))?.pop(),
+            _ => None,
+        };
+        let release = build
+            .as_ref()
+            .is_some_and(|build| build.mode == BuildMode::Release);
+        let engine = toolchain::verify_project(&workspace.0, allow_override, release)?;
+        if let Some(build) = build {
+            let output = workspace.artifacts()?.join("builds").join(format!(
+                "{}{}",
+                self.id,
+                build.suffix()
+            ));
+            let mut report = build.export(
+                workspace,
+                &project,
+                &engine,
+                (build.target.is_web() && !build.options.inspector).then_some(host),
+                &output,
+                &progress,
+            )?;
+            report["manifestUri"] = json!(self.uri());
+            return Ok(report);
+        }
         let mut result = match &self.request.task {
-            Task::Export { target, profile } => {
-                let itch = matches!(target, Target::ItchHtml5Zip);
-                let name = if itch {
-                    format!("{}.zip", self.id)
-                } else {
-                    self.id.clone()
-                };
-                let output = workspace.artifacts()?.join("builds").join(name);
-                let build = export::WebBuild {
-                    host,
-                    output: &output,
-                    development: matches!(profile, Profile::Development),
-                    itch,
-                };
-                let mut report = build.run(workspace, &project, engine, &progress)?;
-                report["manifestUri"] = json!(self.uri());
-                return Ok(report);
-            }
+            Task::Export { .. } | Task::ExportProfile { .. } => unreachable!(),
             Task::Test {
                 scenario,
                 seed,

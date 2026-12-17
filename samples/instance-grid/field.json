@@ -2,6 +2,7 @@
   "version": 1,
   "id": "field",
   "script": "field.rhai",
+  "presentation_capacity": 8,
   "required": [
     "marker",
     "ui-field"

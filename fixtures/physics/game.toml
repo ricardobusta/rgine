@@ -1,0 +1,19 @@
+version = 1
+name = "Physics transitions"
+description = "Follow a character through a trigger and a falling ball to first contact."
+entry = "gate"
+save_id = "rgine.physics-contract"
+actions = ["invalid", "save"]
+
+[scenes]
+gate = "gate.json"
+drop = "drop.json"
+
+[assets.ui-gate]
+path = "gate.html"
+
+[assets.ui-drop]
+path = "drop.html"
+
+[tests]
+crossing = "crossing.json"

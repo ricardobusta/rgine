@@ -42,6 +42,10 @@ impl Offscreen {
         self.renderer.instance_upload_bytes
     }
 
+    pub fn skin_upload_bytes(&self) -> u64 {
+        self.renderer.skin_upload_bytes
+    }
+
     pub fn timestamps_supported(&self) -> bool {
         self.readback.is_some()
     }

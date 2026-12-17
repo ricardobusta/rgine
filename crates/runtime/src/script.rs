@@ -14,6 +14,14 @@ pub struct Script {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Changes {
+    #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
+    #[serde(default)]
+    pub physics: crate::physics_scene::Commands,
+    #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
+    #[serde(default)]
+    pub save_physics: bool,
+    #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
+    pub(crate) restore_physics: Option<Value>,
     pub state: Value,
     pub stream: Option<Vec<String>>,
     #[serde(default)]
@@ -24,14 +32,21 @@ pub struct Changes {
     pub sprites: Vec<[i32; 6]>,
     #[serde(default)]
     pub poses: std::collections::BTreeMap<String, [f64; 4]>,
+    #[serde(default)]
+    pub active: std::collections::BTreeMap<String, bool>,
     pub camera: Option<[f64; 5]>,
     pub checkpoint: Option<Value>,
     pub scene: Option<String>,
     pub sound: Option<String>,
+    pub spatial_sound: Option<Value>,
+    #[serde(default)]
+    pub services: Vec<crate::ServiceRequest>,
+    #[serde(default)]
+    pub(crate) present: Vec<crate::presentation_pool::PresentationCue>,
 }
 
 impl Script {
-    pub fn compile(source: &str) -> Result<Self> {
+    fn engine() -> Engine {
         let mut engine = Engine::new();
         engine
             .set_max_operations(60_000)
@@ -43,6 +58,11 @@ impl Script {
             .disable_symbol("eval")
             .on_print(|_| {})
             .on_debug(|_, _, _| {});
+        engine
+    }
+
+    pub fn compile(source: &str) -> Result<Self> {
+        let engine = Self::engine();
         let ast = engine.compile(source).map_err(|e| anyhow!("{e}"))?;
         ensure!(
             ast.iter_functions()
@@ -71,4 +91,10 @@ impl Script {
         );
         Ok(result)
     }
+}
+
+pub fn compact_script(source: &str) -> Result<String> {
+    Script::engine()
+        .compact_script(source)
+        .map_err(|e| anyhow!("{e}"))
 }

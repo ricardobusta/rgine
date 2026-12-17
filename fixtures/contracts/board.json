@@ -3,6 +3,7 @@
   "version": 1,
   "script": "board.rhai",
   "required": ["ui-board", "click"],
+  "streamed": ["spatial-tone"],
   "ambient": [0.004,0.006,0.010],
   "data": {
     "level": "world_01_level_01",

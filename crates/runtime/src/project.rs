@@ -11,6 +11,8 @@ use std::sync::Arc;
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub version: u32,
+    #[serde(default, skip_serializing_if = "crate::ServiceConfig::is_empty")]
+    pub services: crate::ServiceConfig,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset_budget_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -23,13 +25,23 @@ pub struct Manifest {
     pub description: String,
     pub entry: String,
     pub actions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<crate::InputSettings>,
     pub scenes: BTreeMap<String, String>,
     #[serde(default)]
     pub prefabs: BTreeMap<String, String>,
     #[serde(default)]
     pub assets: BTreeMap<String, Asset>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_import: Option<ModelImport>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub audio_cues: BTreeMap<String, crate::AudioCue>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub cook: BTreeMap<CookTarget, CookProfile>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub budgets: BTreeMap<CookTarget, BuildBudget>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub build_profiles: BTreeMap<String, crate::BuildProfile>,
     #[serde(default)]
     pub tests: BTreeMap<String, String>,
 }
@@ -69,6 +81,21 @@ pub struct Asset {
     pub dependencies: Vec<String>,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ModelImport {
+    pub blender_version: String,
+    pub sources: BTreeMap<String, ModelSource>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ModelSource {
+    pub path: String,
+    #[serde(default)]
+    pub dependencies: Vec<String>,
+}
+
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]
@@ -90,20 +117,48 @@ pub enum PngCompression {
     High,
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum TextureFormat {
+    Ktx2,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum TextureFallback {
+    Png,
+}
+
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct CookProfile {
     pub png_max_edge: Option<u32>,
     pub png_compression: Option<PngCompression>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub texture_format: Option<TextureFormat>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub texture_fallback: Option<TextureFallback>,
     pub wav_max_hz: Option<u32>,
     pub wav_mono: bool,
     pub wav_bits: Option<u8>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct BuildBudget {
+    /// Maximum sum of file lengths in a published package before compression.
+    pub max_uncompressed_bytes: Option<u64>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Scene {
+    #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub physics: Option<crate::physics_scene::PhysicsScene>,
     pub version: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub presentation_capacity: usize,
     pub id: String,
     pub script: String,
     #[serde(default)]
@@ -155,6 +210,14 @@ pub struct Scene {
     pub streamed: Vec<String>,
     #[serde(default)]
     pub entities: Vec<Entity>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub skeletons: BTreeMap<String, crate::Skeleton>,
+    #[serde(skip)]
+    pub(crate) rigs: BTreeMap<String, crate::animation::Rig>,
+}
+
+fn is_zero(value: &usize) -> bool {
+    *value == 0
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
@@ -213,6 +276,14 @@ pub struct Entity {
     pub parent: Option<String>,
     #[serde(default)]
     pub components: Components,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skin: Option<crate::Skin>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub foot_ik: Vec<crate::FootIk>,
+    #[serde(skip)]
+    pub skin_weights: Vec<crate::VertexWeights>,
+    #[serde(skip)]
+    pub(crate) foot_chains: Vec<crate::foot_ik::Chain>,
 }
 
 #[derive(Clone, Default, Debug, Serialize, Deserialize, JsonSchema)]
@@ -222,12 +293,22 @@ pub struct Components {
     pub color: Option<[u8; 3]>,
     pub solid: Option<bool>,
     pub asset: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lod: Vec<MeshLod>,
     #[serde(default)]
     pub material: Material,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pbr: Option<Pbr>,
     #[serde(default)]
     pub properties: BTreeMap<String, Value>,
+}
+
+/// Alternate render mesh selected at or beyond a world-space camera distance.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MeshLod {
+    pub distance: f32,
+    pub asset: String,
 }
 
 /// Scalar metallic-roughness model for solid surfaces.
@@ -282,9 +363,23 @@ type BlobReader = Box<dyn Fn(blake3::Hash) -> Result<Arc<[u8]>>>;
 #[derive(Serialize, Deserialize)]
 pub struct StreamIndex {
     pub files: BTreeMap<String, String>,
+    #[serde(
+        default,
+        rename = "portableFiles",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub portable_files: BTreeMap<String, String>,
     pub grids: BTreeMap<String, [u32; 2]>,
     #[serde(default, rename = "materialGrids")]
     pub material_grids: BTreeMap<String, [u32; 2]>,
+}
+
+impl StreamIndex {
+    fn portable_hash(&self, path: &str) -> Option<&String> {
+        self.portable_files
+            .get(path)
+            .or_else(|| self.files.get(path))
+    }
 }
 
 pub struct Project {
@@ -307,7 +402,21 @@ pub fn schemas() -> Value {
         "prefab": schema_for!(Components),
         "scenario": schema_for!(Scenario),
         "input": schema_for!(Input),
+        "inputSettings": schema_for!(crate::InputSettings),
+        "serviceRequest": schema_for!(crate::ServiceRequest),
+        "serviceResult": schema_for!(crate::ServiceResult),
+        "entityActivation": schema_for!(std::collections::BTreeMap<String, bool>),
+        "presentationCue": schema_for!(crate::presentation_pool::PresentationCue),
+        "audioCue": schema_for!(crate::AudioCue),
+        "buildProfile": schema_for!(crate::BuildProfile),
+        "modelImport": schema_for!(ModelImport),
+        "spatialSound": schema_for!(crate::SpatialSound),
     })
+}
+
+#[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
+pub fn physics_checkpoint_schema() -> Value {
+    json!(schema_for!(crate::physics_scene::Checkpoint))
 }
 
 pub(crate) fn valid_id(id: &str) -> bool {
@@ -417,6 +526,9 @@ fn resolve_entities(scene: &mut Scene, prefabs: &BTreeMap<String, Components>) -
             components.color = components.color.or(base.color);
             components.solid = components.solid.or(base.solid);
             components.asset = components.asset.clone().or_else(|| base.asset.clone());
+            if components.lod.is_empty() {
+                components.lod.clone_from(&base.lod);
+            }
             components.pbr = components.pbr.or(base.pbr);
             if components.material == Material::VertexColor {
                 components.material = base.material;
@@ -466,10 +578,17 @@ impl Project {
         index: &StreamIndex,
         mut read: impl FnMut(blake3::Hash) -> Result<Arc<[u8]>>,
     ) -> Result<Self> {
+        for (path, hash) in &index.portable_files {
+            ensure!(
+                path.ends_with(".png") && index.files.contains_key(path),
+                "invalid portable texture entry {path}"
+            );
+            blake3::Hash::from_hex(hash)
+                .with_context(|| format!("invalid portable digest for {path}"))?;
+        }
         Self::read_indexed(None, Some(index), |path| {
             let digest = index
-                .files
-                .get(path)
+                .portable_hash(path)
                 .with_context(|| format!("missing document {path}"))?;
             read(blake3::Hash::from_hex(digest)?)
         })
@@ -641,7 +760,28 @@ impl Project {
         let manifest: Manifest =
             toml::from_str(std::str::from_utf8(&load("game.toml")?)?).context("game.toml")?;
         ensure!(manifest.version == 1, "unsupported game.toml version");
+        if let Some(import) = &manifest.model_import {
+            ensure!(
+                index.is_none(),
+                "model import settings cannot be shipped in a runtime bundle"
+            );
+            for source in import.sources.values() {
+                for path in std::iter::once(&source.path).chain(&source.dependencies) {
+                    load(path)?;
+                }
+            }
+        }
+        for (target, budget) in &manifest.budgets {
+            ensure!(
+                budget.max_uncompressed_bytes != Some(0),
+                "game.toml: {target:?} max_uncompressed_bytes budget must be positive"
+            );
+        }
         for (target, profile) in &manifest.cook {
+            ensure!(
+                profile.texture_format.is_some() == profile.texture_fallback.is_some(),
+                "game.toml: {target:?} texture_format and texture_fallback must be set together"
+            );
             ensure!(
                 profile.png_max_edge.is_none_or(|n| (1..=8192).contains(&n)),
                 "game.toml: {target:?} png_max_edge must be in [1,8192]"
@@ -674,10 +814,20 @@ impl Project {
             manifest.entry
         );
         check_names(manifest.actions.iter())?;
+        if let Some(input) = &manifest.input {
+            input.resolve(&manifest.actions)?;
+        }
         check_names(manifest.tests.keys())?;
         check_names(manifest.scenes.keys())?;
         check_names(manifest.prefabs.keys())?;
         check_names(manifest.assets.keys())?;
+        for (name, profile) in &manifest.build_profiles {
+            profile.validate(name)?;
+        }
+        check_names(manifest.audio_cues.keys())?;
+        for (id, cue) in &manifest.audio_cues {
+            cue.validate(id, &manifest.assets)?;
+        }
         for (id, asset) in &manifest.assets {
             dependencies(&manifest.assets, id)?;
             if index.is_some() {
@@ -712,6 +862,16 @@ impl Project {
                 scene.version == 1 && scene.id == *id,
                 "{path}: expected scene {id} version 1"
             );
+            ensure!(
+                scene.presentation_capacity <= crate::presentation_pool::MAX_SCENE_CUES,
+                "{path}: presentation_capacity must be in [0,64]"
+            );
+            #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
+            if let Some(physics) = &scene.physics {
+                physics
+                    .validate()
+                    .with_context(|| format!("{path}: physics"))?;
+            }
             let light = scene.lighting;
             ensure!(
                 light
@@ -769,6 +929,128 @@ impl Project {
                 "{path}: invalid light direction"
             );
             resolve_entities(&mut scene, &prefabs).with_context(|| path.clone())?;
+            for entity in &scene.entities {
+                let lod = &entity.components.lod;
+                if lod.is_empty() {
+                    continue;
+                }
+                ensure!(
+                    entity.movable && entity.skin.is_none() && lod.len() <= 4,
+                    "{path}: LOD for {} requires an unskinned movable mesh and at most four alternatives",
+                    entity.id
+                );
+                let mut seen = BTreeSet::new();
+                seen.extend(entity.components.asset.iter().map(String::as_str));
+                let mut previous = 0.;
+                for level in lod {
+                    ensure!(
+                        level.distance > previous && level.distance <= 1.0e6,
+                        "{path}: LOD distances for {} must increase and be in (0,1000000]",
+                        entity.id
+                    );
+                    previous = level.distance;
+                    ensure!(
+                        seen.insert(&level.asset)
+                            && manifest
+                                .assets
+                                .get(&level.asset)
+                                .is_some_and(|asset| asset.path.ends_with(".rgm")),
+                        "{path}: LOD asset {} for {} must be a distinct registered mesh",
+                        level.asset,
+                        entity.id
+                    );
+                    if !scene.required.contains(&level.asset) {
+                        scene.required.push(level.asset.clone());
+                    }
+                }
+            }
+            ensure!(
+                scene
+                    .skeletons
+                    .values()
+                    .map(|s| s.joints.len())
+                    .sum::<usize>()
+                    <= crate::animation::MAX_JOINTS,
+                "{path}: scene joint limit exceeded"
+            );
+            for (name, skeleton) in &scene.skeletons {
+                ensure!(valid_id(name), "{path}: invalid skeleton ID {name:?}");
+                scene.rigs.insert(
+                    name.clone(),
+                    crate::animation::Rig::compile(skeleton)
+                        .with_context(|| format!("{path}: skeleton {name}"))?,
+                );
+            }
+            let mut skinned_vertices = 0;
+            let has_ground_world = {
+                #[cfg(feature = "physics-3d")]
+                {
+                    matches!(
+                        scene.physics,
+                        Some(crate::physics_scene::PhysicsScene::Three { .. })
+                    )
+                }
+                #[cfg(not(feature = "physics-3d"))]
+                {
+                    false
+                }
+            };
+            ensure!(
+                scene
+                    .entities
+                    .iter()
+                    .map(|entity| entity.foot_ik.len())
+                    .sum::<usize>()
+                    <= 64,
+                "{path}: scene foot IK chain limit exceeded"
+            );
+            for entity in &mut scene.entities {
+                ensure!(
+                    entity.foot_ik.is_empty() || (entity.skin.is_some() && has_ground_world),
+                    "{path}: foot IK on {} requires a skinned mesh and 3D physics",
+                    entity.id
+                );
+                if let Some(skin) = &entity.skin {
+                    let mesh_path = entity
+                        .components
+                        .asset
+                        .as_ref()
+                        .and_then(|id| manifest.assets.get(id))
+                        .map(|asset| asset.path.as_str())
+                        .filter(|path| path.ends_with(".rgm"));
+                    ensure!(
+                        entity.movable && mesh_path.is_some(),
+                        "{path}: skin on {} requires a movable mesh",
+                        entity.id
+                    );
+                    skinned_vertices += skin.weights.len();
+                    ensure!(
+                        skinned_vertices <= crate::animation::MAX_SKIN_VERTICES,
+                        "{path}: scene skin vertex limit exceeded"
+                    );
+                    let rig = scene
+                        .rigs
+                        .get(&skin.skeleton)
+                        .with_context(|| format!("{path}: unknown skeleton {}", skin.skeleton))?;
+                    entity.skin_weights = rig
+                        .weights(skin)
+                        .with_context(|| format!("{path}: skin on {}", entity.id))?;
+                    entity.foot_chains = crate::foot_ik::compile(
+                        &entity.foot_ik,
+                        rig,
+                        &scene.skeletons[&skin.skeleton],
+                    )
+                    .with_context(|| format!("{path}: foot IK on {}", entity.id))?;
+                    if index.is_none() {
+                        let count = crate::Mesh::vertex_count(&load(mesh_path.unwrap())?)?;
+                        ensure!(
+                            count == skin.weights.len(),
+                            "{path}: one skin weight record required per mesh vertex on {}",
+                            entity.id
+                        );
+                    }
+                }
+            }
             for entity in &scene.entities {
                 if let Some(pbr) = entity.components.pbr {
                     let mesh = entity
@@ -989,8 +1271,7 @@ impl Project {
                 if !sources.contains_key(&asset.path) {
                     deferred.insert(asset.path.clone());
                     let value = index
-                        .files
-                        .get(&asset.path)
+                        .portable_hash(&asset.path)
                         .with_context(|| format!("missing bundle entry {}", asset.path))?;
                     source_hashes.insert(asset.path.clone(), blake3::Hash::from_hex(value)?);
                 }
@@ -1004,8 +1285,7 @@ impl Project {
             if let Some(index) = index {
                 ensure!(
                     index
-                        .files
-                        .get(path)
+                        .portable_hash(path)
                         .is_some_and(|s| s == digest.to_hex().as_str()),
                     "content hash mismatch for {path}"
                 );
@@ -1028,9 +1308,45 @@ impl Project {
         })
     }
 
+    /// One player runs every registered scene, including deferred scenes.
+    pub fn web_features(&self) -> &'static str {
+        #[cfg(feature = "physics-2d")]
+        let two = self.scenes.values().any(|scene| {
+            matches!(
+                scene.physics,
+                Some(crate::physics_scene::PhysicsScene::Two { .. })
+            )
+        });
+        #[cfg(not(feature = "physics-2d"))]
+        let two = false;
+        #[cfg(feature = "physics-3d")]
+        let three = self.scenes.values().any(|scene| {
+            matches!(
+                scene.physics,
+                Some(crate::physics_scene::PhysicsScene::Three { .. })
+            )
+        });
+        #[cfg(not(feature = "physics-3d"))]
+        let three = false;
+        match (two, three) {
+            (false, false) => "",
+            (true, false) => "physics-2d",
+            (false, true) => "physics-3d",
+            (true, true) => "physics-2d,physics-3d",
+        }
+    }
+
+    pub fn web_build_command(&self) -> String {
+        match self.web_features() {
+            "" => "tools/build-web".to_owned(),
+            features => format!("tools/build-web {features}"),
+        }
+    }
+
     pub fn guide(&self) -> String {
+        let build = self.web_build_command();
         format!(
-            "# {}\n\n{}\n\nEntry scene: {}. Actions: {}.\nScenes: {}.\nPrefabs: {}.\nAssets: {}.\nScenarios: {}.\n\n## Agent workflow\n\n- Read `rgine://project/schemas` and inspect the project with `project_inspect`. Use its `assets`, `prefabs`, `tests`, `scenes/ID`, `prefabs/ID`, `assets/ID`, and `tests/ID` views to find content and fixtures.\n- Read a registered gameplay script or `ui-*` HTML file with `project_read_source` before changing it. Use `project_plan_source` and `project_apply_source` for source edits. For entity collections, parenting, lighting or coordinated changes, inspect `source-scenes/ID` for local positions and overrides, then use `project_plan_batch` and `project_apply_batch` with the same batch and both returned revisions. `scenes/ID` shows world positions and inherited components. Use `project_plan_edit` and `project_apply_edit` for scene JSON fields, or `project_plan_prefab_edit` and `project_apply_prefab_edit` for prefab component fields. Apply the exact planned revision and a unique operation ID.\n- Start a preview with `preview_start`, reload validated changes with `preview_reload`, and check the returned `appliedRevision`. Use `preview_snapshot` to inspect state and `preview_input` or `preview_step` to advance the simulation. Verify the changed behavior. Refresh cached scene parameters from `event.data` on both `enter` and `reload` in Rhai.\n- For a separate playable browser session, run `rgine --project PATH preview` from the engine checkout after `tools/build-web`. The tab automatically reloads saved changes.\n- Run each relevant named scenario with `test_run`. Pass its optional `target` to replay cooked content in the native simulator and inspect `bundleReads` and `bundleStreaming` for read and decode timings, peak staging bytes and outstanding transfers. Use `profile_run` for a repeatable CPU or optional render profile.\n- Inspect the manifest's cook settings and use `asset_cook` with a target from `cookTargets` to prepare the bundle and compare asset bytes. `bootstrapBytes` covers the initial content set.\n- For long runs, submit `job_start` with the inspected revision, a fresh operation ID and a test, profile or cook task. Use `build_export` for a web-static or itch-html5-zip target and explicit development or release profile. Poll `job_status` by jobId until terminal. Request `job_cancel` to stop early. Read the successful build result’s `manifestUri` to verify the exported revision.\n\nFrom the project folder, run `rgine validate`, then `rgine test --scenario NAME`. Use `rgine://project/capabilities` to check the available runner, export and profiling features.\n",
+            "# {}\n\n{}\n\nEntry scene: {}. Actions: {}.\nScenes: {}.\nPrefabs: {}.\nAssets: {}.\nScenarios: {}.\n\n## Agent workflow\n\n- Read `rgine://project/schemas` and inspect the project with `project_inspect`. Use its `assets`, `prefabs`, `tests`, `scenes/ID`, `prefabs/ID`, `assets/ID`, and `tests/ID` views to find content and fixtures.\n- Read a registered gameplay script or `ui-*` HTML file with `project_read_source` before changing it. Use `project_plan_source` and `project_apply_source` for source edits. For entity collections, parenting, lighting or coordinated changes, inspect `source-scenes/ID` for local positions and overrides, then use `project_plan_batch` and `project_apply_batch` with the same batch and both returned revisions. `scenes/ID` shows world positions and inherited components. Use `project_plan_edit` and `project_apply_edit` for scene JSON fields, or `project_plan_prefab_edit` and `project_apply_prefab_edit` for prefab component fields. Apply the exact planned revision and a unique operation ID.\n- Start a preview with `preview_start`, reload validated changes with `preview_reload`, and check the returned `appliedRevision`. Use `preview_snapshot` to inspect state and `preview_input` or `preview_step` to advance the simulation. Verify the changed behavior. Refresh cached scene parameters from `event.data` on both `enter` and `reload` in Rhai.\n- For a separate playable browser session, run `rgine --project PATH preview` from the engine checkout after `{build}`. The tab automatically reloads compatible changes. For physics, read `physicsCommands` in the schemas resource and inspect `event.physics` in Rhai. Return commands only while `event.physics.active` is true. Restart the active scene after editing its physics declaration.\n- Run each relevant named scenario with `test_run`. Pass its optional `target` to replay cooked content in the native simulator and inspect `bundleReads` and `bundleStreaming` for read and decode timings, peak staging bytes and outstanding transfers. Use `profile_run` for a repeatable CPU or optional render profile.\n- Inspect the manifest's cook settings and use `asset_cook` with a target from `cookTargets` to prepare the bundle and compare asset bytes. `bootstrapBytes` covers the initial content set.\n- For long runs, submit `job_start` with the inspected revision, a fresh operation ID and a test, profile or cook task. Use `build_export` for a web-static or itch-html5-zip target and explicit development or release profile. Poll `job_status` by jobId until terminal. Request `job_cancel` to stop early. Read the successful build result’s `manifestUri` to verify the exported revision.\n\nFrom the project folder, run `rgine validate`, then `rgine test --scenario NAME`. Use `rgine://project/capabilities` to check the available runner, export and profiling features.\n",
             self.manifest.name,
             self.manifest.description,
             self.manifest.entry,
@@ -1060,6 +1376,9 @@ impl Project {
     pub fn cook(&self) -> Result<(Manifest, Sources)> {
         let mut manifest = self.manifest.clone();
         manifest.cook.clear();
+        manifest.budgets.clear();
+        manifest.build_profiles.clear();
+        manifest.model_import = None;
         manifest.tests.clear();
         let mut used = BTreeSet::new();
         for scene in self.scenes.values() {
@@ -1068,6 +1387,13 @@ impl Project {
             }
         }
         manifest.assets.retain(|key, _| used.contains(key));
+        manifest.audio_cues.retain(|_, cue| {
+            self.scenes.values().any(|scene| {
+                cue.clips
+                    .iter()
+                    .all(|clip| scene.required.contains(clip) || scene.streamed.contains(clip))
+            })
+        });
         manifest.prefabs.retain(|key, _| {
             self.scenes.values().any(|scene| {
                 scene

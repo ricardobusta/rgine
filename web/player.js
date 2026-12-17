@@ -1,13 +1,14 @@
 import init, { Player } from "./rgine_render.js";
 import {openSaves} from "./saves.js";
 import {validateControls, virtualControls} from "./controls.js";
-import {prepare, transfer} from "./stream.js";
+import {openMedia, plaintextAddress, prepare, transfer} from "./stream.js";
 
 const canvas = document.querySelector("canvas");
 const hud = document.querySelector("main");
 const status = document.querySelector("#status");
 const allowedTags = new Set("div section span button strong em br p h1 h2 h3 small label output style".split(" "));
-const allowedAttributes = new Set("style class data-action data-bind data-capture data-release data-visible data-move data-stick data-deadzone data-button data-look data-l10n data-locale aria-label aria-live role".split(" "));
+const allowedAttributes = new Set("style class data-action data-bind data-capture data-release data-visible data-move data-stick data-deadzone data-button data-look data-l10n data-locale data-presentation data-fake-reward aria-label aria-live role".split(" "));
+const fakeRewardStatuses = new Set(["accepted", "confirmed", "cancelled", "closed", "failed", "unavailable"]);
 
 function parseHud(bytes, actions, localization) {
     const template = document.createElement("template");
@@ -24,6 +25,10 @@ function parseHud(bytes, actions, localization) {
             if (!localization?.locales[node.dataset.locale]) {
                 throw Error("HUD selects an unavailable locale " + node.dataset.locale);
             }
+        }
+        if (node.hasAttribute("data-fake-reward") &&
+            (node.localName !== "button" || !fakeRewardStatuses.has(node.dataset.fakeReward))) {
+            throw Error("Invalid fake reward button");
         }
     }
     validateControls(template.content, actions);
@@ -80,6 +85,27 @@ async function start() {
     const gl = new URL(location.href).searchParams.get("backend") === "webgl2";
     const game = await prepare(project,project.stream.bootstrap,validateMedia,
         (files,index,decoded)=>Player.start(canvas,files,42,gl,index,!!project.livePreview,decoded));
+    let spritePath, spriteTransfer;
+    function streamSpriteTexture() {
+        if (!project.spriteTextures) return;
+        const path = game.sprite_texture_path();
+        if (spritePath === path) return;
+        spritePath = path;
+        spriteTransfer?.abort();
+        const hash = project.spriteTextures[path];
+        if (!path || !/^[0-9a-f]{64}$/.test(hash)) return;
+        const controller = new AbortController();
+        spriteTransfer = controller;
+        fetch("./" + hash, {signal:controller.signal}).then(response=>{
+            if (!response.ok) throw Error("Sprite texture fetch failed");
+            return response.arrayBuffer();
+        }).then(bytes=>openMedia(project,hash,new Uint8Array(bytes))).then(bytes=>{
+            if (!controller.signal.aborted)
+                game.supply_sprite_texture(path,plaintextAddress(project,hash),bytes);
+        }).catch(error=>{
+            if (!controller.signal.aborted) console.warn("Using portable sprite texture",error);
+        });
+    }
     let pending, reloading = false;
     const lifecycle = [];
     function advance(input) {
@@ -96,7 +122,7 @@ async function start() {
             });
         }
     }
-    let saves;
+    let saves, checkpointWritable = false;
     function saveError(error) {
         console.warn("Browser save storage unavailable", error);
         canvas.dataset.save = "unavailable";
@@ -109,12 +135,23 @@ async function start() {
         }
         warning.textContent = "Progress or settings cannot be saved";
     }
+    async function saveCheckpoint(payload) {
+        if (!checkpointWritable || !payload) return;
+        canvas.dataset.save = "pending";
+        try {
+            await saves.checkpoint(payload);
+            canvas.dataset.save = "saved";
+        } catch (error) { saveError(error); }
+    }
     if (project.saveId) {
         try {
-            const store = await openSaves(project.saveId);
-            saves = store;
-            if (project.localization) {
-                const preference = await store.migrate("locale", 2, (version,payload) => {
+            saves = await openSaves(project.saveId);
+        } catch (error) { saveError(error); }
+    }
+    if (saves) {
+        if (project.localization) {
+            try {
+                const preference = await saves.migrate("locale", 2, (version,payload) => {
                     if (version === 0) return {tag:project.localization.default};
                     if (version === 1) {
                         return {tag:typeof payload === "string" && project.localization.locales[payload]
@@ -125,9 +162,17 @@ async function start() {
                 if (!queryLocale && project.localization.locales[preference.payload?.tag]) {
                     selectedLocale = preference.payload.tag;
                 }
+            } catch (error) { saveError(error); }
+        }
+        try {
+            const payload = await saves.loadCheckpoint();
+            if (payload !== undefined && await advance({saved:payload}) === false) {
+                throw new Error("Checkpoint restore was cancelled");
             }
-            const record = await store.load("checkpoint");
-            if (record) await advance({saved:record.payload});
+            checkpointWritable = true;
+            if (payload !== undefined) {
+                await saveCheckpoint(JSON.parse(game.snapshot()).checkpoint);
+            }
         } catch (error) { saveError(error); }
     }
     canvas.dataset.backend = game.backend();
@@ -142,7 +187,10 @@ async function start() {
         return false;
     }
     const actions = new Set();
+    const serviceCallbacks = [];
+    let pendingReward;
     const decodedSounds = new Map();
+    const spatialSources = new Map();
     const controls = virtualControls(hud, action, activateAudio);
     const pointers = [];
     const look = [0, 0];
@@ -152,6 +200,11 @@ async function start() {
     let scene;
     let lastTime = performance.now();
     let accumulated = 0;
+    let inputMenu;
+    if (project.inputBindings) {
+        const {inputSettings} = await import("./input-settings.js");
+        inputMenu = await inputSettings(project.inputBindings, saves, clearInput);
+    }
 
     let pointerScale = 1;
     function resize() {
@@ -189,8 +242,7 @@ async function start() {
         audio ??= new AudioContext();
         if (audio.state === "suspended") audio.resume().catch(fail);
     }
-    async function playSound(id) {
-        if (!audio || !id) return;
+    function decodedSound(id, cache = true) {
         const bytes = game.payload(id);
         if (!bytes) throw Error("Missing audio payload "+id);
         const path = project.assets[id]?.path;
@@ -198,35 +250,129 @@ async function start() {
         let decoded = decodedSounds.get(id);
         if (decoded?.hash !== hash) {
             decoded = {hash, buffer:audio.decodeAudioData(bytes.slice().buffer)};
-            decodedSounds.set(id,decoded);
+            if (cache) decodedSounds.set(id,decoded);
         }
+        return decoded;
+    }
+    async function playSound(id, playback) {
+        if (!audio || !id) return;
+        const decoded = decodedSound(id, !playback);
+        const revision = project.revision;
         const buffer = await decoded.buffer;
-        if (decodedSounds.get(id) !== decoded) return;
+        if (playback ? revision !== project.revision : decodedSounds.get(id) !== decoded) return;
         const source = audio.createBufferSource();
         source.buffer = buffer;
-        source.connect(audio.destination);
+        if (playback) {
+            source.playbackRate.value = playback.pitch;
+            const gain = audio.createGain();
+            gain.gain.value = playback.gain;
+            source.connect(gain).connect(audio.destination);
+        } else {
+            source.connect(audio.destination);
+        }
         source.start();
         canvas.dataset.audio = audio.state;
     }
+    function disposeVoice(voice) {
+        if (!voice.source) return;
+        voice.source.onended = null;
+        voice.source.stop();
+        voice.source.disconnect();
+        voice.panner.disconnect();
+        voice.gain.disconnect();
+    }
+    async function startSpatialVoice(voice) {
+        const {asset, id} = voice.mix;
+        const decoded = decodedSound(asset);
+        const original = await decoded.buffer;
+        if (spatialSources.get(id) !== voice || decodedSounds.get(asset) !== decoded) return;
+        if (!decoded.mono) {
+            if (original.numberOfChannels === 1) {
+                decoded.mono = original;
+            } else {
+                const mono = audio.createBuffer(1, original.length, original.sampleRate);
+                const output = mono.getChannelData(0);
+                const left = original.getChannelData(0);
+                const right = original.getChannelData(1);
+                for (let i = 0; i < output.length; i++) output[i] = (left[i] + right[i]) * .5;
+                decoded.mono = mono;
+            }
+        }
+        const source = audio.createBufferSource();
+        const panner = audio.createStereoPanner();
+        const gain = audio.createGain();
+        source.buffer = decoded.mono;
+        panner.pan.value = voice.mix.pan;
+        gain.gain.value = voice.mix.gain;
+        source.connect(panner).connect(gain).connect(audio.destination);
+        Object.assign(voice, {source, panner, gain});
+        source.onended = () => {
+            source.disconnect();
+            panner.disconnect();
+            gain.disconnect();
+            voice.source = undefined;
+        };
+        source.start();
+        canvas.dataset.audio = audio.state;
+    }
+    function syncSpatialAudio(frame) {
+        const seen = new Set();
+        const assets = new Set();
+        for (const mix of frame.audio?.voices ?? []) {
+            seen.add(mix.id);
+            assets.add(mix.asset);
+            const voice = spatialSources.get(mix.id);
+            if (voice) {
+                if (voice.source && mix.pan !== voice.mix.pan) {
+                    voice.panner.pan.setTargetAtTime(mix.pan, audio.currentTime, .01);
+                }
+                if (voice.source && mix.gain !== voice.mix.gain) {
+                    voice.gain.gain.setTargetAtTime(mix.gain, audio.currentTime, .01);
+                }
+                voice.mix = mix;
+            } else if (audio && mix.id === frame.tick) {
+                const voice = {mix};
+                spatialSources.set(mix.id, voice);
+                startSpatialVoice(voice).catch(fail);
+            }
+        }
+        for (const [id, voice] of spatialSources) {
+            if (seen.has(id)) continue;
+            disposeVoice(voice);
+            spatialSources.delete(id);
+            if (!assets.has(voice.mix.asset)) decodedSounds.delete(voice.mix.asset);
+        }
+    }
     window.addEventListener("keydown", event => {
+        if (inputMenu?.open) {
+            inputMenu.keydown(event);
+            return;
+        }
         if (pending) {
             if (event.code==="Escape") pending.abort();
             return;
         }
+        const mapped = inputMenu?.action(event.code);
+        if (mapped) event.preventDefault();
         if (["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(event.code)) event.preventDefault();
         keys.add(event.code);
         if (event.repeat) return;
         activateAudio();
-        const defaults = {KeyE:project.actions.includes("inspect") ? "inspect" : "interact", KeyR:"restart", Enter:"start", Space:"jump"};
-        action(defaults[event.code] ?? event.key);
+        if (inputMenu) action(mapped);
+        else {
+            const defaults = {KeyE:project.actions.includes("inspect") ? "inspect" : "interact", KeyR:"restart", Enter:"start", Space:"jump"};
+            action(defaults[event.code] ?? event.key);
+        }
     });
     window.addEventListener("keyup", event => keys.delete(event.code));
     function clearInput() {
         keys.clear();
         held.clear();
         drags.clear();
+        pointers.length = 0;
         actions.clear();
         controls.clear();
+        inputMenu?.clear();
         look.fill(0);
     }
     window.addEventListener("blur", clearInput);
@@ -251,6 +397,14 @@ async function start() {
         hud.addEventListener(type, event => held.delete(event.pointerId));
     }
     hud.addEventListener("click", event => {
+        const fakeReward = event.target.closest("button[data-fake-reward]");
+        if (fakeReward) {
+            if (pendingReward && serviceCallbacks.length < 16) {
+                serviceCallbacks.push({capability:"rewarded_ads", attempt:pendingReward.attempt,
+                    status:fakeReward.dataset.fakeReward});
+            }
+            return;
+        }
         const locale = event.target.closest("[data-locale]");
         if (locale) {
             selectedLocale = locale.dataset.locale;
@@ -311,6 +465,7 @@ async function start() {
     }
 
     function show(frame) {
+        pendingReward = frame.services?.rewardedAds;
         if (scene !== frame.scene) {
             controls.clear();
             held.clear();
@@ -333,26 +488,26 @@ async function start() {
             const text = String(frame.state[element.dataset.bind] ?? "");
             if (element.textContent !== text) element.textContent = text;
         }
+        for (const element of hud.querySelectorAll("[data-presentation]")) {
+            const text = frame.presentationCue?.text ?? "";
+            if (element.textContent !== text) element.textContent = text;
+        }
     }
 
     function present() {
         const frame = JSON.parse(game.snapshot());
         show(frame);
+        if (frame.audio || spatialSources.size) syncSpatialAudio(frame);
         if (frame.sound) {
             const key = project.revision + ":" + frame.tick + ":" + frame.sound;
             if (key !== lastSoundEvent) {
                 lastSoundEvent = key;
-                playSound(frame.sound).catch(fail);
+                playSound(frame.sound, frame.soundPlayback).catch(fail);
             }
         } else {
             lastSoundEvent = undefined;
         }
-        if (frame.checkpoint && saves) {
-            canvas.dataset.save = "pending";
-            saves.checkpoint(frame.checkpoint).then(() => {
-                canvas.dataset.save = "saved";
-            }).catch(saveError);
-        }
+        void saveCheckpoint(frame.checkpoint);
     }
 
     function step(input) {
@@ -378,6 +533,7 @@ async function start() {
             }
             while (lifecycle.length) await step(lifecycle.shift());
             meter?.begin();
+            const boundMovement = inputMenu?.sample(keys, action);
             accumulated += Math.max(0,Math.min(0.25, (now - lastTime) / 1000));
             lastTime = now;
             while (accumulated >= 1 / 60) {
@@ -385,13 +541,24 @@ async function start() {
                     Number(pressed("KeyD") || pressed("ArrowRight")) - Number(pressed("KeyA") || pressed("ArrowLeft")),
                     Number(pressed("KeyW") || pressed("ArrowUp")) - Number(pressed("KeyS") || pressed("ArrowDown"))
                 ];
+                if (boundMovement) {
+                    const touch = new Set(held.values());
+                    movement[0] = Math.max(-1, Math.min(1, boundMovement[0]
+                        + Number(touch.has("KeyD") || touch.has("ArrowRight"))
+                        - Number(touch.has("KeyA") || touch.has("ArrowLeft"))));
+                    movement[1] = Math.max(-1, Math.min(1, boundMovement[1]
+                        + Number(touch.has("KeyW") || touch.has("ArrowUp"))
+                        - Number(touch.has("KeyS") || touch.has("ArrowDown"))));
+                }
                 controls.sample(movement, look);
-                if (keys.has("Space") && hud.querySelector('[data-button="hold"][data-action="jump"]:not([hidden])')) action("jump");
+                if ((inputMenu ? inputMenu.held("jump") : keys.has("Space"))
+                    && hud.querySelector('[data-button="hold"][data-action="jump"]:not([hidden])')) action("jump");
                 if (hud.querySelector("[data-look]:not([hidden])")) {
                     look[0] += movement[0] * 1.5;
                     look[1] += movement[1] * 1.5;
                 }
-                const loading = step({actions:[...actions], movement, look,
+                const services = serviceCallbacks.length ? serviceCallbacks.splice(0) : undefined;
+                const loading = step({actions:[...actions], movement, look, services,
                     pointer:pointers.shift(), viewport, calendar:Math.floor(Date.now()/1000)});
                 viewport = undefined;
                 look.fill(0);
@@ -400,6 +567,7 @@ async function start() {
                 if (loading) await loading;
             }
             meter?.beforeRender(scene);
+            streamSpriteTexture();
             game.draw(canvas.width, canvas.height);
             meter?.end(now);
             requestAnimationFrame(draw);
@@ -414,6 +582,9 @@ async function start() {
         watch(project, status, async candidate => {
             if (pending) return false;
             if (candidate.saveId !== project.saveId) throw Error("Refresh the page to switch save storage");
+            if (JSON.stringify(candidate.inputBindings) !== JSON.stringify(project.inputBindings)) {
+                throw Error("Refresh the page to change default controls");
+            }
             const layout = doc => doc.files[doc.assets["ui-" + scene]?.path];
             const changed = layout(project) !== layout(candidate);
             const paths = candidate.stream.documents.filter(name=>candidate.files[name]!==project.files[name] ||
@@ -431,7 +602,9 @@ async function start() {
             meter.reset();
             document.title = project.name;
             if (changed) scene = undefined;
-            show(JSON.parse(game.snapshot()));
+            const frame = JSON.parse(game.snapshot());
+            show(frame);
+            if (spatialSources.size) syncSpatialAudio(frame);
             return true;
         });
     }

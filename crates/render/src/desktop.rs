@@ -1,0 +1,106 @@
+use super::*;
+use std::sync::Arc;
+use winit::window::Window;
+
+pub struct DesktopSurface {
+    window: Arc<Window>,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    renderer: Renderer,
+    pub adapter: String,
+    pub backend: String,
+}
+
+impl DesktopSurface {
+    pub fn new(window: Arc<Window>) -> Result<Self> {
+        if cfg!(target_os = "windows") {
+            return match Self::with_backend(&window, wgpu::Backends::VULKAN) {
+                Ok(surface) => Ok(surface),
+                Err(vulkan) => Self::with_backend(&window, wgpu::Backends::DX12).map_err(|dx12|
+                    anyhow::anyhow!("could not initialize Windows graphics (Vulkan: {vulkan:#}; Direct3D 12: {dx12:#})")
+                ),
+            };
+        }
+        let backend = if cfg!(target_os = "macos") {
+            wgpu::Backends::METAL
+        } else {
+            wgpu::Backends::VULKAN
+        };
+        Self::with_backend(&window, backend)
+    }
+
+    fn with_backend(window: &Arc<Window>, backends: wgpu::Backends) -> Result<Self> {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends,
+            ..Default::default()
+        });
+        let surface = instance.create_surface(window.clone())?;
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            compatible_surface: Some(&surface),
+            ..Default::default()
+        }))?;
+        let extent = window.inner_size();
+        let (width, height) = (extent.width.max(1), extent.height.max(1));
+        let mut config = surface
+            .get_default_config(&adapter, width, height)
+            .ok_or_else(|| anyhow::anyhow!("no compatible desktop surface format"))?;
+        config.present_mode = wgpu::PresentMode::Fifo;
+        let size = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        let renderer = pollster::block_on(Renderer::new(&adapter, config.format, size, false))?;
+        surface.configure(&renderer.device, &config);
+        let info = adapter.get_info();
+        Ok(Self {
+            window: window.clone(),
+            surface,
+            config,
+            renderer,
+            adapter: info.name,
+            backend: format!("{:?}", info.backend),
+        })
+    }
+
+    pub fn window(&self) -> &Window {
+        &self.window
+    }
+
+    pub fn draw(&mut self, game: &Session) -> Result<bool> {
+        let extent = self.window.inner_size();
+        if extent.width == 0 || extent.height == 0 {
+            return Ok(false);
+        }
+        if extent.width != self.config.width || extent.height != self.config.height {
+            self.config.width = extent.width;
+            self.config.height = extent.height;
+            self.reconfigure();
+        }
+        let image = match self.surface.get_current_texture() {
+            Ok(image) => image,
+            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+                self.reconfigure();
+                return Ok(false);
+            }
+            Err(wgpu::SurfaceError::Timeout) => return Ok(false),
+            Err(error) => return Err(error.into()),
+        };
+        let view = image.texture.create_view(&Default::default());
+        let commands = self.renderer.draw(game, &view, None);
+        self.renderer.queue.submit([commands.finish()]);
+        image.present();
+        Ok(true)
+    }
+
+    fn reconfigure(&mut self) {
+        self.surface.configure(&self.renderer.device, &self.config);
+        let size = wgpu::Extent3d {
+            width: self.config.width,
+            height: self.config.height,
+            depth_or_array_layers: 1,
+        };
+        self.renderer.size = size;
+        self.renderer.depth = Renderer::make_depth(&self.renderer.device, size);
+    }
+}
