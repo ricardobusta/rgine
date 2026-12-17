@@ -60,6 +60,9 @@ open questions and assumptions in [the interview](docs/interview.md).
   game with configurable base dimensions, aspect policy and integer scaling.
   Preserve keyboard, mouse, multi-touch, virtual sticks and buttons, responsive
   layout and safe areas. Keep genre samples small and the showcase full resolution.
+- Add reusable UI controls and layout primitives to the engine when a game
+  first needs them. Keep game styling and rules in the project. Use standalone
+  engine tests for the shared behavior.
 - Keep scenes, lighting, required assets and streamed dependencies explicit.
   Release unused CPU and GPU resources on scene changes and dynamic unload.
   Retain assets only through explicit ownership with observable memory budgets.
@@ -94,6 +97,12 @@ open questions and assumptions in [the interview](docs/interview.md).
 
 ## Verification
 
+- Follow the [test plan](docs/test-plan.md). Choose one case with
+  `python3 tools/test-next.py --list`, reproduce its failure, then implement
+  the behavior. Preserve the assertions and move the passing case into a
+  required lane in `tools/acceptance/cases.txt`. Run the affected lane and
+  the quick checks. Use `python3 tools/test-suite.py all` for a full local run.
+- Leave changes unstaged and uncommitted until the developer requests a commit.
 - Run `tools/check` for formatting, license checks, Clippy, native tests,
   standalone replays and CLI/MCP contracts. Use `tools/cargo` for the local
   Rust toolchain. Rebuild the CLI when embedded web files change.
