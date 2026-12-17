@@ -28,10 +28,33 @@ Decisions so far: keep the engine, shipped samples, and tests game-agnostic; use
 
 ## Round 3 · Production scale
 
+**Rendering scope decision.** Include tilemaps, 2D lighting, light types,
+baked lightmaps, light and reflection probes, global illumination,
+post-processing, occlusion culling, batching modes, VFX and particle systems.
+The engine owns the pipeline and exposes its controls through the game
+configuration and MCP. User-scriptable pipelines and dedicated graphical
+shader, pipeline and VFX graph editors are out of scope. Choose specific
+algorithms and quality tiers using the pilot and target devices.
+
+**Feature priorities.** Runtime character IK, audio cue variation, physical
+gamepad and joystick coverage, keyboard and controller rebinding, and FBX
+import are required. Use configured local Blender for automatic GLB derivation
+from `.blend` sources. Add reusable UI behavior to the engine when the first
+game needs it. Defer multi-window support, advanced physics, navigation and
+perception, VR inputs, and multiplayer. A real-time online game is expected
+to drive the first networking implementation.
+
+**Build and diagnostics priorities.** Add ADB inspection now for running Android
+apps on devices and emulators. Plan named project build profiles and a desktop
+build manager. Add a flagged debug build with a live hierarchy and temporary
+object edits. Defer the interactive profiler, allocation snapshots, draw-call
+stepper, physics debugger, stack-trace console and native debugger attachment.
+
 | Question | Proposed default | What the answer determines |
 | --- | --- | --- |
-| What measurable workload represents the high-end goal? Which entity counts, content sizes, effects and frame budgets make it demanding? | Specify an engine-owned advanced sample before committing to high-end renderer and streaming features. | Render passes, streaming, world partitioning, parallelism, memory limits and benchmark scale. |
-| Is multiplayer required, and which gameplay results must replay exactly across devices? | Begin with single-player fixed-tick replay and deterministic test adapters. | Network authority, prediction/rollback, physics guarantees and persistence boundaries. |
+| What measurable workload represents the high-end goal? Which entity counts, content sizes, effects and frame budgets make it demanding? | Use an engine-owned advanced sample to select algorithms, quality tiers and budgets for the mapped features. | Render passes, streaming, world partitioning, parallelism, memory limits and benchmark scale. |
+| Which planned multiplayer game should drive the first networking release, and which gameplay results must replay exactly across devices? | Keep fixed-tick offline replay as the starting point. Choose the first authority model, topology and transports using the game's latency and hosting requirements. | Network authority, prediction/rollback, physics guarantees and persistence boundaries. |
+| How long can a physics scene run before saving, and how much time can loading spend on restoration? | Use the bounded command history for short scenes on the pinned engine. Measure representative long-running scenes before choosing a compact checkpoint format. | Restore latency, save size, engine-version migrations, and whether solver state needs a portable snapshot format. |
 | What authoring and production workflows matter most: collaboration, large asset catalogs, animation, cinematics, localization, accessible UI, mods, or world editing? | Prioritize workflows exercised by the selected standalone workload. | Editor investment, content cooking, compatibility policy and collaboration format. |
 
 After each round, record the decision, why it matters, the document or milestone it changes, and any experiment needed to validate it.

@@ -1,15 +1,21 @@
 fn update(state, event) {
+    let present = [];
     if event.phase == "enter" {
         state = #{tick:0, instanceCount:256, frozen:false, hideFirstRow:false, hidden:#{}};
     }
-    if event.phase == "step" && "freeze" in event.input.actions {
-        state.frozen = !state.frozen;
-    }
-    if event.phase == "step" && "hide_row" in event.input.actions {
-        state.hideFirstRow = !state.hideFirstRow;
-    }
-    if event.phase == "step" && !state.frozen {
-        state.tick += 1;
+    if event.phase == "step" && event.input.lifecycle != "suspend" {
+        if "freeze" in event.input.actions {
+            state.frozen = !state.frozen;
+        }
+        if "hide_row" in event.input.actions {
+            state.hideFirstRow = !state.hideFirstRow;
+        }
+        if !state.frozen {
+            state.tick += 1;
+            if state.tick % 15 == 1 {
+                present.push(#{text:"Field pulse", ticks:30});
+            }
+        }
     }
 
     let poses = #{};
@@ -24,5 +30,5 @@ fn update(state, event) {
         if i < 16 { state.hidden[id] = state.hideFirstRow; }
         poses[id] = [x, bob, z, yaw.to_float()];
     }
-    #{state:state, poses:poses}
+    #{state:state, poses:poses, present:present}
 }

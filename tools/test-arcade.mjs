@@ -63,12 +63,32 @@ try {
             if(label===9)assert(color[2]>130 && color[1]<120,"slime missing "+color);
         };
         try {
+            await page.goto(base+"/project.json");
+            await page.evaluate(async()=>{
+                const {openSaves}=await import("./saves.js");
+                const saves=await openSaves("pocket-arcade");
+                await saves.replace("checkpoint",1,{version:1,completed:["push","push"]});
+                saves.close();
+            });
+            const loadProgress=()=>page.evaluate(async()=>{
+                const {openSaves}=await import("./saves.js");
+                const saves=await openSaves("pocket-arcade");
+                try {
+                    return await saves.load("checkpoint");
+                } finally {
+                    saves.close();
+                }
+            });
+            const progress=page.locator('[data-bind="completionCount"]');
             await page.goto(base+"/?backend="+mode);
             await page.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
+            assert.deepEqual(await loadProgress(),{version:1,payload:{version:2,completed:["push"]}},
+                "startup must commit the migrated checkpoint before gameplay");
             await step(4);
+            assert.equal(await progress.textContent(),"1");
             const dimensions=()=>page.evaluate(()=>[document.querySelector("canvas").width,document.querySelector("canvas").height]);
             assert.deepEqual(await dimensions(),[256,224]);
-            if(mode==="webgl2")assert.equal(await page.locator("canvas").getAttribute("data-backend"),"Gl");
+            assert.equal(await page.locator("canvas").getAttribute("data-backend"), mode==="webgl2"?"Gl":"BrowserWebGpu");
             await shot("menu");
             for(let i=1;i<=9;i++){
                 await press(String(i));
@@ -103,7 +123,16 @@ try {
                 assert.equal(await page.locator(".win").isVisible(),false);
                 await press("Escape");
                 assert.equal(await page.locator("h1").textContent(),"Pocket Arcade");
+                assert.equal(await progress.textContent(),String(Math.max(2,i)),
+                    "returning to the menu preserves progress without counting a repeated clear");
             }
+            const allStages=["push","jump","aim","command","drive","quest","leap","kart","grove"];
+            await page.locator('canvas[data-save="saved"]').waitFor();
+            assert.deepEqual(await loadProgress(),{version:1,payload:{version:2,completed:allStages}});
+            await page.reload();
+            await page.locator("canvas[data-backend]").waitFor();
+            await step(4);
+            assert.equal(await progress.textContent(),"9");
             await page.setViewportSize({width:390,height:844});
             await page.waitForFunction(()=>document.querySelector("canvas").width===390,null,{polling:50});
             await press("6");await step(2);

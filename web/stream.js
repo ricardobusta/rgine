@@ -3,6 +3,38 @@
 import {decoder_module, decode_media} from "./rgine_render.js";
 
 let workersAvailable = typeof Worker !== "undefined";
+const mediaKeys = new WeakMap();
+const digestPattern = /^[0-9a-f]{64}$/;
+
+export function plaintextAddress(project, hash) {
+    return project.mediaEncryption?.plaintext?.[hash] ?? hash;
+}
+
+export async function openMedia(project, hash, bytes) {
+    const media = project.mediaEncryption;
+    const plaintext = plaintextAddress(project, hash);
+    if (!media?.plaintext || !Object.hasOwn(media.plaintext,hash)) return bytes;
+    if (media.format !== "aes-256-gcm-v1" || !digestPattern.test(media.key) ||
+        !digestPattern.test(plaintext) || bytes.length < 28) {
+        throw Error("Invalid encrypted media metadata");
+    }
+    if (!globalThis.crypto?.subtle) {
+        throw Error("Encrypted media requires Web Crypto on HTTPS or localhost");
+    }
+    let key = mediaKeys.get(media);
+    if (!key) {
+        const raw = Uint8Array.from(media.key.match(/../g), hex=>parseInt(hex,16));
+        key = crypto.subtle.importKey("raw",raw,"AES-GCM",false,["decrypt"]);
+        mediaKeys.set(media,key);
+    }
+    const decoded = await crypto.subtle.decrypt({
+        name:"AES-GCM",
+        iv:bytes.subarray(0,12),
+        additionalData:new TextEncoder().encode(plaintext),
+        tagLength:128
+    },await key,bytes.subarray(12));
+    return new Uint8Array(decoded);
+}
 
 async function decodeBatch(paths, sources, signal) {
     signal?.throwIfAborted();
@@ -44,14 +76,17 @@ async function decodeBatch(paths, sources, signal) {
 }
 
 export function indexFor(project) {
-    return JSON.stringify({files:project.files, grids:project.stream.grids, materialGrids:project.stream.materialGrids ?? {}});
+    const files = project.mediaEncryption ?
+        Object.fromEntries(Object.entries(project.files).map(([path,hash])=>[path,plaintextAddress(project,hash)])) :
+        project.files;
+    return JSON.stringify({files, grids:project.stream.grids, materialGrids:project.stream.materialGrids ?? {}});
 }
 
 export async function fetchBatch(project, paths, signal, validate) {
     const groups = new Map();
     for (const name of paths) {
         const hash = project.files[name];
-        if (!/^[a-f0-9]{64}$/.test(hash)) throw Error("Invalid content address for "+name);
+        if (!digestPattern.test(hash)) throw Error("Invalid content address for "+name);
         if (!groups.has(hash)) groups.set(hash, []);
         groups.get(hash).push(name);
     }
@@ -64,7 +99,13 @@ export async function fetchBatch(project, paths, signal, validate) {
         for (const [hash,names] of work) {
             const response = await fetch("./"+hash,{signal:controller.signal});
             if (!response.ok) throw Error("Could not load "+names[0]+" (HTTP "+response.status+")");
-            const bytes = new Uint8Array(await response.arrayBuffer());
+            let bytes;
+            try {
+                bytes = await openMedia(project,hash,new Uint8Array(await response.arrayBuffer()));
+            } catch (error) {
+                throw Error("Could not open "+names[0]+": "+error.message,{cause:error});
+            }
+            controller.signal.throwIfAborted();
             for (const name of names) {
                 validate(project,name,bytes);
                 data.set(name,bytes);

@@ -9,7 +9,7 @@ struct Pending {
     request: Value,
     result: Value,
     batch: Batch,
-    originals: BTreeMap<String, String>,
+    originals: BTreeMap<String, Option<String>>,
 }
 
 fn receipt(dir: &Path, operation: &str) -> Result<PathBuf> {
@@ -66,7 +66,9 @@ impl Workspace {
     }
 
     pub fn read_project(&self, previous: Option<&Project>) -> Result<Project> {
-        Project::read_cached(previous, |name| Ok(fs::read(self.source(name)?)?.into()))
+        crate::model_import::read(self, previous, &crate::jobs::Progress::default(), |name| {
+            Ok(fs::read(self.source(name)?)?.into())
+        })
     }
 
     fn write_lock(&self) -> Result<(PathBuf, fs::File)> {
@@ -84,9 +86,20 @@ impl Workspace {
     }
 
     fn edit_path(&self, name: &str) -> Result<PathBuf> {
-        let path = self.source(name)?;
+        let path = self.0.join(name);
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) => ensure!(
+                metadata.is_file() && self.source(name)? == path,
+                "invalid edit target {name}"
+            ),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => ensure!(
+                path.parent() == Some(self.0.as_path()),
+                "invalid new edit target {name}"
+            ),
+            Err(error) => return Err(error.into()),
+        }
         ensure!(
-            path == self.0.join(name) && !path.starts_with(self.0.join(".rgine")),
+            !path.starts_with(self.0.join(".rgine")),
             "invalid edit target {name}"
         );
         Ok(path)
@@ -107,12 +120,13 @@ impl Workspace {
         let journal = receipt(dir, &pending.operation)?;
         // Never trust a journal's list of write targets. Re-derive it from the
         // registered documents and verify both revisions before touching disk.
-        let original = Project::read(|name| {
-            if let Some(bytes) = pending.originals.get(name) {
-                return Ok(bytes.as_bytes().to_vec());
-            }
-            Ok(fs::read(self.source(name)?)?)
-        })?;
+        let original =
+            crate::model_import::read(self, None, &crate::jobs::Progress::default(), |name| {
+                if let Some(Some(bytes)) = pending.originals.get(name) {
+                    return Ok(bytes.as_bytes().into());
+                }
+                Ok(fs::read(self.source(name)?)?.into())
+            })?;
         let candidate = self.candidate(
             &original,
             &pending.batch,
@@ -127,16 +141,16 @@ impl Workspace {
         let mut complete = true;
         for (name, after) in &candidate.files {
             let file = self.edit_path(name)?;
-            let current = fs::read(&file)?;
-            let before = pending.originals[name].as_bytes();
+            let before = pending.originals[name].as_deref().map(str::as_bytes);
+            let current = read_optional(&file)?;
             ensure!(
-                current == *after || current == before,
+                current.as_deref() == Some(after) || current.as_deref() == before,
                 "recovery conflict at {name}, preserve the external edit"
             );
-            if current != *after {
+            if current.as_deref() != Some(after) {
                 complete = false;
             }
-            if current != before {
+            if current.as_deref() != before {
                 restore.push((file, before, after));
             }
         }
@@ -154,7 +168,11 @@ impl Workspace {
                 "recovery conflict at {}",
                 file.display()
             );
-            atomic_write(&file, before)?;
+            if let Some(before) = before {
+                atomic_write(&file, before)?;
+            } else {
+                fs::remove_file(&file)?;
+            }
         }
         fs::remove_file(path)?;
         Ok(json!({"status":"rolledBack","revision":original.revision}))
@@ -194,11 +212,17 @@ impl Workspace {
         }
         let mut originals = BTreeMap::new();
         for name in candidate.files.keys() {
-            self.edit_path(name)?;
-            originals.insert(
-                name.clone(),
-                std::str::from_utf8(&project.sources[name])?.to_owned(),
+            let path = self.edit_path(name)?;
+            let original = project
+                .sources
+                .get(name)
+                .map(|bytes| std::str::from_utf8(bytes).map(str::to_owned))
+                .transpose()?;
+            ensure!(
+                original.is_some() || !path.try_exists()?,
+                "import conflicts with {name}"
             );
+            originals.insert(name.clone(), original);
         }
         let pending = Pending {
             operation: operation.into(),
@@ -215,10 +239,13 @@ impl Workspace {
         let write = || -> Result<()> {
             for (name, after) in &candidate.files {
                 let path = self.edit_path(name)?;
-                let before = pending.originals[name].as_bytes();
-                ensure!(fs::read(&path)? == before, "revision conflict at {name}");
-                if before != after {
-                    atomic_write(&path, after)?;
+                let before = pending.originals[name].as_deref().map(str::as_bytes);
+                ensure!(
+                    read_optional(&path)?.as_deref() == before,
+                    "revision conflict at {name}"
+                );
+                if before != Some(after) {
+                    persist(&path, after, before.is_none())?;
                 }
             }
             ensure!(
@@ -236,5 +263,13 @@ impl Workspace {
             }
         }
         Ok(pending.result)
+    }
+}
+
+fn read_optional(path: &Path) -> Result<Option<Vec<u8>>> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
     }
 }

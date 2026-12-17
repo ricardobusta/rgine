@@ -46,5 +46,8 @@ fn update(state, event) {
         }
     }
     state.centerX = left + state.column * size + size / 2;
+    if "p" in input.actions && sound == () {
+        return #{state:state, spatial_sound:#{asset:"spatial-tone", position:[2, 0, -1]}};
+    }
     #{ state: state, sound: sound }
 }

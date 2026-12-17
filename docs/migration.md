@@ -28,7 +28,96 @@ Start with glTF/GLB as 3D interchange, lossless source images, and common audio 
 
 Maintain an adapter matrix with exact tested versions, required plugins/export paths, mapped features, and fixtures. When an older or unknown format lacks an adapter, offer original media, a standard interchange export, or export from a compatible source editor as inputs. The long-term aspiration is broad version coverage, with support determined by fixtures and real pilot projects.
 
+### Godot text scenes, adapter version 1
+
+The CLI imports the hierarchy and explicit local translations of plain
+format-3 `.tscn` scenes. It accepts source files up to 4 MiB inside the
+project. The adapter maps `Node3D.position` and `Node2D.position`
+and uses node paths as stable keys within the scene. Rename or reparent a
+source node and its key changes. The report includes every mapped path in
+`sourceIds` and provides name aliases in `ids` for unique names.
+
+```sh
+rgine --project . import --adapter godot --adapter-version 1 --source originals/stage.tscn --scene imported --plan
+rgine --project . import --adapter godot --adapter-version 1 --source originals/stage.tscn --scene imported --apply
+```
+
+Plan returns the proposed batch and actionable findings without modifying
+project files. Apply registers `import-imported.json` and its stub Rhai
+script in a recoverable transaction. Pass `--source-hash` and `--revision`
+from the plan to require that exact input. Re-import preserves the stub script
+and refuses to overwrite a scene that has been edited since the last import.
+The existing entry scene and source assets stay intact.
+
+Scene instances, resource dependencies, groups, scripts, additional transform
+properties, and specialized nodes require manual mapping. The report
+identifies unsupported sections and properties, including multiline values.
+Full resource conversion and source release coverage remain open.
+
+### Unity serialized scenes and prefabs, adapter version 1
+
+The CLI reads text `.unity` and `.prefab` files with Python 3.11 or later and
+PyYAML 6.0.3. It uses the same parser as the synthetic prefab fixtures. Install
+PyYAML in the interpreter's environment or under the checkout's
+`.toolchain/python` directory. Set `RGINE_IMPORT_PYTHON` to select a different
+interpreter.
+
+```sh
+rgine --project . import --adapter unity --adapter-version 1 --source originals/stage.prefab --scene imported --plan
+```
+
+Apply with `--apply` using the same transaction and conflict checks as the
+Godot adapter. Review the plan and pass its `--source-hash` and `--revision`
+when applying it. The source digest covers an adjacent `.meta` file when
+present. The import retains the asset GUID and rejects a refresh from a
+different GUID. Entity IDs derive from GameObject file IDs. Supported
+Transform and RectTransform records supply the local position and parent.
+
+Findings identify nontrivial rotation or scale, UI layout, unresolved prefab
+instances and stripped parents, and unsupported components such as game
+scripts. A child of a stripped prefab parent is imported as an unparented
+entity with its original local coordinates. Review that placement before
+using it. Asset dependencies, prefab overrides, meshes, colliders, and
+behavior are outside this adapter version's conversion scope.
+
+### Unreal glTF interchange, adapter version 1
+
+The CLI accepts an exported glTF 2.0 scene as `.gltf` or `.glb` up to 4 MiB.
+It imports the declared default scene and uses the first scene if no default
+is declared. It preserves the parent hierarchy and local translations,
+including translation in a column-major matrix. Unknown resources and fields,
+required extensions, and nontrivial rotations or scales appear in the report.
+Check descendant placement where a parent had rotation or scale. The adapter
+does not decode geometry or open external buffers or images.
+[glTF 2.0 scene and container definitions](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html).
+
+```sh
+rgine --project . import --adapter unreal --adapter-version 1 --source originals/stage.glb --scene imported --plan
+```
+
+An optional sibling `stage.json` supplies export metadata. The sidecar is a
+project interchange format. Set `version` to `1` and list known actors in
+`nodes`. A record such as `{"node":1,"sourceId":"actor-01","blueprint":"OpenDoor"}`
+maps a glTF node index to a stable source ID and records the Blueprint as
+behavior to port. Stable source IDs survive node reordering. Nodes without
+sidecar entries use IDs based on their glTF indices. A source digest supplied
+to `--apply` checks the scene file and sidecar together. Imported scenes use
+the shared transaction and re-import conflict checks.
+
+Mesh and material conversion, cameras and lighting, skins, animation, and
+real Unreal editor export coverage remain open.
+
 ## Deterministic imports and agent assistance
+
+FBX and Blender are planned source formats under M2.16. Include the converter
+or installed Blender version, export settings, source digest and resolved
+dependency digests in the cook key. Use a pinned, permissively licensed FBX
+converter after testing representative exporter versions. Blender integration
+uses Blender's maintained glTF exporter from a configured installation and
+invokes it with a fixed export profile. Keep paths machine-local and version
+the profile in each game. Regenerate on source or dependency changes and
+validate the candidate GLB before replacing the last working cooked output.
+Playing the exported game uses the cooked assets without the source tools.
 
 - Plan scans produce source inventory, missing dependencies, expected outputs, target schema version, and fidelity findings. Each mapping reports whether it was preserved, approximated, omitted, or requires custom work. Include identifiers, source paths, and a suggested action. Only import content the project is entitled to move and use. Preserve provenance for re-import and review.
 - Keep conversion reproducible. Pin the adapter, settings, and mapping definitions. Track stable IDs and source hashes. Re-import preserves IDs and staged user overrides, and reports an explicit conflict if a new source revision touches an overridden field. Apply validated plans transactionally. Invalid or partial files must leave the last successful outputs available.

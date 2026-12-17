@@ -6,10 +6,11 @@ fn hero(s) { icon((s.clock/9)%2,s.x,s.y) }
 
 fn update(s,e) {
     let input=e.input;
-    if "Escape" in input.actions { return #{state:#{}, scene:"menu"}; }
-    if "restart" in input.actions { return #{state:#{}, scene:s.mode}; }
+    if "Escape" in input.actions { return #{state:s, scene:"menu"}; }
+    if "restart" in input.actions { return #{state:s, scene:s.mode}; }
     if e.phase=="enter" {
-        s=#{mode:e.data.mode, tick:0, clock:0, won:false, lost:false, hidden:#{}, score:0, counter:"",
+        let completed=if s.completed == () { [] } else { s.completed };
+        s=#{mode:e.data.mode, completed:completed, tick:0, clock:0, won:false, lost:false, hidden:#{}, score:0, counter:"",
             x:24, y:162, vy:0.0, ground:true, wait:0, boxes:[[3,2],[3,4]], undo:[],
             lanes:[0,0], lane:0, heading:8, cooldown:0, hp:3, foe:2, enemy:100, key:false};
         if s.mode=="push" { s.x=2; s.y=2; }
@@ -19,6 +20,7 @@ fn update(s,e) {
     if e.phase!="step" {
         s.title=e.data.title; s.goal=e.data.goal; s.help=e.data.help;
     }
+    if s.completed == () { s.completed = []; }
     s.aim=s.mode=="aim";
     s.drive=s.mode=="drive";
     s.press=!s.drive;
@@ -163,7 +165,14 @@ fn update(s,e) {
         if s.cooldown>7 {draw.push(icon(22,s.x+12,s.y));}
         s.counter="HP "+s.hp.to_string();
     }
-    if run && s.won {sound="clear";}
+    let checkpoint=();
+    if run && s.won {
+        sound="clear";
+        if !(s.mode in s.completed) {
+            s.completed.push(s.mode);
+            checkpoint=#{version:2, completed:s.completed};
+        }
+    }
     s.done=s.won || s.lost;
     s.playing=!s.done;
     s.result=if s.won {"Stage clear!"} else {"Try again"};
@@ -171,5 +180,5 @@ fn update(s,e) {
         draw[i][4]+=e.viewport.width/2-128;
         draw[i][5]+=e.viewport.height/2-112;
     }
-    #{state:s, sprites:draw, sound:sound}
+    #{state:s, sprites:draw, sound:sound, checkpoint:checkpoint}
 }

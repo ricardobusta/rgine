@@ -1,0 +1,17 @@
+version = 1
+name = "Distance detail"
+description = "Two rigid actors exercise mixed geometry batches as the camera moves."
+entry = "stage"
+actions = []
+
+[scenes]
+stage = "stage.json"
+
+[assets.detail]
+path = "detail.rgm"
+
+[assets.coarse]
+path = "coarse.rgm"
+
+[tests]
+distances = "distances.json"

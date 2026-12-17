@@ -189,17 +189,44 @@ impl Player {
         self.game.snapshot().to_string()
     }
 
+    #[cfg(feature = "scene-inspector")]
+    pub fn inspector_hierarchy(&self) -> String {
+        self.game.inspector_hierarchy().to_string()
+    }
+
+    #[cfg(feature = "scene-inspector")]
+    pub fn inspector_entity(&self, scene: &str, id: &str) -> Result<String, JsError> {
+        Ok(self
+            .game
+            .inspector_entity(scene, id)
+            .map_err(js_error)?
+            .to_string())
+    }
+
+    #[cfg(feature = "scene-inspector")]
+    pub fn inspector_edit(&mut self, scene: &str, id: &str, edit: &str) -> Result<(), JsError> {
+        let edit = serde_json::from_str(edit)?;
+        self.game
+            .inspector_edit(scene, id, edit)
+            .map_err(js_error)?;
+        self.renderer.scene.clear();
+        Ok(())
+    }
+
     pub fn render_stats(&self) -> String {
         let assets = self.renderer.gpu_assets();
         serde_json::json!({
             "gpuAssets":assets,
             "gpuAssetBytes":assets.bytes(),
+            "spriteTextureFormat":if self.renderer.compressed_sprite.is_some() {"bc3-srgb"} else {"rgba8-srgb"},
             "residentBytes":self.game.assets.resident_bytes(),
             "transferBytes":self.game.project.transfer_bytes(),
             "triangles":self.renderer.submitted_triangles(&self.game),
             "meshDrawCalls":self.renderer.mesh_draw_calls,
             "meshInstances":self.renderer.mesh_instances,
             "instanceUploadBytes":self.renderer.instance_upload_bytes,
+            "skinUploadBytes":self.renderer.skin_upload_bytes,
+            "presentationPool":self.game.presentation_pool_stats(),
             "scene":self.game.frame.scene,
         })
         .to_string()
@@ -207,6 +234,86 @@ impl Player {
 
     pub fn payload(&self, id: &str) -> Option<Vec<u8>> {
         self.game.assets.payload(id).map(|bytes| bytes.to_vec())
+    }
+
+    pub fn sprite_texture_path(&self) -> Option<String> {
+        if !self
+            .renderer
+            .device
+            .features()
+            .contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
+        {
+            return None;
+        }
+        let scene = &self.game.project.scenes[&self.game.frame.scene];
+        let id = scene.atlas.as_ref()?;
+        let image = self.game.assets.image(id)?;
+        // WebGPU requires block-aligned base texture dimensions.
+        if !image.width.is_multiple_of(4) || !image.height.is_multiple_of(4) {
+            return None;
+        }
+        Some(self.game.project.manifest.assets[id].path.clone())
+    }
+
+    pub fn supply_sprite_texture(
+        &mut self,
+        path: &str,
+        digest: &str,
+        bytes: &[u8],
+    ) -> Result<(), JsError> {
+        if self.sprite_texture_path().as_deref() != Some(path) {
+            return Ok(());
+        }
+        let checked = (|| -> Result<Vec<u8>> {
+            anyhow::ensure!(
+                blake3::hash(bytes).to_hex().as_str() == digest,
+                "sprite texture digest mismatch"
+            );
+            let scene = &self.game.project.scenes[&self.game.frame.scene];
+            let image = self
+                .game
+                .assets
+                .image(scene.atlas.as_ref().unwrap())
+                .unwrap();
+            let word =
+                |offset: usize| u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
+            let qword =
+                |offset: usize| u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap());
+            let needed = u64::from(image.width) * u64::from(image.height);
+            anyhow::ensure!(
+                bytes.len() >= 104
+                    && bytes.starts_with(b"\xABKTX 20\xBB\r\n\x1A\n")
+                    && [
+                        word(12),
+                        word(16),
+                        word(20),
+                        word(24),
+                        word(28),
+                        word(32),
+                        word(36),
+                        word(40),
+                        word(44)
+                    ] == [138, 1, image.width, image.height, 0, 0, 1, 1, 0]
+                    && qword(88) == needed
+                    && qword(96) == needed,
+                "invalid BC3 sprite texture"
+            );
+            let start = usize::try_from(qword(80))?;
+            anyhow::ensure!(
+                start >= 104
+                    && start.is_multiple_of(16)
+                    && start.checked_add(usize::try_from(needed)?) == Some(bytes.len()),
+                "invalid BC3 sprite texture level"
+            );
+            Ok(bytes[start..].to_vec())
+        })()
+        .map_err(js_error)?;
+        self.renderer.compressed_sprite = Some(sprites::Compressed {
+            path: path.into(),
+            blocks: checked,
+        });
+        self.renderer.sprites = None;
+        Ok(())
     }
 
     pub fn supply(&mut self, files: js_sys::Map) -> Result<(), JsError> {
@@ -228,7 +335,11 @@ impl Player {
         decoded: Option<js_sys::Map>,
     ) -> Result<(), JsValue> {
         let candidate = read_project(&changed, Some(&self.game.project), index, decoded)?;
-        self.game.reload(candidate).map_err(load_error)
+        self.game.reload(candidate).map_err(load_error)?;
+        if self.renderer.compressed_sprite.take().is_some() {
+            self.renderer.sprites = None;
+        }
+        Ok(())
     }
 
     pub fn step(&mut self, serialized: &str) -> Result<(), JsValue> {

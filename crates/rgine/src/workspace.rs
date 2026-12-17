@@ -1,8 +1,7 @@
 mod batch;
 mod transaction;
 use anyhow::{Context, Result, ensure};
-use batch::Change;
-pub use batch::{Batch, BatchCommit};
+pub use batch::{Batch, BatchCommit, Change, validate_import_scene_id};
 use rgine_runtime::Project;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -16,6 +15,10 @@ use tempfile::NamedTempFile;
 
 pub fn schemas() -> Value {
     let mut schemas = rgine_runtime::schemas();
+    schemas["physicsCommands"] = json!(schemars::schema_for!(
+        rgine_runtime::physics_scene::Commands
+    ));
+    schemas["physicsCheckpoint"] = rgine_runtime::physics_checkpoint_schema();
     schemas["batch"] = json!(schemars::schema_for!(Batch));
     schemas["batchCommit"] = json!(schemars::schema_for!(BatchCommit));
     schemas
@@ -237,6 +240,10 @@ impl Workspace {
 }
 
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
+    persist(path, bytes, false)
+}
+
+fn persist(path: &Path, bytes: &[u8], new: bool) -> Result<()> {
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -244,7 +251,11 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut tmp = NamedTempFile::new_in(dir)?;
     tmp.write_all(bytes)?;
     tmp.as_file().sync_all()?;
-    tmp.persist(path)?;
+    if new {
+        tmp.persist_noclobber(path)?;
+    } else {
+        tmp.persist(path)?;
+    }
     Ok(())
 }
 

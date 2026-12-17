@@ -1,4 +1,6 @@
 // Keep versioned slot updates, schema migrations, and operation receipts inside IndexedDB transactions.
+const CHECKPOINT_VERSION = 1;
+
 export async function openSaves(gameId) {
     const db = await new Promise((resolve, reject) => {
         const request = indexedDB.open("rgine:" + gameId, 1);
@@ -9,17 +11,24 @@ export async function openSaves(gameId) {
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
     });
-    return {
+    const store = {
         close() { db.close(); },
         // Checkpoints replace one complete snapshot. No transaction receipts
         // are needed because repeating the same write is idempotent.
         checkpoint(payload) {
-            return new Promise((resolve, reject) => {
-                const tx = db.transaction("slots", "readwrite");
-                tx.oncomplete = () => resolve();
-                tx.onabort = () => reject(tx.error);
-                tx.objectStore("slots").put({version: 1, payload}, "checkpoint");
-            });
+            return store.replace("checkpoint", CHECKPOINT_VERSION, payload);
+        },
+        async loadCheckpoint() {
+            const record = await store.load("checkpoint");
+            if (record === undefined) return undefined;
+            if (record?.version !== CHECKPOINT_VERSION) {
+                throw new Error("Unsupported checkpoint record version");
+            }
+            const payload = record.payload;
+            if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+                throw new Error("Invalid checkpoint payload");
+            }
+            return payload;
         },
         load(slot) {
             return new Promise((resolve, reject) => {
@@ -73,12 +82,13 @@ export async function openSaves(gameId) {
                 tx.onabort = () => reject(failure ?? tx.error);
                 tx.oncomplete = () => resolve();
                 current.onsuccess = () => {
-                    if (current.result?.version > version) {
-                        failure = new Error("Newer save schema");
+                    try {
+                        if (current.result?.version > version) throw new Error("Newer save schema");
+                        slots.put({version,payload}, slot);
+                    } catch (error) {
+                        failure = error;
                         tx.abort();
-                        return;
                     }
-                    slots.put({version,payload}, slot);
                 };
             });
         },
@@ -119,4 +129,5 @@ export async function openSaves(gameId) {
             });
         }
     };
+    return store;
 }

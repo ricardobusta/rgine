@@ -57,7 +57,9 @@ pub fn measure(
     let mut peak_mesh_draw_calls = 0;
     let mut peak_mesh_instances = 0;
     let mut peak_instance_upload_bytes = 0;
+    let mut peak_skin_upload_bytes = 0;
     let mut peak_bytes = 0;
+    let mut presentation_pool = None::<rgine_runtime::PresentationPoolStats>;
     let (mut step, mut elapsed) = (0, 0);
     let started = Instant::now();
     for index in 0..warmup + frames {
@@ -74,6 +76,7 @@ pub fn measure(
             ..Default::default()
         };
         let input = if elapsed == 0 { &current.input } else { &held };
+        let overflows_before = session.presentation_overflows();
         let start = Instant::now();
         session.step(input)?;
         let update_us = start.elapsed().as_secs_f64() * 1_000_000.;
@@ -86,6 +89,7 @@ pub fn measure(
                 peak_mesh_instances = peak_mesh_instances.max(renderer.mesh_instances());
                 peak_instance_upload_bytes =
                     peak_instance_upload_bytes.max(renderer.instance_upload_bytes());
+                peak_skin_upload_bytes = peak_skin_upload_bytes.max(renderer.skin_upload_bytes());
                 let gpu = renderer.gpu_assets();
                 if gpu.bytes() > peak_gpu.bytes() {
                     peak_gpu = gpu;
@@ -95,6 +99,17 @@ pub fn measure(
         if index >= warmup {
             samples.push(update_us);
             peak_bytes = peak_bytes.max(session.assets.resident_bytes());
+            if let Some(current) = session.presentation_pool_stats() {
+                let stats = presentation_pool.get_or_insert_with(Default::default);
+                stats.capacity = stats.capacity.max(current.capacity);
+                stats.high_water = stats.high_water.max(current.active);
+                stats.active = current.active;
+                stats.rejected_insertions = stats
+                    .rejected_insertions
+                    .saturating_add(session.presentation_overflows() - overflows_before);
+            } else if let Some(stats) = &mut presentation_pool {
+                stats.active = 0;
+            }
         }
         elapsed += 1;
         if elapsed == current.ticks {
@@ -127,9 +142,10 @@ pub fn measure(
         "cpuUpdateUs":stats(samples),"cpuRenderSubmitUs":stats(rendering),"peakTriangles":peak_triangles,"peakResidentBytes":peak_bytes,
         "peakMeshDrawCalls":render.then_some(peak_mesh_draw_calls),"peakMeshInstances":render.then_some(peak_mesh_instances),
         "peakInstanceUploadBytes":render.then_some(peak_instance_upload_bytes),
+        "peakSkinUploadBytes":render.then_some(peak_skin_upload_bytes),
         "peakGpuAssetBytes":render.then_some(peak_gpu.bytes()),"gpuAssetsAtPeak":render.then_some(peak_gpu),
         "gpuTimingScope":"render_passes","gpuTimestampSupported":gpu_timestamp_supported,"gpuTimestampCoverage":gpu_timestamp_coverage,
-        "gpuMs":stats(gpu),"assets":session.assets.report()}),
+        "gpuMs":stats(gpu),"assets":session.assets.report(),"presentationPool":presentation_pool}),
     )
 }
 
@@ -182,6 +198,14 @@ pub fn compare(before: Value, after: Value) -> Result<Value> {
     for metric in ["peakTriangles", "peakResidentBytes", "peakGpuAssetBytes"] {
         if let (Some(old), Some(new)) = (before[metric].as_i64(), after[metric].as_i64()) {
             deltas[metric] = json!(new - old);
+        }
+    }
+    for field in ["capacity", "active", "highWater", "overflows"] {
+        if let (Some(old), Some(new)) = (
+            before["presentationPool"][field].as_i64(),
+            after["presentationPool"][field].as_i64(),
+        ) {
+            deltas["presentationPool"][field] = json!(new - old);
         }
     }
     Ok(json!({"delta":deltas, "before":before["revision"],"after":after["revision"]}))

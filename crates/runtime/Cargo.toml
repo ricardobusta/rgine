@@ -8,6 +8,7 @@ license.workspace = true
 [features]
 default = []
 audio-device = ["dep:cpal"]
+scene-inspector = []
 physics-2d = ["dep:rapier2d"]
 physics-3d = ["dep:rapier3d"]
 

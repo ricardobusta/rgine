@@ -10,7 +10,7 @@ Keep the engine and game checkouts in separate repositories. To connect a siblin
 
 The selected game's ignored `.rgine/` directory is its local generated workspace. MCP screenshots go in `.rgine/captures/`, and revisioned-edit journals go in `.rgine/transactions/`; generated caches, logs, profiles, temporary staging, and builds use their corresponding subdirectories. Keep the authored project and its original assets outside this directory. The engine creates the directory layout and ignore entry on first write. Keep `.rgine/transactions` until all pending edits have been recovered. Removing the generated directory discards retry history and any journal needed for recovery.
 
-Release exports require a clean checkout at the project pin. Build the CLI and run `tools/build-web` in that checkout. CLI preview, CLI export and MCP default to the linked engine's `target/web-host` even when launched from a game directory. An explicit `--host` selects another browser runtime directory. Release builds check its receipt and staged bytes against the pin. Use `export --development` for local browser playtests, and combine it with `--allow-engine-override` only when intentionally testing dirty engine changes.
+Release exports require a clean checkout at the project pin. Build the CLI and run the `tools/build-web` command from the project guide in that checkout. CLI preview, CLI export and MCP default to the linked engine's `target/web-host` even when launched from a game directory. An explicit `--host` selects another root containing the player variants. Release builds check the selected modules, receipt and staged bytes against the pin. Use `export --development` for local browser playtests, and combine it with `--allow-engine-override` only when intentionally testing dirty engine changes.
 
 Expose three discovery paths so a fresh agent can work from the engine's actual schemas and state. MCP resources carry project context and API definitions. Tools perform queries and actions with typed inputs and outputs. Prompts provide reusable workflows users can select, such as changing gameplay, adding a scene, or diagnosing a frame regression. Include a generated project `AGENTS.md` pointing to the same versioned instructions and CLI commands for clients that surface MCP context differently. [MCP resources](https://modelcontextprotocol.io/specification/2025-11-25/server/resources), [MCP tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools), [MCP prompts](https://modelcontextprotocol.io/specification/2025-11-25/server/prompts).
 
@@ -27,6 +27,31 @@ Expose three discovery paths so a fresh agent can work from the engine's actual 
 | `rgine://session/{id}/diagnostics` | Latest applied revision, reload failures, logs, and bounded summaries of captures |
 
 The current server exposes the project summary, guide, schemas, manifest, capabilities, scenes, prefabs, assets and replay scenarios as resources. Aggregate views are also available through `project_inspect` with the same names; the `/ID` views provide one scene, prefab, asset or scenario. Its capability resource lists the actual tool operations, Rhai and registered HTML source-edit limits, preview mode, persistence backends, web exporter, and optional GPU timestamp support. Session diagnostics and pagination for larger catalogs are not available yet.
+
+The `entityActivation` schema describes the optional Rhai `active` patch
+keyed by current-scene entity IDs. A preview snapshot reports nonempty
+`inactiveEntities` and the current `target`. See the
+[tick boundary contract](architecture.md#simulation-scripting-and-reload).
+
+The `physicsCheckpoint` schema describes the versioned physics field emitted
+by Rhai `save_physics`. Replay scenarios can feed the complete checkpoint
+back through `input.saved`. Use the same physics scene and engine revision.
+See the [physics checkpoint contract](architecture.md#physics-checkpoints).
+
+The `presentationCue` schema describes items returned in the Rhai `present`
+array. Use preview tools to inspect the current cue and pool occupancy. Use
+`profile_run` to measure occupancy and overflow across the requested frames.
+
+For [scene physics](architecture.md#physics-module-contract), inspect `scene` and
+`physicsCommands` in the schemas resource. The capabilities resource includes
+`physics.buildWeb` for the current scene set. Read `physics.bodies`,
+`physics.movements` and `physics.events` in preview snapshots. Use
+`preview_step` one tick at a time when inspecting individual events.
+
+For [audio variation](architecture.md#audio-cue-variation), inspect `audioCue`
+in schemas and `audio_cues` in the project manifest. After a script emits
+`sound`, the preview shows the selected clip in `sound` and applied gain and
+pitch in `soundPlayback`.
 
 Version domain schemas and structured results independently of MCP transport negotiation. List large catalogs with filters and pagination. Keep essential context retrievable through a `project_inspect` tool for hosts with limited resource presentation. Provide source locations and stable IDs in tool results. Prefer small typed queries with drill-down links for larger render captures, logs, and reports.
 
@@ -47,9 +72,31 @@ List game-defined content schemas and fixture parameters in the project guide. A
 | `test_run` | Run a named scenario in the native simulator. Omit `target` for source replay, or supply a `cookTargets` value to test the derived files and see `bundleReads` with count and bytes. |
 | `profile_run` | Benchmark a named scenario with warmup and measured frames. Set `render` for offscreen submission timing, asset memory and supported GPU timestamps. Results include `renderRequested`, `renderAvailable`, `renderError`, backend and adapter. If no compatible graphics adapter exists, CPU samples still succeed and GPU metrics are null. Other renderer initialization errors remain failures. Check `gpuTimestampSupported` and `gpuTimestampCoverage` before interpreting `gpuMs`. The `render_passes` scope includes planar reflections, sky and the main pass. |
 | `asset_cook` | Prepare a local bundle from the current project using a target from `cookTargets`. Return source revision, byte totals, settings, bundle digest, local index path, hits and misses. The `bootstrapBytes` and `bootstrapFiles` fields describe the initial content set before additional script-driven requests. See [profiles](architecture.md#project-profiles). |
+| `android_device` | List ADB devices and running emulators with empty arguments. Supply `package` for a running app and optional `serial` and `logLines` for a bounded app log, CPU, memory, and Android UI frame snapshot. |
 | `import_plan`, `import_apply` | Preview or apply an authorized conversion plan. Return provenance, mappings, warnings, and actionable diagnostics. |
-| `build_export`, `job_status`, `job_cancel` | Queue a revision-pinned web-static or itch HTML5 export under `.rgine/builds`. Poll progress or request cancellation before publication. A completed job reports its artifact and a readable immutable `rgine://project/builds/JOB/project.json` manifest. Release builds require a clean matching engine pin. |
+| `build_export`, `job_status`, `job_cancel` | Queue a revision-pinned web-static or itch HTML5 export under `.rgine/builds`. Poll progress or request cancellation before publication. A completed job reports the artifact, total uncompressed bytes, the configured web budget if present, and an immutable `rgine://project/builds/JOB/project.json` manifest. An oversized export fails before publication. Release builds require a clean matching engine pin. |
 | `job_start`, `job_status`, `job_cancel` | Queue revision-pinned `test`, `profile`, or `cook` operations. Poll by the returned job ID. Duplicate operation IDs are idempotent for identical input in the current MCP session. |
+
+`build_export_profile` queues one target from a named project build profile.
+Supply `profileName`, `target`, `revision` and `operation`. Use
+`project_inspect` with `view: "build-profiles"` to discover valid selections.
+The job applies the profile's mode and target options and returns the same
+status and manifest as `build_export`.
+
+For a development web build with live scene inspection, set `inspector: true`
+on `build_export` or set `inspector = true` in the named target options.
+Build the [dedicated WebAssembly host](architecture.md#development-scene-inspector)
+before queuing the export.
+
+Set `harden: true` on `build_export` to compact packaged Rhai. The build
+result and artifact manifest include `protection` with the script count and
+byte totals. Set `encryptAssets: true` to encrypt packaged media. The
+protection report counts encrypted blobs. The artifact manifest includes its
+own playback key.
+
+Use `target: "macos"` or `target: "linux"` after building the matching player
+with `tools/build-macos` or `tools/build-linux`. The result's `entrypoint` is
+relative to the package directory. Web hardening options apply to web artifacts.
 
 `project_read_source` returns the current text, byte count, BLAKE3 hash, and project revision for a scene's registered Rhai script or an HTML file referenced by a `ui-*` asset. The source editor accepts complete updates up to 1 MiB for those same files. Planning parses the candidate project before a commit. Applying requires the source revision returned by the plan and a unique operation ID; a retry with the same request returns the committed result. `preview_reload` activates the new revision after validation. Cook profiles are authored in `game.toml`. The `asset_cook` tool writes generated cache data only. General source-engine import remains planned.
 

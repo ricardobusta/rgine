@@ -1,5 +1,82 @@
 //! Bounded storage for short-lived, non-authoritative presentation objects.
+use anyhow::{Result as Validation, ensure};
+use serde::{Deserialize, Serialize};
 use std::collections::TryReserveError;
+
+pub(crate) const MAX_SCENE_CUES: usize = 64;
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PresentationCue {
+    text: String,
+    ticks: u32,
+}
+
+pub(crate) fn validate_cues(capacity: usize, cues: &[PresentationCue]) -> Validation<()> {
+    ensure!(
+        cues.is_empty() || capacity > 0,
+        "presentation cues require presentation_capacity"
+    );
+    ensure!(
+        cues.len() <= MAX_SCENE_CUES,
+        "too many presentation cues in one step"
+    );
+    for cue in cues {
+        ensure!(
+            !cue.text.is_empty() && cue.text.len() <= 128 && (1..=600).contains(&cue.ticks),
+            "presentation cue requires 1 to 128 UTF-8 bytes and 1 to 600 ticks"
+        );
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LiveCue {
+    pub(crate) text: String,
+    expires_tick: u64,
+    sequence: u64,
+}
+
+pub(crate) struct ScenePresentation {
+    pool: PresentationPool<LiveCue>,
+    sequence: u64,
+}
+
+impl ScenePresentation {
+    pub(crate) fn new(capacity: usize) -> Result<Option<Self>, PresentationPoolError> {
+        if capacity == 0 {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            pool: PresentationPool::new(capacity)?,
+            sequence: 0,
+        }))
+    }
+
+    pub(crate) fn step(&mut self, tick: u64, cues: Vec<PresentationCue>) {
+        self.pool.retain(|cue| cue.expires_tick > tick);
+        for cue in cues {
+            self.sequence = self.sequence.saturating_add(1);
+            let _ = self.pool.insert(LiveCue {
+                text: cue.text,
+                expires_tick: tick.saturating_add(cue.ticks.into()),
+                sequence: self.sequence,
+            });
+        }
+    }
+
+    pub(crate) fn stats(&self) -> PresentationPoolStats {
+        self.pool.stats()
+    }
+
+    pub(crate) fn latest(&self) -> Option<&LiveCue> {
+        self.pool
+            .iter()
+            .map(|(_, cue)| cue)
+            .max_by_key(|cue| cue.sequence)
+    }
+}
 
 /// Opaque identity for one live value in a [`PresentationPool`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -67,11 +144,13 @@ pub struct PresentationPool<T> {
 }
 
 /// A point-in-time count of a presentation pool's bounded storage use.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PresentationPoolStats {
     pub capacity: usize,
     pub active: usize,
     pub high_water: usize,
+    #[serde(rename = "overflows")]
     pub rejected_insertions: u64,
 }
 
@@ -170,6 +249,17 @@ impl<T> PresentationPool<T> {
             self.free.push(index as u32);
         }
         self.active = 0;
+    }
+
+    pub fn retain(&mut self, mut keep: impl FnMut(&T) -> bool) {
+        for (index, slot) in self.slots.iter_mut().enumerate() {
+            if slot.value.as_ref().is_some_and(|value| !keep(value)) {
+                slot.value = None;
+                slot.generation = slot.generation.wrapping_add(1).max(1);
+                self.free.push(index as u32);
+                self.active -= 1;
+            }
+        }
     }
 
     fn slot(&self, handle: PresentationHandle) -> Option<&Slot<T>> {

@@ -1,6 +1,8 @@
 //! Optional fixed-step 2D rigid-body physics.
+use crate::{PhysicsEvent, physics_events::EventQueue};
 use anyhow::{Result, ensure};
 use glam::Vec2;
+use rapier2d::control::{CharacterAutostep, CharacterLength, KinematicCharacterController};
 use rapier2d::prelude as rp;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -9,14 +11,20 @@ static NEXT_WORLD_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Shape attached to a 2D rigid body. Dimensions use world units and must be
 /// finite and positive, except capsule half-height which may be zero.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PhysicsShape2D {
     Ball { radius: f32 },
     Box { half_extents: [f32; 2] },
     CapsuleY { half_height: f32, radius: f32 },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum PhysicsBodyType2D {
     Fixed,
     Dynamic,
@@ -25,14 +33,21 @@ pub enum PhysicsBodyType2D {
 }
 
 /// Material and initial transform for one collider-backed rigid body.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
 pub struct PhysicsBodyDesc2D {
     pub body_type: PhysicsBodyType2D,
     pub shape: PhysicsShape2D,
     pub position: [f32; 2],
+    #[serde(default)]
     pub rotation: f32,
+    #[serde(default = "crate::physics_scene::default_density")]
     pub density: f32,
+    #[serde(default = "crate::physics_scene::default_friction")]
     pub friction: f32,
+    #[serde(default)]
     pub restitution: f32,
 }
 
@@ -61,7 +76,7 @@ impl PhysicsBodyDesc2D {
         }
     }
 
-    fn validate(self) -> Result<()> {
+    pub(crate) fn validate(self) -> Result<()> {
         ensure!(
             self.position.iter().all(|v| v.is_finite()) && self.rotation.is_finite(),
             "invalid 2D body transform"
@@ -114,6 +129,13 @@ pub struct PhysicsRayHit2D {
     pub distance: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PhysicsCharacterMove2D {
+    pub translation: [f32; 2],
+    pub grounded: bool,
+    pub sliding_down_slope: bool,
+}
+
 /// Rapier-backed 2D physics world advanced at Rgine's 60 Hz fixed tick.
 ///
 /// This module is optional (`rgine-runtime/physics-2d`) so projects can leave
@@ -121,6 +143,7 @@ pub struct PhysicsRayHit2D {
 /// it at a scene boundary when the scene's physics should be unloaded.
 pub struct PhysicsWorld2D {
     inner: rp::PhysicsWorld,
+    events: EventQueue<rp::CollisionEvent, rp::ColliderHandle, PhysicsBodyHandle2D>,
     world_id: u64,
     tick: u64,
 }
@@ -133,12 +156,27 @@ impl PhysicsWorld2D {
         inner.integration_parameters.dt = FIXED_STEP;
         Ok(Self {
             inner,
+            events: EventQueue::new(),
             world_id: NEXT_WORLD_ID.fetch_add(1, Ordering::Relaxed),
             tick: 0,
         })
     }
 
     pub fn insert(&mut self, desc: PhysicsBodyDesc2D) -> Result<PhysicsBodyHandle2D> {
+        self.insert_body(&desc, false)
+    }
+
+    /// Create a nonblocking trigger. Sensors participate in overlap events
+    /// but are invisible to solid ray queries and character movement.
+    pub fn insert_sensor(&mut self, desc: PhysicsBodyDesc2D) -> Result<PhysicsBodyHandle2D> {
+        self.insert_body(&desc, true)
+    }
+
+    pub(crate) fn insert_body(
+        &mut self,
+        desc: &PhysicsBodyDesc2D,
+        sensor: bool,
+    ) -> Result<PhysicsBodyHandle2D> {
         desc.validate()?;
         let position = rp::Vector::new(desc.position[0], desc.position[1]);
         let body = match desc.body_type {
@@ -163,6 +201,15 @@ impl PhysicsWorld2D {
                 radius,
             } => rp::ColliderBuilder::capsule_y(half_height, radius),
         }
+        .sensor(sensor)
+        .active_events(rp::ActiveEvents::COLLISION_EVENTS)
+        .active_collision_types(if sensor {
+            rp::ActiveCollisionTypes::default()
+                | rp::ActiveCollisionTypes::KINEMATIC_FIXED
+                | rp::ActiveCollisionTypes::KINEMATIC_KINEMATIC
+        } else {
+            rp::ActiveCollisionTypes::default()
+        })
         .density(desc.density)
         .friction(desc.friction)
         .restitution(desc.restitution);
@@ -178,6 +225,10 @@ impl PhysicsWorld2D {
     pub fn remove(&mut self, handle: PhysicsBodyHandle2D) -> bool {
         if !self.valid(handle) || !self.inner.bodies.contains(handle.handle) {
             return false;
+        }
+        // End events arrive on the next step, after Rapier drops the collider.
+        for &collider in self.inner.bodies[handle.handle].colliders() {
+            self.events.retire(collider, handle);
         }
         self.inner.remove_body(handle.handle);
         true
@@ -208,7 +259,7 @@ impl PhysicsWorld2D {
         Some([velocity.x, velocity.y])
     }
 
-    /// Set velocity on a dynamic or kinematic body. Invalid values and handles
+    /// Set velocity on a dynamic or velocity-based kinematic body. Invalid values and handles
     /// return false.
     pub fn set_linear_velocity(&mut self, handle: PhysicsBodyHandle2D, velocity: [f32; 2]) -> bool {
         if !velocity.iter().all(|v| v.is_finite()) {
@@ -220,7 +271,7 @@ impl PhysicsWorld2D {
         let Some(body) = self.inner.bodies.get_mut(handle.handle) else {
             return false;
         };
-        if !body.is_dynamic() && !body.is_kinematic() {
+        if !body.is_dynamic() && body.body_type() != rp::RigidBodyType::KinematicVelocityBased {
             return false;
         }
         body.set_linvel(rp::Vector::new(velocity[0], velocity[1]), true);
@@ -245,7 +296,7 @@ impl PhysicsWorld2D {
         true
     }
 
-    /// Move a kinematic body toward a target pose over the next fixed step.
+    /// Move a position-based kinematic body toward a target pose over the next fixed step.
     pub fn set_kinematic_target(
         &mut self,
         handle: PhysicsBodyHandle2D,
@@ -261,7 +312,7 @@ impl PhysicsWorld2D {
         let Some(body) = self.inner.bodies.get_mut(handle.handle) else {
             return false;
         };
-        if !body.is_kinematic() {
+        if body.body_type() != rp::RigidBodyType::KinematicPositionBased {
             return false;
         }
         body.set_next_kinematic_position(rp::Pose::new(
@@ -295,9 +346,12 @@ impl PhysicsWorld2D {
             rp::Vector::new(origin[0], origin[1]),
             rp::Vector::new(direction.x, direction.y).normalize(),
         );
-        let (collider_handle, distance) =
-            self.inner
-                .cast_ray(&ray, max_distance, true, rp::QueryFilter::default())?;
+        let (collider_handle, distance) = self.inner.cast_ray(
+            &ray,
+            max_distance,
+            true,
+            rp::QueryFilter::default().exclude_sensors(),
+        )?;
         let collider = self.inner.colliders.get(collider_handle)?;
         Some(PhysicsRayHit2D {
             body: PhysicsBodyHandle2D {
@@ -308,10 +362,98 @@ impl PhysicsWorld2D {
         })
     }
 
+    /// Resolve one movement for a position-based kinematic body against the last
+    /// stepped world. The body must have a collider. Small steps are enabled;
+    /// rotation remains controlled separately by the caller.
+    pub fn move_character(
+        &mut self,
+        handle: PhysicsBodyHandle2D,
+        desired_translation: [f32; 2],
+    ) -> Option<PhysicsCharacterMove2D> {
+        if !self.valid(handle) || !desired_translation.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let (pose, movement) = {
+            let body = self.inner.bodies.get(handle.handle)?;
+            if body.body_type() != rp::RigidBodyType::KinematicPositionBased {
+                return None;
+            }
+            let collider = self.inner.colliders.get(*body.colliders().first()?)?;
+            if collider.is_sensor() {
+                return None;
+            }
+            let queries = self.inner.query_pipeline_with_filter(
+                rp::QueryFilter::default()
+                    .exclude_sensors()
+                    .exclude_rigid_body(handle.handle),
+            );
+            let controller = KinematicCharacterController {
+                autostep: Some(CharacterAutostep {
+                    max_height: CharacterLength::Absolute(0.25),
+                    min_width: CharacterLength::Absolute(0.5),
+                    include_dynamic_bodies: false,
+                }),
+                ..KinematicCharacterController::default()
+            };
+            let movement = controller.move_shape(
+                FIXED_STEP,
+                &queries,
+                collider.shape(),
+                body.position(),
+                rp::Vector::new(desired_translation[0], desired_translation[1]),
+                |_| {},
+            );
+            (
+                rp::Pose::new(
+                    body.translation() + movement.translation,
+                    body.rotation().angle(),
+                ),
+                movement,
+            )
+        };
+        self.inner
+            .bodies
+            .get_mut(handle.handle)?
+            .set_next_kinematic_position(pose);
+        Some(PhysicsCharacterMove2D {
+            translation: [movement.translation.x, movement.translation.y],
+            grounded: movement.grounded,
+            sliding_down_slope: movement.is_sliding_down_slope,
+        })
+    }
+
     /// Advance one deterministic 1/60-second simulation step.
     pub fn step(&mut self) {
-        self.inner.step();
+        self.inner.step_with_events(&(), &self.events);
         self.tick = self.tick.saturating_add(1);
+        self.events.finish(self.tick, |collider| {
+            let handle = self.inner.colliders.get(collider)?.parent()?;
+            Some(PhysicsBodyHandle2D {
+                world_id: self.world_id,
+                handle,
+            })
+        });
+    }
+
+    /// Events for the last completed tick, replaced on each step.
+    pub fn events(&self) -> &[PhysicsEvent<PhysicsBodyHandle2D>] {
+        self.events.as_slice()
+    }
+
+    // Prime scene queries without consuming a simulation tick. Keep initial
+    // overlap notifications queued for the first completed step.
+    pub(crate) fn initialize_queries(&mut self) {
+        self.inner.detect_collisions(&(), &self.events);
+        // The collision-only pass consumes the insertion updates without
+        // enrolling the bodies in solver islands. Queue them for the first tick.
+        for (_, body) in self
+            .inner
+            .bodies
+            .iter_mut()
+            .filter(|(_, body)| body.is_dynamic())
+        {
+            body.wake_up(true);
+        }
     }
 
     pub fn tick(&self) -> u64 {
@@ -411,4 +553,24 @@ mod tests {
         assert!(!world.set_linear_velocity(body, [1.0, 0.0]));
         assert!(!world.apply_impulse(body, [1.0, 0.0]));
     }
+
+    #[test]
+    fn character_controller_resolves_floor_contact_and_reports_grounded() {
+        let mut world = PhysicsWorld2D::new([0.0, -9.81]).unwrap();
+        world
+            .insert(PhysicsBodyDesc2D::fixed_box([0.0, -0.5], [8.0, 0.5]))
+            .unwrap();
+        let mut character = PhysicsBodyDesc2D::dynamic_ball([0.0, 2.0], 0.5);
+        character.body_type = PhysicsBodyType2D::KinematicPosition;
+        let body = world.insert(character).unwrap();
+        world.step();
+        let movement = world.move_character(body, [0.0, -2.0]).unwrap();
+        assert!(movement.grounded);
+        assert!(movement.translation[1] > -2.0 && movement.translation[1] < -1.0);
+        world.step();
+        assert!(world.pose(body).unwrap().position[1] >= 0.49);
+    }
 }
+
+#[cfg(test)]
+crate::physics_event_tests::event_tests!(PhysicsWorld2D, PhysicsBodyDesc2D, PhysicsBodyType2D, 2);

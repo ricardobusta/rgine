@@ -92,39 +92,29 @@ fn update(state, event) {
         }
     }
 
-    if "service_request" in event.input.actions {
-        if !state.adPending {
-            state.adPending = true;
+    for event_result in event.services {
+        let status = event_result.status;
+        if status == "accepted" {
             state.status = "Fake provider accepted the request";
-            save = true;
-        }
-    }
-    if "service_reward" in event.input.actions {
-        if state.adPending {
-            state.credits += state.fakeReward;
-            state.adClaims += 1;
+        } else {
             state.adPending = false;
-            state.status = "Fake provider confirmed the reward";
-            save = true;
+            if status == "confirmed" {
+                state.credits += state.fakeReward;
+                state.adClaims += 1;
+                state.status = "Fake provider confirmed the reward";
+                save = true;
+            } else {
+                state.status = "Fake provider: " + status;
+            }
         }
     }
-    if "service_cancel" in event.input.actions {
-        state.adPending = false;
-        state.status = "Fake provider request cancelled";
-        save = true;
+    let requests = [];
+    if "service_request" in event.input.actions && !state.adPending {
+        state.adPending = true;
+        state.status = "Waiting for the fake reward provider";
+        requests.push(#{capability:"rewarded_ads", attempt:"reward-" + event.tick.to_string()});
     }
-    if "service_fail" in event.input.actions {
-        state.adPending = false;
-        state.status = "Fake provider request failed";
-        save = true;
-    }
-    if "service_unavailable" in event.input.actions {
-        state.adPending = false;
-        state.status = "Fake provider unavailable";
-        save = true;
-    }
-
-    let result = #{state:state};
+    let result = #{state:state, services:requests};
     if save { result.checkpoint = checkpoint(state); }
     result
 }

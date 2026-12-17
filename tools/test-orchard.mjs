@@ -73,30 +73,44 @@ try{
 
         await page.locator('[data-action="service_request"]').click();
         await page.evaluate(()=>window.advance(1));
-        await page.locator('[data-action="service_cancel"]').click();
+        await page.locator('[data-fake-reward="cancelled"]').click();
         await page.evaluate(()=>window.advance(1));
         assert.equal(await page.locator("[data-bind=credits]").textContent(),"21672",
             "cancelled fake service must not grant a reward");
-        for(const outcome of ["service_fail","service_unavailable"]){
+        for(const outcome of ["failed","unavailable"]){
             await page.locator('[data-action="service_request"]').click();
             await page.evaluate(()=>window.advance(1));
-            await page.locator(`[data-action="${outcome}"]`).click();
+            await page.locator(`[data-fake-reward="${outcome}"]`).click();
             await page.evaluate(()=>window.advance(1));
             assert.equal(await page.locator("[data-bind=credits]").textContent(),"21672");
         }
-        await page.locator('[data-action="service_reward"]').click();
+        await page.locator('[data-fake-reward="confirmed"]').click();
         await page.evaluate(()=>window.advance(1));
         assert.equal(await page.locator("[data-bind=credits]").textContent(),"21672",
             "a reward without an accepted request must be ignored");
         await page.locator('[data-action="service_request"]').click();
         await page.evaluate(()=>window.advance(1));
-        await page.locator('[data-action="service_reward"]').click();
+        await page.locator('[data-fake-reward="confirmed"]').click();
+        await page.evaluate(()=>window.advance(1));
+        assert.equal(await page.locator("[data-bind=credits]").textContent(),"21672");
+        await page.locator('[data-fake-reward="accepted"]').click();
+        await page.evaluate(()=>window.advance(1));
+        await page.locator('[data-fake-reward="confirmed"]').click();
         await page.evaluate(()=>window.advance(1));
         assert.equal(await page.locator("[data-bind=credits]").textContent(),"21712");
-        await page.locator('[data-action="service_reward"]').click();
+        await page.locator('[data-fake-reward="confirmed"]').click();
         await page.evaluate(()=>window.advance(1));
         assert.equal(await page.locator("[data-bind=credits]").textContent(),"21712",
             "duplicate provider results must not pay twice");
+        await page.locator('canvas[data-save="saved"]').waitFor();
+        await page.reload();
+        await page.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
+        await page.evaluate(()=>window.advance(1));
+        assert.equal(await page.locator("[data-bind=credits]").textContent(),"21712");
+        await page.locator('[data-fake-reward="confirmed"]').click();
+        await page.evaluate(()=>window.advance(1));
+        assert.equal(await page.locator("[data-bind=credits]").textContent(),"21712",
+            "a restored balance cannot accept a callback from a previous page session");
         assert.deepEqual(errors,[]);
         console.log(mode,"save migration, accelerated growth, cap, claims and fake provider outcomes passed");
         await context.close();

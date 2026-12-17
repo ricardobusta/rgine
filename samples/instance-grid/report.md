@@ -1,5 +1,16 @@
 # Instance Grid profile
 
+The release CLI also measured the HUD cue pool on December 17, 2026 using
+the Apple M3 Max Metal adapter at 1280 × 720. The run used seed 31, 30 warmup
+frames and 300 measured frames from project revision
+`74e74dfa316e5dc86bc4b94e09e3644b25cef05f1c4782554d7b7c2f79eb10a7`
+and dirty engine checkout `ad5211c`. The pool ended with two active cues, peaked
+at two of eight slots, and recorded zero rejected cues. The run recorded
+300 CPU update samples, 300 CPU submission samples, and 300 GPU render-pass
+intervals. This short run verifies the counters.
+
+## Sustained run
+
 Measured 2026-12-16 on an Apple M3 Max with the release CLI, Metal offscreen
 renderer, and a 1280 × 720 target. The run used seed 31, 120 warmup frames, and
 100,000 measured frames from the 256-entity moving-mesh sample at project

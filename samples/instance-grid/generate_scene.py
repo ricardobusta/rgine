@@ -22,6 +22,7 @@ scene = {
     "version": 1,
     "id": "field",
     "script": "field.rhai",
+    "presentation_capacity": 8,
     "required": ["marker", "ui-field"],
     "spawn": [0, 1.1, 3.7],
     "fixed_camera": False,

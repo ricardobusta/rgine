@@ -14,12 +14,28 @@ jobs:
         with:
           fetch-depth: 0
       - run: rustup component add rustfmt clippy
-      - run: tools/check
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev mesa-vulkan-drivers xauth xvfb
+      - run: python3 tools/test-suite.py quick
         shell: bash
-      - run: cargo build --release --locked -p rgine
-      - run: python3 tools/test-native-stream.py
-      - run: cargo test --locked -p rgine-runtime --features audio-device audio::tests
-        if: runner.os == 'macOS'
+      - run: python3 tools/test-suite.py native
+        shell: bash
+      - if: runner.os == 'Linux'
+        run: |
+          build_root=$(mktemp -d)
+          trap 'rm -rf "$build_root"' EXIT
+          target/debug/rgine --project fixtures/contracts export --development --target linux --output "$build_root/game"
+          cd "$build_root"
+          timeout 60s xvfb-run -a game/bin/rgine-player --window-frames 12 > frame-report.json
+          python3 -c 'import json; report=json.load(open("frame-report.json")); assert report["backend"]=="Vulkan" and report["presentedFrames"]==12, report'
+  migration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: python3 -m pip install --target .toolchain/python PyYAML==6.0.3
+      - run: python3 tools/test-suite.py migration
   browser:
     runs-on: ubuntu-latest
     steps:
@@ -30,49 +46,5 @@ jobs:
       - run: rustup target add wasm32-unknown-unknown
       - run: tools/cargo check --locked --target wasm32-unknown-unknown -p rgine-runtime --features physics-2d,physics-3d
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
-      - run: tools/build-web
-      - run: cargo build --locked -p rgine
-      - run: python3 tools/test-cook.py
-      - run: target/debug/rgine --project fixtures/contracts export --development --output target/contract-web
-      - run: target/debug/rgine --project fixtures/contracts export --development --itch --output target/contract-itch.zip
-      - run: python3 tools/test-itch-package.py target/contract-itch.zip
       - run: npm install --prefix .toolchain --no-save playwright-core@1.66.0
-      - run: node tools/test-web.mjs target/contract-web
-      - run: node tools/test-preview.mjs
-      - run: target/debug/rgine --project samples/sunwake export --development --itch --output target/sunwake.zip
-      - run: target/debug/rgine --project samples/sunwake export --development --itch --output target/sunwake-repeat.zip
-      - run: cmp target/sunwake.zip target/sunwake-repeat.zip
-      - run: python3 tools/test-itch-package.py target/sunwake.zip
-      - run: python3 -m zipfile -e target/sunwake.zip target/sunwake
-      - run: node tools/test-sunwake.mjs target/sunwake
-      - run: target/debug/rgine --project samples/arcade export --development --itch --output target/arcade.zip
-      - run: python3 tools/test-itch-package.py target/arcade.zip
-      - run: python3 -m zipfile -e target/arcade.zip target/arcade
-      - run: node tools/test-arcade.mjs target/arcade
-      - run: node tools/test-stream.mjs target/arcade
-      - run: target/debug/rgine --project samples/verdant-walk validate
-      - run: target/debug/rgine --project samples/verdant-walk test --scenario walk
-      - run: target/debug/rgine --project samples/verdant-walk export --development --output target/verdant-walk
-      - run: node tools/test-verdant.mjs target/verdant-walk
-      - run: node tools/test-decode.mjs target/verdant-walk
-      - run: target/debug/rgine --project samples/pocket-orchard validate
-      - run: |
-          for scenario in growth offline provider clock_rollback save_migration; do
-            target/debug/rgine --project samples/pocket-orchard test --scenario "$scenario"
-          done
-        shell: bash
-      - run: target/debug/rgine --project samples/pocket-orchard export --development --output target/pocket-orchard
-      - run: node tools/test-orchard.mjs target/pocket-orchard
-      - run: target/debug/rgine --project samples/target-run validate
-      - run: |
-          for scenario in aiming combat pause_retry save_restore; do
-            target/debug/rgine --project samples/target-run test --scenario "$scenario"
-          done
-        shell: bash
-      - run: target/debug/rgine --project samples/target-run export --development --output target/target-run
-      - run: node tools/test-target-run.mjs target/target-run
-      - run: python3 tools/test-instance-grid.py
-      - run: target/debug/rgine --project samples/instance-grid validate
-      - run: target/debug/rgine --project samples/instance-grid test --scenario field
-      - run: target/debug/rgine --project samples/instance-grid test --scenario controls
-      - run: node tools/test-instance-grid.mjs samples/instance-grid
+      - run: python3 tools/test-suite.py web

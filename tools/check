@@ -7,6 +7,8 @@ python3 tools/licenses.py
 tools/cargo clippy --locked --workspace --all-targets -- -D warnings
 tools/cargo clippy --locked -p rgine-runtime --features physics-2d,physics-3d --all-targets -- -D warnings
 tools/cargo test --locked --workspace
+tools/cargo test --locked -p rgine-runtime --no-default-features
+tools/cargo test --locked -p rgine-runtime --features scene-inspector inspector::tests
 tools/cargo test --locked -p rgine-runtime --features physics-2d physics2d --lib
 tools/cargo test --locked -p rgine-runtime --features physics-3d physics3d --lib
 tools/cargo build --locked -p rgine
@@ -14,22 +16,9 @@ python3 tools/test-mcp.py
 python3 tools/test-batch.py
 python3 tools/test-jobs.py
 python3 tools/test-cook.py
-target/debug/rgine --project samples/sunwake test --scenario crossing
-target/debug/rgine --project samples/sunwake test --scenario resume
-target/debug/rgine --project samples/verdant-walk validate
-target/debug/rgine --project samples/verdant-walk test --scenario walk
-target/debug/rgine --project samples/pocket-orchard validate
-for scenario in growth offline provider clock_rollback save_migration; do
-    target/debug/rgine --project samples/pocket-orchard test --scenario "$scenario"
-done
-target/debug/rgine --project samples/target-run validate
-for scenario in aiming combat pause_retry save_restore; do
-    target/debug/rgine --project samples/target-run test --scenario "$scenario"
-done
+target/debug/rgine --project fixtures/physics test --scenario crossing --target web
 python3 tools/test-instance-grid.py
-target/debug/rgine --project samples/instance-grid validate
-target/debug/rgine --project samples/instance-grid test --scenario field
-target/debug/rgine --project samples/instance-grid test --scenario controls
-for scenario in jump push aim command drive quest leap kart grove; do
-    target/debug/rgine --project samples/arcade test --scenario "$scenario"
-done
+python3 samples/signal-vault/generate.py --check
+python3 tools/test-cli.py
+python3 tools/test-next.py --lane quick
+python3 tools/test-native-stream.py --quick

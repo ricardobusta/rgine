@@ -2,7 +2,7 @@ version = 1
 name = "Rgine contract probes"
 description = "Exercise pointer placement, responsive layout, controlled time and transactional save behavior."
 entry = "board"
-actions = ["bank", "claim", "retry", "bad_transition", "ArrowLeft"]
+actions = ["bank", "claim", "retry", "bad_transition", "ArrowLeft", "p"]
 
 [scenes]
 board = "board.json"
@@ -17,6 +17,10 @@ path = "board.html"
 [assets.click]
 path = "click.wav"
 
+[assets.spatial-tone]
+path = "spatial.wav"
+
 [tests]
 reflow = "reflow.json"
 offline = "offline.json"
+spatial = "spatial.json"

@@ -1,0 +1,11 @@
+{
+  "seed": 52,
+  "steps": [
+    {"input":{"actions":["p"]},"expect":{"/audio/voices/0/asset":"spatial-tone","/audio/voices/0/id":1,"/audio/voices/0/expiresTick":61}},
+    {"input":{"look":[180,0]},"expect":{"/audio/voices/0/id":1}},
+    {"ticks":58,"expect":{"/tick":60,"/audio/voices/0/id":1}},
+    {"expect":{"/tick":61,"/audio/voices":[]}},
+    {"input":{"actions":["p"]},"expect":{"/audio/voices/0/id":62}},
+    {"input":{"lifecycle":"suspend"},"expect":{"/audio/voices":[],"/tick":62}}
+  ]
+}

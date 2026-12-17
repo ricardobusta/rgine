@@ -1,9 +1,12 @@
-use crate::{Manifest, Project, Residency, Scene, script::Changes};
+use crate::{
+    Manifest, Project, Residency, Scene, SpatialSound, script::Changes, spatial_audio::SpatialAudio,
+};
 use anyhow::{Context, Result, ensure};
 use glam::Vec3;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const TICK_RATE: u32 = 60;
 
@@ -19,6 +22,8 @@ pub struct Input {
     pub viewport: Option<Viewport>,
     pub calendar: Option<i64>,
     pub lifecycle: Option<Lifecycle>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub services: Vec<crate::ServiceResult>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
@@ -57,6 +62,7 @@ pub struct Viewport {
 
 impl Input {
     pub fn validate(&self, manifest: &Manifest) -> Result<()> {
+        manifest.services.validate_callbacks(&self.services)?;
         if let Some(saved) = &self.saved {
             validate_checkpoint(manifest, saved)?;
         }
@@ -104,18 +110,53 @@ pub struct Snapshot {
     pub sprites: Vec<[i32; 6]>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub poses: std::collections::BTreeMap<String, [f64; 4]>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    inactive_entities: BTreeSet<String>,
+    #[cfg(feature = "scene-inspector")]
+    #[serde(skip)]
+    inspector: crate::inspector::Overrides,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub camera: Option<[f64; 5]>,
     pub sound: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub sound_playback: Option<crate::SoundPlayback>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audio: Option<SpatialAudio>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub checkpoint: Option<Value>,
 }
 
+#[derive(Default)]
+struct SceneSimulation {
+    animation: crate::animation::Animation,
+    presentation: Option<crate::presentation_pool::ScenePresentation>,
+    #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
+    world: Option<crate::physics_scene::SceneWorld>,
+}
+
+impl SceneSimulation {
+    fn place_feet(&mut self, scene: &Scene, frame: &Snapshot) {
+        self.animation
+            .place_feet(scene, frame, |_origin, _distance| {
+                #[cfg(feature = "physics-3d")]
+                return self
+                    .world
+                    .as_ref()
+                    .and_then(|world| world.foot_ground(_origin, _distance));
+                #[cfg(not(feature = "physics-3d"))]
+                None
+            });
+    }
+}
+
 pub struct Session {
+    simulation: SceneSimulation,
     pub project: Project,
     pub frame: Snapshot,
     pub assets: Residency,
     surface: Viewport,
+    services: crate::services::Services,
+    presentation_overflows: u64,
 }
 
 impl Session {
@@ -146,8 +187,13 @@ impl Session {
             state: json!({}),
             sprites: Vec::new(),
             poses: Default::default(),
+            inactive_entities: BTreeSet::new(),
+            #[cfg(feature = "scene-inspector")]
+            inspector: Default::default(),
             camera: None,
             sound: None,
+            sound_playback: None,
+            audio: None,
             checkpoint: None,
         };
         let surface = frame.viewport;
@@ -155,10 +201,13 @@ impl Session {
             frame.viewport = grid.layout(surface).viewport;
         }
         Self {
+            simulation: SceneSimulation::default(),
             project,
             frame,
             assets: Residency::default(),
             surface,
+            services: crate::services::Services::default(),
+            presentation_overflows: 0,
         }
     }
 
@@ -166,38 +215,124 @@ impl Session {
     pub(crate) fn enter(&mut self) -> Result<()> {
         let mut frame = self.frame.clone();
         let mut assets = Residency::default();
-        activate(&self.project, &mut frame, &mut assets)?;
+        self.simulation = activate(&self.project, &mut frame, &mut assets)?;
         self.project.discard_transfers();
         self.frame = frame;
         self.assets = assets;
         Ok(())
     }
 
+    #[cfg(feature = "scene-inspector")]
+    pub fn inspector_hierarchy(&self) -> Value {
+        let scene = &self.project.scenes[&self.frame.scene];
+        json!({"scene":scene.id, "entities":scene.entities.iter().map(|entity| {
+            json!({"id":entity.id, "parent":entity.parent})
+        }).collect::<Vec<_>>()})
+    }
+
+    #[cfg(feature = "scene-inspector")]
+    pub fn inspector_entity(&self, scene: &str, id: &str) -> Result<Value> {
+        ensure!(scene == self.frame.scene, "active scene changed");
+        let entity = self.project.scenes[scene]
+            .entities
+            .iter()
+            .find(|entity| entity.id == id)
+            .with_context(|| format!("unknown entity {id}"))?;
+        let base = self.frame.poses.get(id).map_or(entity.position, |pose| {
+            [pose[0] as f32, pose[1] as f32, pose[2] as f32]
+        });
+        Ok(
+            json!({"entity":entity, "worldPosition":self.frame.inspector_position(entity, base),
+            "active":self.frame.entity_active(id), "edited":self.frame.inspector.edited(id),
+            "tick":self.frame.tick}),
+        )
+    }
+
+    #[cfg(feature = "scene-inspector")]
+    pub fn inspector_edit(
+        &mut self,
+        scene: &str,
+        id: &str,
+        edit: crate::InspectorEdit,
+    ) -> Result<()> {
+        ensure!(scene == self.frame.scene, "active scene changed");
+        let scene = &self.project.scenes[scene];
+        self.frame.inspector.apply(scene, id, edit)?;
+        self.frame.target = pick(scene, &self.frame);
+        self.simulation.place_feet(scene, &self.frame);
+        Ok(())
+    }
+
     pub fn reload(&mut self, mut candidate: Project) -> Result<()> {
+        ensure!(
+            self.project.manifest.services == candidate.manifest.services,
+            "service provider configuration changed, restart required"
+        );
         let scene = candidate
             .scenes
             .get(&self.frame.scene)
             .context("active scene removed, restart required")?;
         let mut frame = self.frame.clone();
+        #[cfg(feature = "scene-inspector")]
+        {
+            frame.inspector = Default::default();
+        }
         frame.viewport = candidate
             .manifest
             .pixel
             .map_or(self.surface, |grid| grid.layout(self.surface).viewport);
+        frame
+            .inactive_entities
+            .retain(|id| scene.entities.iter().any(|entity| &entity.id == id));
         frame.target = pick(scene, &frame);
-        let update = dispatch(&candidate, &frame, "reload", &Input::default())?;
+        #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
+        ensure!(
+            scene.physics == self.project.scenes[&self.frame.scene].physics,
+            "physics configuration changed, restart required"
+        );
+        let update = dispatch(
+            &candidate,
+            &frame,
+            "reload",
+            &Input::default(),
+            &self.simulation,
+            &[],
+        )?;
         ensure!(update.scene.is_none(), "reload requires a scene restart");
         let assets = self
             .assets
             .reload(&self.project, &candidate, scene, &update)?;
+        validate_skin_meshes(scene, &assets)?;
+        let animation = crate::animation::Animation::new(scene, self.simulation.animation.tick);
+        let replacement_presentation = if scene.presentation_capacity
+            != self.project.scenes[&frame.scene].presentation_capacity
+        {
+            Some(crate::presentation_pool::ScenePresentation::new(
+                scene.presentation_capacity,
+            )?)
+        } else {
+            None
+        };
         frame.state = update.state;
         frame.sprites = update.sprites;
         frame.poses = update.poses;
         frame.camera = update.camera;
+        frame.apply_activity(scene, update.active);
         frame.sound = None;
+        frame.sound_playback = None;
+        if let Some(audio) = &mut frame.audio {
+            audio.clear();
+        }
         frame.checkpoint = None;
         candidate.discard_transfers();
         self.project = candidate;
         self.assets = assets;
+        self.simulation.animation = animation;
+        self.simulation
+            .place_feet(&self.project.scenes[&frame.scene], &frame);
+        if let Some(presentation) = replacement_presentation {
+            self.simulation.presentation = presentation;
+        }
         self.frame = frame;
         Ok(())
     }
@@ -209,7 +344,62 @@ impl Session {
         }
         frame["appliedRevision"] = json!(self.project.revision);
         frame["assets"] = self.assets.report();
+        if !self.project.manifest.services.is_empty() {
+            frame["services"] = self.services.report();
+        }
+        if let Some(presentation) = &self.simulation.presentation {
+            frame["presentationPool"] = json!(presentation.stats());
+            frame["presentationCue"] = json!(presentation.latest());
+        }
+        if let Some(poses) = self
+            .simulation
+            .animation
+            .report(&self.project.scenes[&self.frame.scene])
+        {
+            frame["skeletons"] = poses;
+        }
+        if let Some(feet) = self
+            .simulation
+            .animation
+            .feet_report(&self.project.scenes[&self.frame.scene], &self.frame)
+        {
+            frame["footIk"] = feet;
+        }
+        #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
+        if let Some(world) = &self.simulation.world {
+            frame["physics"] = world.snapshot(true);
+        }
         frame
+    }
+
+    pub fn presentation_pool_stats(&self) -> Option<crate::PresentationPoolStats> {
+        self.simulation
+            .presentation
+            .as_ref()
+            .map(|pool| pool.stats())
+    }
+
+    /// Rejected presentation cue insertions since the session began.
+    pub fn presentation_overflows(&self) -> u64 {
+        self.presentation_overflows
+    }
+
+    /// Clip tick and skinning matrices for the committed rig pose.
+    pub fn skin_palette(&self, skeleton: &str) -> Option<(u32, &[glam::Mat4])> {
+        self.simulation.animation.palette(skeleton)
+    }
+
+    /// Skinning palette and change key for a specific scene entity.
+    pub fn entity_skin_palette(&self, index: usize) -> Option<(u64, &[glam::Mat4])> {
+        self.simulation.animation.feet_palette(index).or_else(|| {
+            let skin = self.project.scenes[&self.frame.scene]
+                .entities
+                .get(index)?
+                .skin
+                .as_ref()?;
+            self.skin_palette(&skin.skeleton)
+                .map(|(tick, palette)| (u64::from(tick), palette))
+        })
     }
 
     pub fn retain(&mut self, tag: &str, id: &str) -> Result<()> {
@@ -259,6 +449,10 @@ impl Session {
         if let Some(event) = input.lifecycle {
             next.suspended = matches!(event, Lifecycle::Suspend);
         }
+        ensure!(
+            input.services.is_empty() || !next.suspended,
+            "service callbacks require an active tick"
+        );
         if !next.suspended {
             next.tick += 1;
             let scene = &self.project.scenes[&next.scene];
@@ -266,9 +460,40 @@ impl Session {
             next.target = pick(scene, &next);
         }
         next.sound = None;
+        next.sound_playback = None;
         next.checkpoint = None;
         if !next.suspended || input.lifecycle.is_some() {
-            let update = dispatch(&self.project, &next, "step", input)?;
+            let service_step = self.services.process(&input.services);
+            let mut update = dispatch(
+                &self.project,
+                &next,
+                "step",
+                input,
+                &self.simulation,
+                &service_step.events,
+            )?;
+            let service_request = update.services.pop();
+            if let Some(request) = &service_request {
+                self.services.validate_request(&service_step, request)?;
+            }
+            let left_scene = update.scene.is_some();
+            let scene = &self.project.scenes[&next.scene];
+            let cue: Option<SpatialSound> = update
+                .spatial_sound
+                .take()
+                .map(serde_json::from_value)
+                .transpose()
+                .context("invalid spatial sound")?;
+            if let Some(cue) = &cue {
+                cue.validate()?;
+                ensure!(
+                    scene.required.contains(&cue.asset) || scene.streamed.contains(&cue.asset),
+                    "undeclared spatial sound asset {}",
+                    cue.asset
+                );
+            }
+            let (clip, playback) = sound_event(&self.project, &next, "step", update.sound.take());
+            let sound = clip.as_ref().or(cue.as_ref().map(|cue| &cue.asset));
             // Stage owner changes and scene activation together. A failed decode,
             // budget check or enter script must leave the old session playable.
             let mut staged = None;
@@ -277,19 +502,12 @@ impl Session {
                 || !update.retain.is_empty()
                 || !update.release.is_empty()
                 || self.assets.has_sound()
-                || update
-                    .sound
-                    .as_ref()
-                    .is_some_and(|id| !self.project.scenes[&next.scene].required.contains(id))
+                || sound.is_some_and(|id| !scene.required.contains(id))
             {
                 let mut assets = self.assets.stage();
                 assets.apply_script(&self.project, &self.project.scenes[&next.scene], &update)?;
                 if update.scene.is_none() {
-                    assets.sound(
-                        &self.project,
-                        &self.project.scenes[&next.scene],
-                        update.sound.as_ref(),
-                    )?;
+                    assets.sound(&self.project, &self.project.scenes[&next.scene], sound)?;
                 }
                 staged = Some(assets);
             }
@@ -297,15 +515,65 @@ impl Session {
             next.sprites = update.sprites;
             next.poses = update.poses;
             next.camera = update.camera;
-            next.sound = update.sound;
+            next.sound = clip;
+            next.sound_playback = playback;
             next.checkpoint = update.checkpoint;
+            next.apply_activity(scene, update.active);
+            if let Some(cue) = cue {
+                let assets = staged.as_ref().unwrap_or(&self.assets);
+                let payload = assets.payload(&cue.asset);
+                next.audio
+                    .get_or_insert_with(SpatialAudio::default)
+                    .start(cue, next.tick, payload)?;
+            }
+            let listener = next.audio.as_ref().map(|_| next.view().0);
+            let yaw = next.camera.map_or(next.yaw, |camera| camera[3] as f32);
+            if let (Some(audio), Some(listener)) = (&mut next.audio, listener) {
+                if next.suspended {
+                    audio.clear();
+                } else {
+                    audio.update(next.tick, listener, yaw);
+                }
+            }
             if let Some(id) = update.scene {
                 next.scene = id;
-                activate(&self.project, &mut next, staged.as_mut().unwrap())?;
+                self.simulation = activate(&self.project, &mut next, staged.as_mut().unwrap())?;
+            } else {
+                #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
+                if let Some(world) = &mut self.simulation.world {
+                    if let Some(saved) = update.restore_physics {
+                        let declaration =
+                            scene.physics.as_ref().expect("active physics declaration");
+                        let checkpoint =
+                            serde_json::from_value(saved).context("invalid physics checkpoint")?;
+                        *world = declaration.restore(&scene.id, checkpoint)?;
+                    } else {
+                        let save = update
+                            .save_physics
+                            .then(|| next.checkpoint.as_mut().expect("validated checkpoint"));
+                        world.advance(update.physics, !next.suspended, save)?;
+                    }
+                }
+                if !next.suspended && !scene.skeletons.is_empty() {
+                    self.simulation.animation.tick += 1;
+                    self.simulation.animation.sample(scene);
+                    self.simulation.place_feet(scene, &next);
+                }
+                if !next.suspended
+                    && let Some(pool) = &mut self.simulation.presentation
+                {
+                    let before = pool.stats().rejected_insertions;
+                    pool.step(next.tick, update.present);
+                    self.presentation_overflows = self
+                        .presentation_overflows
+                        .saturating_add(pool.stats().rejected_insertions - before);
+                }
             }
             if let Some(assets) = staged {
                 self.assets = assets.commit();
             }
+            self.services
+                .commit(service_step, service_request, left_scene);
         }
         self.frame = next;
         self.surface = surface;
@@ -314,7 +582,15 @@ impl Session {
     }
 }
 
-fn activate(project: &Project, frame: &mut Snapshot, assets: &mut Residency) -> Result<()> {
+fn activate(
+    project: &Project,
+    frame: &mut Snapshot,
+    assets: &mut Residency,
+) -> Result<SceneSimulation> {
+    #[cfg(feature = "scene-inspector")]
+    {
+        frame.inspector = Default::default();
+    }
     let scene = project
         .scenes
         .get(&frame.scene)
@@ -324,23 +600,76 @@ fn activate(project: &Project, frame: &mut Snapshot, assets: &mut Residency) -> 
     frame.yaw = scene.yaw;
     frame.pitch = 0.;
     frame.camera = None;
+    if let Some(audio) = &mut frame.audio {
+        audio.clear();
+    }
+    frame.inactive_entities.clear();
     frame.target = pick(scene, frame);
-    let change = dispatch(project, frame, "enter", &Input::default())?;
+    let mut simulation = SceneSimulation {
+        animation: crate::animation::Animation::new(scene, 0),
+        presentation: crate::presentation_pool::ScenePresentation::new(
+            scene.presentation_capacity,
+        )?,
+        #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
+        world: scene
+            .physics
+            .as_ref()
+            .map(|physics| physics.build(&scene.id, project.manifest.save_id.is_some()))
+            .transpose()?,
+    };
+    let change = dispatch(project, frame, "enter", &Input::default(), &simulation, &[])?;
     ensure!(
         change.scene.is_none(),
         "enter cannot trigger a nested scene change"
     );
     assets.acquire(project, "scene", &scene.required)?;
+    validate_skin_meshes(scene, assets)?;
     assets.release("stream");
     assets.apply_script(project, scene, &change)?;
-    assets.sound(project, scene, change.sound.as_ref())?;
+    let (clip, playback) = sound_event(project, frame, "enter", change.sound);
+    assets.sound(project, scene, clip.as_ref())?;
     frame.state = change.state;
     frame.sprites = change.sprites;
     frame.poses = change.poses;
     frame.camera = change.camera;
-    frame.sound = change.sound;
+    frame.apply_activity(scene, change.active);
+    frame.sound = clip;
+    frame.sound_playback = playback;
     if change.checkpoint.is_some() {
         frame.checkpoint = change.checkpoint;
+    }
+    simulation.place_feet(scene, frame);
+    Ok(simulation)
+}
+
+fn sound_event(
+    project: &Project,
+    frame: &Snapshot,
+    phase: &str,
+    id: Option<String>,
+) -> (Option<String>, Option<crate::SoundPlayback>) {
+    if let Some(id) = &id
+        && let Some(cue) = project.manifest.audio_cues.get(id)
+    {
+        let (clip, playback) = cue.sample(&frame.scene, id, phase, frame.seed, frame.tick);
+        return (Some(clip), Some(playback));
+    }
+    (id, None)
+}
+
+fn validate_skin_meshes(scene: &Scene, assets: &Residency) -> Result<()> {
+    for entity in scene.entities.iter().filter(|entity| entity.skin.is_some()) {
+        let mesh = entity
+            .components
+            .asset
+            .as_ref()
+            .and_then(|id| assets.mesh(id))
+            .with_context(|| format!("missing skin mesh on {}", entity.id))?;
+        ensure!(
+            mesh.vertices.len() == entity.skin_weights.len(),
+            "one skin weight record required per mesh vertex on {}",
+            entity.id
+        );
     }
     Ok(())
 }
@@ -350,6 +679,10 @@ fn validate_checkpoint(manifest: &Manifest, payload: &Value) -> Result<()> {
         manifest.save_id.is_some(),
         "checkpoint requires save_id in game.toml"
     );
+    validate_checkpoint_size(payload)
+}
+
+pub(crate) fn validate_checkpoint_size(payload: &Value) -> Result<()> {
     ensure!(
         payload.is_object() && serde_json::to_vec(payload)?.len() <= 262144,
         "checkpoint must be an object up to 256 KiB"
@@ -357,19 +690,83 @@ fn validate_checkpoint(manifest: &Manifest, payload: &Value) -> Result<()> {
     Ok(())
 }
 
-fn dispatch(project: &Project, frame: &Snapshot, phase: &str, input: &Input) -> Result<Changes> {
+fn dispatch(
+    project: &Project,
+    frame: &Snapshot,
+    phase: &str,
+    input: &Input,
+    _simulation: &SceneSimulation,
+    service_events: &[crate::ServiceResult],
+) -> Result<Changes> {
     let scene = &project.scenes[&frame.scene];
     let target = scene
         .entities
         .iter()
         .find(|e| Some(&e.id) == frame.target.as_ref());
-    let event = json!({"phase":phase,"tick":frame.tick,"seed":frame.seed,"dt":1./TICK_RATE as f64,
+    let mut event = json!({"phase":phase,"tick":frame.tick,"seed":frame.seed,"dt":1./TICK_RATE as f64,
         "data":(phase != "step").then_some(&scene.data),
-        "target":target,"input":input,"viewport":frame.viewport,"calendar":frame.calendar});
+        "target":target,"input":input,"viewport":frame.viewport,"calendar":frame.calendar,
+        "services":service_events});
+    #[cfg(feature = "scene-inspector")]
+    if let Some(target) = target {
+        event["target"]["position"] = json!(frame.scene_position(target));
+    }
+    if !input.services.is_empty() {
+        event["input"]
+            .as_object_mut()
+            .expect("serialized input object")
+            .remove("services");
+    }
+    #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
+    let event = {
+        let mut event = event;
+        if let Some(world) = &_simulation.world {
+            event["physics"] = world.snapshot(phase == "step" && !frame.suspended);
+            event["physics"]["active"] = json!(phase == "step" && !frame.suspended);
+        }
+        event
+    };
     let changes = project.scripts[&frame.scene]
         .update(&frame.state, &event)
         .with_context(|| scene.script.clone())?;
+    #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
+    {
+        let in_world = phase == "step" && _simulation.world.is_some() && changes.scene.is_none();
+        ensure!(
+            changes.physics.is_empty() || (in_world && !frame.suspended),
+            "physics commands require an active step without a scene transition"
+        );
+        ensure!(
+            !changes.save_physics || (in_world && changes.checkpoint.is_some()),
+            "saving physics requires a checkpoint in the active physics scene"
+        );
+        ensure!(
+            changes.restore_physics.is_none()
+                || (in_world
+                    && !frame.suspended
+                    && input.saved.is_some()
+                    && _simulation
+                        .world
+                        .as_ref()
+                        .is_some_and(|world| world.tick() == 0)
+                    && changes.physics.is_empty()
+                    && !changes.save_physics),
+            "restoring physics requires saved input in a fresh world without physics commands"
+        );
+    }
     let [width, height] = scene.atlas_size;
+    ensure!(
+        changes.active.is_empty() || changes.scene.is_none(),
+        "{}: apply entity activation in the current scene before changing scenes",
+        scene.script
+    );
+    for id in changes.active.keys() {
+        ensure!(
+            scene.entities.iter().any(|entity| &entity.id == id),
+            "{}: unknown entity {id} in active",
+            scene.script
+        );
+    }
     for (id, pose) in &changes.poses {
         ensure!(
             scene.entities.iter().any(|e| e.movable && &e.id == id)
@@ -399,14 +796,44 @@ fn dispatch(project: &Project, frame: &Snapshot, phase: &str, input: &Input) -> 
         );
     }
     if let Some(id) = &changes.sound {
-        ensure!(
-            scene.required.contains(id) || scene.streamed.contains(id),
-            "undeclared audio asset {id}"
-        );
+        let clips = project
+            .manifest
+            .audio_cues
+            .get(id)
+            .map_or(std::slice::from_ref(id), |cue| &cue.clips);
+        for clip in clips {
+            ensure!(
+                scene.required.contains(clip) || scene.streamed.contains(clip),
+                "undeclared audio asset {clip}"
+            );
+        }
     }
+    ensure!(
+        changes.spatial_sound.is_none()
+            || (phase == "step"
+                && !frame.suspended
+                && changes.scene.is_none()
+                && changes.sound.is_none()),
+        "spatial sound requires an active step without a scene change or another sound"
+    );
     if let Some(payload) = &changes.checkpoint {
         validate_checkpoint(&project.manifest, payload)?;
     }
+    ensure!(
+        changes.present.is_empty()
+            || (phase == "step" && !frame.suspended && changes.scene.is_none()),
+        "presentation cues require an active step without a scene transition"
+    );
+    crate::presentation_pool::validate_cues(scene.presentation_capacity, &changes.present)?;
+    ensure!(
+        changes.services.is_empty()
+            || (changes.services.len() == 1
+                && phase == "step"
+                && !frame.suspended
+                && changes.scene.is_none()
+                && project.manifest.services.rewarded_ads == Some(crate::RewardProvider::Fake)),
+        "one service request is allowed on an active step with a configured fake provider"
+    );
     Ok(changes)
 }
 
@@ -431,14 +858,12 @@ fn advance(scene: &Scene, frame: &mut Snapshot, input: &Input) {
             let mut candidate = pos;
             candidate[axis] += velocity[axis] * distance / steps as f32;
             if scene.entities.iter().any(|entity| {
-                if entity.components.solid != Some(true)
-                    || frame.state["hidden"][&entity.id] == true
-                {
+                if entity.components.solid != Some(true) || !frame.entity_active(&entity.id) {
                     return false;
                 }
                 let half = Vec3::from_array(entity.components.bounds.unwrap()) * 0.5;
                 // Test the distance between a vertical capsule segment and a static box.
-                let delta = (candidate - Vec3::from_array(entity.position)).abs();
+                let delta = (candidate - Vec3::from_array(frame.scene_position(entity))).abs();
                 let gap = (delta - half - Vec3::Y * 0.6).max(Vec3::ZERO);
                 gap.length_squared() < 0.25 * 0.25
             }) {
@@ -458,6 +883,60 @@ pub fn view_direction(yaw: f32, pitch: f32) -> Vec3 {
 }
 
 impl Snapshot {
+    pub fn spatial_voices(&self) -> &[crate::SpatialVoice] {
+        self.audio
+            .as_ref()
+            .map_or(&[], |audio| audio.voices.as_slice())
+    }
+
+    pub fn entity_active(&self, id: &str) -> bool {
+        #[cfg(feature = "scene-inspector")]
+        if let Some(active) = self.inspector.active(id) {
+            return active;
+        }
+        !self.inactive_entities.contains(id) && self.state["hidden"][id] != true
+    }
+
+    #[inline]
+    pub fn scene_position(&self, entity: &crate::Entity) -> [f32; 3] {
+        #[cfg(feature = "scene-inspector")]
+        return self.inspector_position(entity, entity.position);
+        #[cfg(not(feature = "scene-inspector"))]
+        entity.position
+    }
+
+    pub fn actor_pose(&self, entity: &crate::Entity) -> ([f32; 3], f32) {
+        let [x, y, z] = entity.position;
+        let [x, y, z, yaw] = self
+            .poses
+            .get(&entity.id)
+            .map(|values| values.map(|value| value as f32))
+            .unwrap_or([x, y, z, 0.]);
+        let position = [x, y, z];
+        #[cfg(feature = "scene-inspector")]
+        let position = self.inspector_position(entity, position);
+        (position, yaw)
+    }
+
+    #[cfg(feature = "scene-inspector")]
+    pub fn inspector_position(&self, entity: &crate::Entity, position: [f32; 3]) -> [f32; 3] {
+        self.inspector.position(entity, position)
+    }
+
+    fn apply_activity(&mut self, scene: &Scene, changes: BTreeMap<String, bool>) {
+        let mut changed = false;
+        for (id, active) in changes {
+            changed |= if active {
+                self.inactive_entities.remove(&id)
+            } else {
+                self.inactive_entities.insert(id)
+            };
+        }
+        if changed {
+            self.target = pick(scene, self);
+        }
+    }
+
     pub fn view(&self) -> (Vec3, Vec3) {
         match self.camera {
             Some([x, y, z, yaw, pitch]) => (
@@ -480,11 +959,11 @@ fn pick(scene: &Scene, frame: &Snapshot) -> Option<String> {
         let Some(size) = entity.components.bounds else {
             continue;
         };
-        if frame.state["hidden"][&entity.id] == true {
+        if !frame.entity_active(&entity.id) {
             continue;
         }
         let half = Vec3::from_array(size) * 0.5;
-        let center = Vec3::from_array(entity.position) - origin;
+        let center = Vec3::from_array(frame.scene_position(entity)) - origin;
         let (mut near, mut far) = (0f32, closest);
         for axis in 0..3 {
             if ray[axis].abs() < 1e-6 {

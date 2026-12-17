@@ -76,7 +76,9 @@ fn tools() -> Value {
         tool::<Empty>("preview_stop","Release the active preview."),
         tool::<Run>("test_run","Replay a scenario in the native simulation. Set target to verify cooked content loaded on demand and inspect bundleReads and bundleStreaming for worker timings and staging bytes. Uses the scenario seed unless overridden."),
         tool::<crate::cook::Request>("asset_cook","Prepare target variants in the project's ignored cache. Return the bundle index, byte counts and reuse statistics."),
-        tool::<jobs::Build>("build_export","Queue a web-static directory or itch-html5-zip under .rgine/builds for one project revision. Set profile to development or release. Poll job_status."),
+        tool::<crate::android_device::Request>("android_device","List ADB devices or inspect a running Android package with recent process logs, CPU, memory, and Android UI frame statistics."),
+        tool::<jobs::Build>("build_export","Queue web-static, itch-html5-zip, macos, linux or windows under .rgine/builds. Native exports require a player built for that target. Set profile to development or release. Poll job_status."),
+        tool::<jobs::NamedBuild>("build_export_profile","Queue one target from a named project build profile at the given project revision. Inspect build-profiles to discover mode, targets and options."),
         tool::<jobs::Request>("job_start","Queue an asynchronous test, profile or cook for one project revision. Reuse operation only for an identical retry within this session."),
         tool::<jobs::Handle>("job_status","Read progress, status and final result for a job in this session."),
         tool::<jobs::Handle>("job_cancel","Request cancellation of a pending or running job. Poll job_status until terminal. Publishing and completed jobs keep their actual outcome."),
@@ -110,6 +112,7 @@ impl Server {
             "assets" => json!(project.manifest.assets),
             "prefabs" => json!(project.manifest.prefabs),
             "tests" => json!(project.manifest.tests),
+            "build-profiles" => json!(project.manifest.build_profiles),
             "capabilities" => json!({
                 "engine":self.engine_status.clone(),
                 "runner":"headless",
@@ -119,18 +122,36 @@ impl Server {
                     "browser":{"command":"rgine --project PATH preview","reload":"on-save",
                         "separateSession":true,"pollIntervalMs":100}},
                 "scripts":"rhai",
+                "entityActivation":{"scriptField":"active","snapshotField":"inactiveEntities"},
+                "audioCues":{"manifestField":"audio_cues","scriptField":"sound",
+                    "snapshotFields":["sound","soundPlayback"]},
+                "services":project.manifest.services,
+                "physics":{
+                    "dimensions":["2d","3d"], "commands":["move","velocity","impulse"],
+                    "events":["contact_started","contact_ended","sensor_entered","sensor_exited"],
+                    "checkpoint":{"saveField":"save_physics","restoreField":"restore_physics","payloadField":"physics"},
+                    "buildWeb":project.web_build_command()
+                },
                 "ui":"registered-ui-html",
                 "sourceEditLimitBytes":1_048_576,
                 "persistence":{"native":"sqlite","web":"indexeddb"},
-                "exportTargets":["web-static","itch-html5-zip"],
+                "exportTargets": if cfg!(target_os = "macos") {
+                    &["web-static","itch-html5-zip","macos"][..]
+                } else if cfg!(target_os = "linux") {
+                    &["web-static","itch-html5-zip","linux"][..]
+                } else if cfg!(target_os = "windows") {
+                    &["web-static","itch-html5-zip","windows"][..]
+                } else {
+                    &["web-static","itch-html5-zip"][..]
+                },
                 "cookTargets":["web","windows","macos","linux","ios","android"],
                 "operations":[
                     "project_inspect","project_plan_batch","project_apply_batch","project_plan_edit","project_apply_edit",
                     "project_plan_prefab_edit","project_apply_prefab_edit",
                     "project_read_source","project_plan_source","project_apply_source",
                     "preview_start","preview_reload","preview_input","preview_step",
-                    "preview_snapshot","preview_stop","test_run","profile_run","asset_cook",
-                    "build_export","job_start","job_status","job_cancel"
+                    "preview_snapshot","preview_stop","test_run","profile_run","asset_cook","android_device",
+                    "build_export","build_export_profile","job_start","job_status","job_cancel"
                 ],
                 "profiling":{"cpuUpdate":true,"renderSubmit":true,"gpuTimestamps":"optional"}
             }),
@@ -171,11 +192,12 @@ impl Server {
     fn invoke(&mut self, name: &str, args: Value) -> Result<Value> {
         let workspace = &self.workspace;
         match name {
+            "android_device" => crate::android_device::run(serde_json::from_value(args)?),
             "project_inspect" => {
                 let inspect: Inspect = serde_json::from_value(args)?;
                 self.inspect(inspect.view.as_deref().unwrap_or("manifest"))
             }
-            "project_plan_batch" => workspace.plan_batch(serde_json::from_value(args)?),
+            "project_plan_batch" => workspace.plan_batch(&serde_json::from_value(args)?),
             "project_apply_batch" => workspace.apply_batch(serde_json::from_value(args)?),
             "project_plan_edit" => workspace.plan(serde_json::from_value(args)?),
             "project_apply_edit" => workspace.apply(serde_json::from_value(args)?),
@@ -187,6 +209,9 @@ impl Server {
             "build_export" => self
                 .jobs
                 .submit(serde_json::from_value::<jobs::Build>(args)?.into()),
+            "build_export_profile" => self
+                .jobs
+                .submit(serde_json::from_value::<jobs::NamedBuild>(args)?.into()),
             "job_start" => self.jobs.submit(serde_json::from_value(args)?),
             "job_status" | "job_cancel" => self
                 .jobs

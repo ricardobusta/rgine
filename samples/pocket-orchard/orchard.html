@@ -33,10 +33,11 @@ button:hover,button:focus-visible{background:#ffdc8b;outline:2px solid #fff4c9;o
     <span class="label">Fake reward provider</span>
     <div class="actions">
       <button data-action="service_request">Request</button>
-      <button data-action="service_reward">Confirm reward</button>
-      <button data-action="service_cancel">Cancel</button>
-      <button data-action="service_fail">Fail</button>
-      <button data-action="service_unavailable">Unavailable</button>
+      <button data-fake-reward="accepted">Accept</button>
+      <button data-fake-reward="confirmed">Confirm reward</button>
+      <button data-fake-reward="cancelled">Cancel</button>
+      <button data-fake-reward="failed">Fail</button>
+      <button data-fake-reward="unavailable">Unavailable</button>
     </div>
     <p class="status" data-bind="status" role="status" aria-live="polite"></p>
   </div>

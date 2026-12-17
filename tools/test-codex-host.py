@@ -97,6 +97,7 @@ def check_release(cli, game, engine, commit, env):
     for path, replacement, reason in [
         (pin, pin.read_bytes().replace(commit.encode(), b"0"*len(commit)), "does not match rgine.lock"),
         (receipt, b"development\n", "clean pinned commit"),
+        (receipt, original.replace(b"\n\n", b"\nphysics-2d\n", 1), "wrong modules"),
         (receipt, original.replace(commit.encode(), b"0"*len(commit)), "clean pinned commit"),
         (host / "rgine_render_bg.wasm", b"unexpected runtime", "differ from their build receipt"),
     ]:

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "id": "gate",
+  "script": "gate.rhai",
+  "required": ["ui-gate"],
+  "physics": {
+    "dimension": "2d",
+    "gravity": [0, 0],
+    "bodies": {
+      "actor": {"desc": {
+        "body_type": "kinematic_position", "position": [-2, 0],
+        "shape": {"kind": "ball", "radius": 0.25}
+      }},
+      "zone": {"sensor": true, "desc": {
+        "body_type": "fixed", "position": [0, 0],
+        "shape": {"kind": "box", "half_extents": [0.5, 1]}
+      }}
+    }
+  }
+}

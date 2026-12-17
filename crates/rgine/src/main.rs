@@ -1,7 +1,13 @@
+mod android_device;
+mod build;
 mod cook;
+mod desktop_export;
 mod export;
+mod import;
 mod jobs;
 mod mcp;
+mod model_import;
+mod package_media;
 mod preview;
 mod profile;
 mod toolchain;
@@ -30,6 +36,8 @@ struct Options {
 
 #[derive(Subcommand)]
 enum Command {
+    /// List ADB devices or inspect a running Android app.
+    AndroidDevice(android_device::Request),
     /// Validate all declared content and compile game scripts.
     Validate,
     /// Plan ordered project changes from a JSON file, without writing source.
@@ -60,19 +68,48 @@ enum Command {
         #[arg(long,default_value="web",value_parser=cook::parse_target)]
         target: rgine_runtime::CookTarget,
     },
-    /// Cook a new static browser build in an unused output folder.
+    /// Plan or apply a versioned text scene import.
+    Import(import::Options),
+    /// List the project's named build profiles.
+    BuildProfiles,
+    /// Build all selected targets of a named project profile.
+    Build {
+        #[arg(long)]
+        profile: String,
+        #[arg(long, value_parser = build::parse_target)]
+        target: Option<rgine_runtime::ExportTarget>,
+        #[arg(long)]
+        web_host: Option<PathBuf>,
+    },
+    /// Cook and package a new web, macOS, Linux or Windows build.
     Export {
+        #[arg(long, default_value = "web", value_parser = cook::parse_target)]
+        target: rgine_runtime::CookTarget,
         /// Mark this export as a development build. Release exports require a clean pinned engine.
         #[arg(long)]
         development: bool,
         /// Package the web export as an itch.io HTML5 upload ZIP.
         #[arg(long)]
         itch: bool,
+        /// Remove comments and insignificant whitespace from shipped Rhai scripts.
+        #[arg(long)]
+        harden: bool,
+        /// Authenticate and encrypt cooked media in the web package.
+        #[arg(long)]
+        encrypt_assets: bool,
+        /// Attach the live hierarchy inspector to a development web export.
+        #[arg(long)]
+        inspector: bool,
         #[arg(long)]
         output: Option<PathBuf>,
-        /// Defaults to the engine checkout's target/web-host.
+        /// Defaults to target/<platform>-host in the selected engine checkout.
         #[arg(long)]
         host: Option<PathBuf>,
+    },
+    /// Verify the content addresses and encrypted media in an exported web directory.
+    Verify {
+        #[arg(long)]
+        package: PathBuf,
     },
     /// Serve MCP tools and project resources over stdio.
     Mcp {
@@ -135,7 +172,37 @@ enum Comparison {
 
 fn main() -> Result<()> {
     let args = Options::parse();
+    if let Command::AndroidDevice(request) = args.command {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&android_device::run(request)?)?
+        );
+        return Ok(());
+    }
+    if let Command::Verify { package } = &args.command {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&package_media::verify(package)?)?
+        );
+        return Ok(());
+    }
     let workspace = Workspace::open(&args.project)?;
+    if let Command::Build {
+        profile,
+        target,
+        web_host,
+    } = &args.command
+    {
+        let result = build::run_profile(
+            &workspace,
+            profile,
+            *target,
+            web_host.as_deref(),
+            args.allow_engine_override,
+        )?;
+        println!("{}", serde_json::to_string_pretty(&result)?);
+        return Ok(());
+    }
     if let Command::Link {
         engine_path,
         update_pin,
@@ -160,6 +227,17 @@ fn main() -> Result<()> {
         }
     );
     ensure!(
+        !is_release_export
+            || !matches!(
+                &args.command,
+                Command::Export {
+                    inspector: true,
+                    ..
+                }
+            ),
+        "scene inspector requires a development build"
+    );
+    ensure!(
         !is_release_export || !args.allow_engine_override,
         "--allow-engine-override on export requires --development"
     );
@@ -168,16 +246,9 @@ fn main() -> Result<()> {
     } else {
         toolchain::verify_project(&workspace.0, args.allow_engine_override, is_release_export)?
     };
-    let web_host = |host: Option<PathBuf>| {
-        host.unwrap_or_else(|| {
-            engine_status["sourceRoot"]
-                .as_str()
-                .map(PathBuf::from)
-                .unwrap_or_else(toolchain::source_checkout_default)
-                .join("target/web-host")
-        })
-    };
+    let web_host = |host: Option<PathBuf>| host.unwrap_or_else(|| build::web_host(&engine_status));
     let result = match args.command {
+        Command::AndroidDevice(_) => unreachable!(),
         Command::Validate => {
             let project = rgine_runtime::Session::start(workspace.load()?, 0)?.project;
             json!({"name":project.manifest.name,"revision":project.revision,
@@ -185,7 +256,7 @@ fn main() -> Result<()> {
                 "engine":engine_status.clone()})
         }
         Command::Plan { file } => {
-            workspace.plan_batch(serde_json::from_slice(&fs::read(file)?)?)?
+            workspace.plan_batch(&serde_json::from_slice(&fs::read(file)?)?)?
         }
         Command::Apply {
             file,
@@ -232,26 +303,58 @@ fn main() -> Result<()> {
             result["engine"] = engine_status.clone();
             result
         }
+        Command::Import(options) => import::run(&workspace, options)?,
+        Command::Build { .. } => unreachable!("handled before ordinary project verification"),
+        Command::BuildProfiles => {
+            let project = workspace.load()?;
+            json!({"revision":project.revision,"profiles":project.manifest.build_profiles})
+        }
+        Command::Verify { .. } => unreachable!(),
         Command::Export {
+            target,
             development,
             itch,
+            harden,
+            encrypt_assets,
+            inspector,
             output,
             host,
         } => {
-            let output = output.unwrap_or_else(|| {
-                let name = if itch { "itch-html5.zip" } else { "web" };
-                workspace.0.join(".rgine/builds").join(name)
-            });
-            export::WebBuild {
-                host: &web_host(host),
-                output: &output,
-                development,
-                itch,
-            }
-            .run(
+            use rgine_runtime::{BuildMode, BuildOptions, CookTarget, ExportTarget};
+            let target = match target {
+                CookTarget::Web if itch => ExportTarget::ItchHtml5Zip,
+                CookTarget::Web => ExportTarget::WebStatic,
+                CookTarget::Macos => ExportTarget::Macos,
+                CookTarget::Linux => ExportTarget::Linux,
+                CookTarget::Windows => ExportTarget::Windows,
+                _ => anyhow::bail!("no executable exporter for {target:?}"),
+            };
+            ensure!(
+                target.is_web() || !(itch || harden || encrypt_assets),
+                "--itch, --harden and --encrypt-assets currently require the web target"
+            );
+            let build = build::Selection {
+                name: None,
+                target,
+                options: BuildOptions {
+                    harden,
+                    encrypt_assets,
+                    inspector,
+                },
+                mode: if development {
+                    BuildMode::Development
+                } else {
+                    BuildMode::Release
+                },
+            };
+            let output = output
+                .unwrap_or_else(|| workspace.0.join(".rgine/builds").join(build.output_name()));
+            build.export(
                 &workspace,
                 &workspace.load()?,
-                engine_status.clone(),
+                &engine_status,
+                host.as_deref(),
+                &output,
                 &jobs::Progress::default(),
             )?
         }

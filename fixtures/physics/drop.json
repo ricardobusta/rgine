@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "id": "drop",
+  "script": "drop.rhai",
+  "required": ["ui-drop"],
+  "physics": {
+    "dimension": "3d",
+    "gravity": [0, -9.81, 0],
+    "bodies": {
+      "ball": {"desc": {
+        "body_type": "dynamic", "position": [0, 2, 0],
+        "shape": {"kind": "ball", "radius": 0.5}
+      }},
+      "floor": {"desc": {
+        "body_type": "fixed", "position": [0, 0, 0],
+        "shape": {
+          "kind": "trimesh",
+          "vertices": [[-8, 0, -8], [8, 0, -8], [8, 0, 8], [-8, 0, 8]],
+          "triangles": [[0, 2, 1], [0, 3, 2]]
+        }
+      }}
+    }
+  }
+}

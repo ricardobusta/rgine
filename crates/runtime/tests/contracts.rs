@@ -8,6 +8,65 @@ fn fixture() -> Result<Project> {
     Project::read(|path| Ok(fs::read(root.join(path))?))
 }
 
+#[cfg(all(feature = "physics-2d", feature = "physics-3d"))]
+#[test]
+fn physics_preserves_pending_events_across_retry_and_reload() -> Result<()> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/physics");
+    let load = |radius: f32, speed: f32| {
+        Project::read(|path| {
+            let text = fs::read_to_string(root.join(path))?;
+            Ok(match path {
+                "gate.json" => text.replace("\"radius\": 0.25", &format!("\"radius\": {radius}")),
+                "gate.rhai" => text.replace("0.25, 0.0", &format!("{speed}, 0.0")),
+                _ => text,
+            }
+            .into_bytes())
+        })
+    };
+    assert!(load(-1.0, 0.25).is_err());
+    let mut project = load(0.25, 0.25)?;
+    assert_eq!(project.web_features(), "physics-2d,physics-3d");
+    assert!(
+        project
+            .guide()
+            .contains("tools/build-web physics-2d,physics-3d")
+    );
+    let gate = project.scenes.remove("gate").unwrap();
+    assert_eq!(project.web_features(), "physics-3d");
+    project.scenes.clear();
+    project.scenes.insert("gate".into(), gate);
+    assert_eq!(project.web_features(), "physics-2d");
+    assert_eq!(fixture()?.web_build_command(), "tools/build-web");
+    let mut session = Session::start(load(0.25, 0.25)?, 12)?;
+    for _ in 0..10 {
+        session.step(&Input::default())?;
+        if session.snapshot()["physics"]["events"][0]["kind"] == "sensor_entered" {
+            break;
+        }
+    }
+    let before = session.snapshot();
+    assert_eq!(before["physics"]["events"][0]["kind"], "sensor_entered");
+    assert!(act(&mut session, "invalid").is_err());
+    assert_eq!(before, session.snapshot());
+    assert!(session.reload(load(0.5, 0.25)?).is_err());
+    assert_eq!(before, session.snapshot());
+    session.reload(load(0.25, 0.125)?)?;
+    assert_eq!(before["physics"], session.snapshot()["physics"]);
+    session.step(&Input::default())?;
+    assert_eq!(session.frame.state["entries"], 1);
+    assert_eq!(
+        session.snapshot()["physics"]["movements"]["actor"]["translation"][0],
+        0.125
+    );
+    session.step(&Input::default())?;
+    assert_eq!(session.frame.state["entries"], 1);
+    assert_eq!(
+        replay(load(0.25, 0.25)?, "crossing", None)?,
+        replay(load(0.25, 0.25)?, "crossing", None)?
+    );
+    Ok(())
+}
+
 #[test]
 fn localization_catalogs_validate_and_appear_in_project_schema() -> Result<()> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/contracts");
@@ -399,6 +458,7 @@ fn stream_index(project: &Project) -> Result<rgine_runtime::StreamIndex> {
     use rgine_runtime::StreamIndex;
     let plan = project.stream_plan()?;
     let index = StreamIndex {
+        portable_files: Default::default(),
         files: project
             .sources
             .keys()
@@ -890,5 +950,161 @@ fn native_replay_cancellation_does_not_wait_for_stalled_startup() -> Result<()> 
     assert_eq!(error.to_string(), "job cancelled");
     release.send(())?;
     done.recv_timeout(Duration::from_secs(5))?;
+    Ok(())
+}
+
+#[cfg(all(feature = "physics-2d", feature = "physics-3d"))]
+#[test]
+fn physics_checkpoint_replays_pending_sensor_events_and_rejects_invalid_history() -> Result<()> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/physics");
+    let load = || Project::read(|path| Ok(fs::read(root.join(path))?));
+    let mut uninterrupted = Session::start(load()?, 12)?;
+    for _ in 0..10 {
+        act(&mut uninterrupted, "save")?;
+        if uninterrupted.snapshot()["physics"]["events"][0]["kind"] == "sensor_entered" {
+            break;
+        }
+    }
+    let original = uninterrupted.snapshot();
+    assert_eq!(original["physics"]["events"][0]["kind"], "sensor_entered");
+    assert_eq!(original["state"]["entries"], 0);
+    let saved = original["checkpoint"].clone();
+    assert_eq!(saved["physics"]["tick"], original["physics"]["tick"]);
+    let mut fresh = Session::start(load()?, 12)?;
+    let entry = fresh.snapshot();
+
+    for (field, value, diagnostic) in [
+        ("layout", json!("another-world"), "layout does not match"),
+        (
+            "version",
+            json!(3),
+            "unsupported physics checkpoint version",
+        ),
+        ("tick", json!(50000), "exceeds the replay budget"),
+        (
+            "journal",
+            json!([{"tick":0,"commands":{}}]),
+            "invalid physics checkpoint journal order",
+        ),
+        (
+            "journal",
+            json!([{"tick":1,"commands":{"foreign":{"op":"move","vector":[1,0]}}}]),
+            "unknown physics body foreign",
+        ),
+    ] {
+        let mut tampered = saved.clone();
+        tampered["physics"][field] = value;
+        let error = fresh
+            .step(&Input {
+                saved: Some(tampered),
+                ..Default::default()
+            })
+            .unwrap_err();
+        assert!(format!("{error:#}").contains(diagnostic), "{error:#}");
+        assert_eq!(fresh.snapshot(), entry);
+    }
+
+    let restore = Input {
+        saved: Some(saved),
+        ..Default::default()
+    };
+    fresh.step(&restore)?;
+    let restored = fresh.snapshot();
+    assert_eq!(restored["physics"], original["physics"]);
+    assert!(fresh.step(&restore).is_err());
+    assert_eq!(fresh.snapshot(), restored);
+
+    for tick in 0..90 {
+        fresh.step(&Input::default())?;
+        uninterrupted.step(&Input::default())?;
+        assert_eq!(
+            fresh.snapshot()["physics"],
+            uninterrupted.snapshot()["physics"],
+            "tick {tick}"
+        );
+        assert_eq!(fresh.frame.state["entries"], 1);
+    }
+    assert_eq!(fresh.frame.scene, "drop");
+    assert_eq!(fresh.frame.state["landed"], true);
+    Ok(())
+}
+
+#[test]
+fn spatial_sound_validates_streamed_bytes_before_committing() -> Result<()> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/contracts");
+    let invalid = Project::read(|path| {
+        if path == "spatial.wav" {
+            return Ok(b"invalid WAV".to_vec());
+        }
+        Ok(fs::read(root.join(path))?)
+    })?;
+    let mut session = Session::start(invalid, 1)?;
+    let before = session.snapshot();
+    let p = Input {
+        actions: vec!["p".into()],
+        ..Default::default()
+    };
+    assert!(format!("{:#}", session.step(&p).unwrap_err()).contains("expected RIFF/WAVE"));
+    assert_eq!(session.snapshot(), before);
+
+    session.reload(fixture()?)?;
+    session.step(&p)?;
+    let voice = &session.frame.spatial_voices()[0];
+    assert!(voice.right_gain > voice.left_gain);
+    assert!(session.assets.payload("spatial-tone").is_some());
+    session.step(&Input::default())?;
+    assert!(session.assets.payload("spatial-tone").is_none());
+    assert_eq!(session.frame.spatial_voices().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn reward_confirmation_rolls_back_if_the_tick_fails() -> Result<()> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../samples/pocket-orchard");
+    let project = Project::read(|path| {
+        let source = fs::read(root.join(path))?;
+        if path == "orchard.rhai" {
+            let source = String::from_utf8(source)?.replace(
+                "    result\n}",
+                "    if \"upgrade\" in event.input.actions { result.sound = \"missing\"; }\n    result\n}",
+            );
+            return Ok(source.into_bytes());
+        }
+        Ok(source)
+    })?;
+    let mut session = Session::start(project, 73)?;
+    act(&mut session, "service_request")?;
+    let callback = |status| rgine_runtime::ServiceResult {
+        capability: rgine_runtime::Capability::RewardedAds,
+        attempt: "reward-1".into(),
+        status,
+    };
+    session.step(&Input {
+        services: vec![callback(rgine_runtime::RewardStatus::Accepted)],
+        ..Default::default()
+    })?;
+    let before = session.snapshot();
+    assert_eq!(before["services"]["rewardedAds"]["accepted"], true);
+    let confirm = callback(rgine_runtime::RewardStatus::Confirmed);
+    let error = session
+        .step(&Input {
+            actions: vec!["upgrade".into()],
+            services: vec![confirm.clone()],
+            ..Default::default()
+        })
+        .unwrap_err();
+    assert!(format!("{error:#}").contains("undeclared audio asset missing"));
+    assert_eq!(session.snapshot(), before);
+    session.step(&Input {
+        services: vec![confirm.clone(), confirm],
+        ..Default::default()
+    })?;
+    assert_eq!(session.frame.state["credits"], 40);
+    assert_eq!(session.frame.state["adClaims"], 1);
+    assert_eq!(
+        session.snapshot()["services"]["rewardedAds"],
+        serde_json::Value::Null
+    );
+    assert_eq!(session.frame.checkpoint.as_ref().unwrap()["credits"], 40);
     Ok(())
 }
