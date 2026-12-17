@@ -13,6 +13,7 @@ The engine owns its schemas, fixtures, samples, documentation, and tests. The de
 | [Agent workflow and MCP contract](docs/mcp.md) | Project discovery, edits, preview, tests, profiling, and export through MCP |
 | [Asset import and migration](docs/migration.md) | Format conversion, versioned adapters, and behavior mapping |
 | [Testing and profiling](docs/verification.md) | Test layers, replay guarantees, profiling commands, and proposed performance budgets |
+| [Test suite and implementation handoff](docs/test-plan.md) | Required checks, pending acceptance cases, and a coverage map for every milestone |
 | [Implementation checklist](docs/checklist.md) | Ordered work and acceptance gates |
 | [Design interview](docs/interview.md) | Open engine decisions and proposed defaults |
 
@@ -28,9 +29,27 @@ Try [Pocket Orchard](samples/pocket-orchard/README.md) for accelerated progressi
 
 Try [Target Run](samples/target-run/README.md) for a compact first-person aiming and cooldown loop, scheduled target reuse, pause/retry, and a saved high score.
 
+Play [Signal Vault](samples/signal-vault/README.md) for a first-person puzzle
+with ordered keys, a gate that lifts, and a full route from title to completion.
+
 Run [Instance Grid](samples/instance-grid/README.md) to measure 256 compatible moving meshes, instanced draw calls, and per-frame transform uploads in native and browser profiles.
 
 Use `rgine --project PATH cook --target web` to prepare [target-specific PNG and WAV variants](docs/architecture.md#project-profiles) in the project's ignored cache. The MCP equivalent is `asset_cook`. Browser exports use these settings automatically. Preview and web builds [fetch scene media on demand](docs/architecture.md#loading-a-bundle-on-demand). Run `rgine --project PATH test --scenario NAME --target web` to replay against cooked files in the native simulator.
+
+Try [scene physics](docs/architecture.md#physics-module-contract) with
+`target/debug/rgine --project fixtures/physics test --scenario crossing`.
+For browser preview of this fixture, run `tools/build-web physics-2d,physics-3d`
+once. The script moves a 2D character through a sensor and observes a 3D
+ball landing on an indexed triangle mesh in the next scene.
+
+## Develop against the tests
+
+Run `python3 tools/test-suite.py quick` for the development checks or
+`python3 tools/test-suite.py all` for all required local checks. Use
+`python3 tools/test-next.py --list` to find a pending feature and run
+`python3 tools/test-next.py CASE_NAME` to reproduce it. Pending cases
+describe proposed behavior and intentionally fail until implemented.
+See the [test plan](docs/test-plan.md) for setup and remaining device checks.
 
 ## Try a scene change while playing
 
@@ -57,3 +76,7 @@ Keep the game and engine in separate repositories. For local development, siblin
 From the engine checkout, `rgine --project ../game link --engine-path .` creates the pin and local Codex MCP configuration. Use `--update-pin` only when intentionally upgrading the engine commit. A dirty checkout needs the explicit `--allow-engine-override` flag for development work. Mark local browser playtests with `export --development`; release exports require the exact clean commit in `rgine.lock`.
 
 Run `tools/check` for formatting, license review, Clippy, runtime contracts, and MCP integration. Use `tools/build-web` to build the portable browser runtime. For local iteration, `rgine export --development` writes to `.rgine/builds/web` by default; add `--itch` to create `.rgine/builds/itch-html5.zip` with `index.html` at the ZIP root. See the [web and itch.io target](docs/architecture.md#graphics-and-export-targets) and [license policy](docs/architecture.md#dependency-licenses) before adding a dependency.
+
+Run `python3 tools/build-manager.py ../game` to browse and launch built games
+or start a build with a named profile or custom options. See the
+[desktop build manager](docs/architecture.md#desktop-build-manager).
