@@ -122,6 +122,38 @@ class Workloads(ProjectCase):
         self.assertEqual(far, 256)
         self.assertEqual(near, restored)
 
+    def test_m3_2_screen_space_lod(self):
+        self.copy_project("fixtures/lod")
+        path = self.root / "stage.json"
+        scene = json.loads(path.read_text())
+        scene["entities"] = scene["entities"][:1]
+        actor = scene["entities"][0]
+        actor["position"] = [0, 0, -10]
+        actor["components"]["lod"] = [{"screen_height": 0.20, "asset": "coarse"}]
+        (self.root / "stage.rhai").write_text("fn update(s,e) { #{state:s, camera:[0.,0.,0.,0.,0.]} }")
+        (self.root / "distances.json").write_text(json.dumps(
+            {"seed": 44, "steps": [{"expect": {"/tick": 1}}]}))
+        source = self.root / "detail.rgm"
+        detail = source.read_bytes()
+
+        def measure(fov, scale):
+            import struct
+
+            vertices = [list(v) for v in struct.iter_unpack("<6f", detail[4:])]
+            source.write_bytes(detail[:4] + b"".join(
+                struct.pack("<6f", *(scale * n for n in v[:3]), *v[3:]) for v in vertices))
+            scene["min_horizontal_fov"] = fov
+            path.write_text(json.dumps(scene))
+            report = self.invoke("profile", "--scenario", "distances", "--warmup", "0",
+                                 "--frames", "2", "--render")
+            self.assertTrue(report["renderAvailable"], report["renderError"])
+            self.assertEqual(report["peakMeshInstances"], 1)
+            return report["peakTriangles"]
+
+        self.assertEqual(measure(0, 0.5), 1)
+        self.assertEqual(measure(0, 3.0), 2)
+        self.assertEqual(measure(145, 3.0), 1)
+
     def test_m3_2_rejects_invalid_lod(self):
         self.copy_project("fixtures/lod")
         path = self.root / "stage.json"
@@ -132,6 +164,8 @@ class Workloads(ProjectCase):
             ([{"distance": 16, "asset": "coarse"}, {"distance": 15, "asset": "detail"}], "LOD distances"),
             ([{"distance": 15, "asset": "detail"}], "distinct registered mesh"),
             ([{"distance": 15, "asset": "missing"}], "distinct registered mesh"),
+            ([{"screen_height": 0, "asset": "coarse"}], "LOD screen heights"),
+            ([{"screen_height": 0.2, "distance": 15, "asset": "coarse"}], "one LOD threshold"),
         ]:
             with self.subTest(levels=levels):
                 lod[:] = levels

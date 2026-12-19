@@ -3,6 +3,163 @@ from project import ProjectCase, ROOT
 
 
 class Runtime(ProjectCase):
+    def test_m2_12_cpu_particles(self):
+        self.manifest += '\n[assets.tiles]\npath = "tiles.png"\n'
+        (self.root / "tiles.png").write_bytes((ROOT / "samples/arcade/atlas.png").read_bytes())
+        self.scene["atlas"] = "tiles"
+        self.scene["particles"] = dict(capacity=5, emitters={
+            "puff": dict(sprite=[0, 0, 1, 1], size=[8, 2], lifetime=[3, 3],
+                         velocity=[[-30, -60], [30, -30]], acceleration=[0, 60]),
+            "drip": dict(sprite=[1, 0, 1, 1], size=[8, 8], lifetime=[1, 1],
+                         continuous=dict(position=[6, 8], count=1, interval_ticks=4)),
+        })
+        self.script = '''fn update(s,e) {
+            let bursts = [];
+            if "begin" in e.input.actions { bursts = [#{emitter:"puff", position:[40,24], count:6}]; }
+            if "retry" in e.input.actions { bursts = [#{emitter:"missing", position:[0,0], count:1}]; }
+            #{state:s, emit_particles:bursts}
+        }'''
+        self.steps = [
+            dict(input={"actions":["begin"]}, expect={"/particlePool/active":5,"/particlePool/overflows":1}),
+            dict(input={"lifecycle":"suspend"}, ticks=10, expect={"/particlePool/active":5,"/tick":1}),
+            dict(input={"lifecycle":"resume"}, ticks=2, expect={"/particlePool/active":5,"/tick":3}),
+            dict(expect={"/particlePool/active":1,"/particlePool/highWater":5,"/tick":4}),
+        ]
+        source = self.replay()
+        self.assertEqual(source["particleFirst"]["position"], [6.0, 8.0])
+        self.assertEqual(source["particleFirst"]["size"], 8)
+        cooked = self.invoke("test", "--scenario", "probe", "--target", "web")["snapshot"]
+        self.assertEqual(cooked["particlePool"], source["particlePool"])
+        self.assertEqual(cooked["particleFirst"], source["particleFirst"])
+        self.steps = self.steps[:3]
+        source = self.replay()
+        again = self.replay()
+        self.assertEqual(source["particleFirst"], again["particleFirst"])
+        changed = self.invoke("test", "--scenario", "probe", "--seed", "42")["snapshot"]
+        self.assertNotEqual(source["particleFirst"]["position"], changed["particleFirst"]["position"])
+        self.steps.append(dict(input={"actions":["retry"]}, expect={"/tick":4}))
+        self.write()
+        self.invoke("test", "--scenario", "probe", reject="unknown particle emitter")
+
+    def test_m2_12_sprite_lighting(self):
+        import json
+
+        self.manifest += '\n[assets.tiles]\npath = "tiles.png"\n'
+        (self.root / "tiles.png").write_bytes((ROOT / "samples/arcade/atlas.png").read_bytes())
+        self.scene["atlas"] = "tiles"
+        self.scene["tilemap"] = dict(tile_size=[1, 1], cell_size=[24, 24], chunk_size=1,
+            layers=[dict(id="ground", lit=True, chunks=[dict(at=[0, 0], tiles=[1])])])
+        self.write()
+        light = dict(position=[8, 16], color=[1, 0.5, 0], radius=64, space="tilemap")
+        lighting = dict(ambient=[0.25, 0.25, 0.25], sprites=True, lights=[light])
+        change = dict(op="set_lighting_2d", scene="stage", lighting=lighting)
+        batch = self.root.parent / "lighting.json"
+        batch.write_text(json.dumps({"changes": [change]}))
+        plan = self.invoke("plan", batch)
+        self.invoke("apply", batch, "--revision", plan["revision"], "--next-revision",
+                    plan["nextRevision"], "--operation", "sprite-lighting")
+        self.assertEqual(json.loads((self.root / "stage.json").read_text())
+                         ["lighting_2d"]["lights"][0], dict(light, intensity=1))
+        self.invoke("test", "--scenario", "probe", "--target", "web")
+        for lights, error in [
+            ([dict(light, radius=0)], "2D light radius"),
+            ([dict(light, color=[1, 2, 0])], "2D light color"),
+            ([light] * 9, "up to eight 2D lights"),
+        ]:
+            with self.subTest(error=error):
+                self.scene["lighting_2d"] = dict(lighting, lights=lights)
+                self.write()
+                self.invoke("validate", reject=error)
+        self.scene.pop("tilemap")
+        self.scene["lighting_2d"] = lighting
+        self.write()
+        self.invoke("validate", reject="tilemap-space light requires a tilemap")
+
+    def test_m2_12_local_lights(self):
+        import json
+
+        self.write()
+        point = dict(kind="point", position=[0, 1, 2], color=[1, 0.5, 0], range=5, intensity=2)
+        spot = dict(kind="spot", position=[2, 1, 0], color=[0, 0, 1], range=8,
+                    direction=[0, 0, -1], inner_angle=12, outer_angle=24)
+        lighting = dict(ambient=[0.1, 0.1, 0.1], local_lights=[point, spot])
+        batch = self.root.parent / "lighting.json"
+        batch.write_text(json.dumps({"changes": [dict(op="set_lighting", scene="stage", lighting=lighting)]}))
+        plan = self.invoke("plan", batch)
+        self.invoke("apply", batch, "--revision", plan["revision"], "--next-revision",
+                    plan["nextRevision"], "--operation", "local-lights")
+        self.assertEqual(json.loads((self.root / "stage.json").read_text())["lighting"]["local_lights"],
+                         [point, dict(spot, intensity=1)])
+        self.invoke("test", "--scenario", "probe", "--target", "web")
+        for lights, error in [
+            ([dict(point, range=0)], "local light range"),
+            ([dict(spot, inner_angle=30)], "spot angles"),
+            ([dict(spot, direction=[0, 0, 0])], "spot direction"),
+            ([point] * 9, "up to eight local lights"),
+        ]:
+            with self.subTest(error=error):
+                self.scene["lighting"] = dict(lighting, local_lights=lights)
+                self.write()
+                self.invoke("validate", reject=error)
+
+    def test_m2_12_layered_tilemap(self):
+        self.manifest += '\n[assets.tiles]\npath = "tiles.png"\n'
+        (self.root / "tiles.png").write_bytes((ROOT / "samples/arcade/atlas.png").read_bytes())
+        self.scene["atlas"] = "tiles"
+        self.scene["tilemap"] = dict(tile_size=[1, 1], cell_size=[24, 24], chunk_size=2,
+            layers=[
+                dict(id="floor", chunks=[
+                    dict(at=[0, 0], tiles=[1, 1, 1, 1]),
+                    dict(at=[-1, 0], tiles=[2, 0, 0, 2]),
+                ]),
+                dict(id="canopy", phase="foreground",
+                     chunks=[dict(at=[0, 0], tiles=[0, 3, 0, 0])]),
+            ])
+        self.script = '''fn update(s,e) {
+            if "begin" in e.input.actions {
+                return #{state:s, tilemap_offset:[-12,0],
+                    tiles:[#{layer:"floor", cell:[1,0], tile:0},
+                           #{layer:"floor", cell:[-1,0], tile:3}]};
+            }
+            if "retry" in e.input.actions {
+                return #{state:s, tiles:[#{layer:"floor", cell:[99,0], tile:1}]};
+            }
+            #{state:s}
+        }'''
+        floor = "/tilemap/layers/floor/chunks"
+        changed = {floor + "/0/revision": 1, floor + "/0/activeTiles": 3,
+                   floor + "/1/revision": 1, floor + "/1/activeTiles": 3,
+                   "/tilemap/layers/canopy/chunks/0/revision": 0,
+                   "/tilemap/offset": [-12, 0]}
+        self.steps = [dict(expect={floor + "/0/activeTiles": 4}),
+                      dict(input={"actions":["begin"]}, expect=changed),
+                      dict(input={"actions":["begin"]}, expect=changed)]
+        authored = self.replay()
+        cooked = self.invoke("test", "--scenario", "probe", "--target", "web")["snapshot"]
+        self.assertEqual(cooked["tilemap"], authored["tilemap"])
+        self.steps.append(dict(input={"actions":["retry"]}, expect={"/tick": 4}))
+        self.write()
+        self.invoke("test", "--scenario", "probe", reject="undeclared tile chunk")
+        self.scene["tilemap"]["layers"][1]["chunks"][0]["tiles"] = [4294967295, 0, 0, 0]
+        self.write()
+        self.invoke("validate", reject="outside the tile atlas")
+        self.scene["tilemap"]["layers"][1]["chunks"][0]["tiles"] = [0, 3, 0, 0]
+        import json
+
+        authored_map = self.scene.pop("tilemap")
+        self.scene.pop("atlas")
+        self.steps = [dict(expect={"/tick": 1})]
+        self.write()
+        batch = self.root.parent / "tiles.json"
+        batch.write_text(json.dumps({"changes": [dict(
+            op="set_tilemap", scene="stage", atlas="tiles", tilemap=authored_map)]}))
+        plan = self.invoke("plan", batch)
+        self.invoke("apply", batch, "--revision", plan["revision"], "--next-revision",
+                    plan["nextRevision"], "--operation", "author-tilemap")
+        assert json.loads((self.root / "stage.json").read_text())["tilemap"]["chunk_size"] == 2
+        self.assertEqual(self.invoke("test", "--scenario", "probe")["snapshot"]
+                         ["tilemap"]["layers"]["canopy"]["chunks"][0]["activeTiles"], 1)
+
     def test_m2_14_terrain_foot_ik(self):
         from copy import deepcopy
         import json

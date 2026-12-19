@@ -13,11 +13,85 @@ pub(super) struct Batch {
     buffer: wgpu::Buffer,
     atlas_bytes: u64,
     vertices: Vec<[f32; 4]>,
+    tile_frame: Option<TileFrame>,
+    tiles: usize,
+    upload_bytes: u64,
+    lighting: Option<Lighting>,
+    runs: Vec<Run>,
+}
+
+type LightUniforms = [[f32; 4]; 2 + 2 * rgine_runtime::MAX_LOCAL_LIGHTS];
+
+struct Lighting {
+    pipeline: wgpu::RenderPipeline,
+    binding: wgpu::BindGroup,
+    buffer: wgpu::Buffer,
+    current: Option<LightUniforms>,
+}
+
+struct Run {
+    lit: bool,
+    vertices: std::ops::Range<u32>,
+}
+
+impl Lighting {
+    fn update(
+        &mut self,
+        queue: &wgpu::Queue,
+        config: &rgine_runtime::Lighting2d,
+        viewport: [u32; 2],
+        offset: [i32; 2],
+    ) {
+        let mut data = [[0.; 4]; 2 + 2 * rgine_runtime::MAX_LOCAL_LIGHTS];
+        data[0] = [
+            viewport[0] as f32,
+            viewport[1] as f32,
+            config.lights.len() as f32,
+            0.,
+        ];
+        data[1][..3].copy_from_slice(&config.ambient);
+        for (i, light) in config.lights.iter().enumerate() {
+            let [x, y] = light.position;
+            let [ox, oy] = match light.space {
+                rgine_runtime::LightSpace2d::Tilemap => offset,
+                rgine_runtime::LightSpace2d::Viewport => [0, 0],
+            };
+            data[2 + 2 * i] = [x + ox as f32, y + oy as f32, light.radius.recip(), 0.];
+            data[3 + 2 * i] = (Vec3::from_array(light.color) * light.intensity)
+                .extend(0.)
+                .to_array();
+        }
+        if self.current.as_ref() != Some(&data) {
+            queue.write_buffer(
+                &self.buffer,
+                0,
+                bytemuck::cast_slice(&data[..2 + 2 * config.lights.len()]),
+            );
+            self.current = Some(data);
+        }
+    }
+}
+
+struct TileFrame {
+    scene: String,
+    revision: String,
+    signature: (u64, u64),
+    viewport: [u32; 2],
+    sprites: Vec<[i32; 6]>,
 }
 
 impl Batch {
     pub(super) fn sizes(&self) -> (u64, u64) {
         (self.buffer.size(), self.atlas_bytes)
+    }
+
+    pub(super) fn triangles(&self) -> u32 {
+        self.vertices.len() as u32 / 3
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn stats(&self) -> (usize, u64) {
+        (self.tiles, self.upload_bytes)
     }
 
     fn allocate(device: &wgpu::Device, sprites: usize) -> wgpu::Buffer {
@@ -29,7 +103,13 @@ impl Batch {
         })
     }
 
-    fn new(renderer: &Renderer, image: &rgine_runtime::Image, hash: String, path: &str) -> Self {
+    fn new(
+        renderer: &Renderer,
+        image: &rgine_runtime::Image,
+        hash: String,
+        path: &str,
+        lit: bool,
+    ) -> Self {
         let device = &renderer.device;
         let format = renderer.format;
         #[cfg(target_arch = "wasm32")]
@@ -45,44 +125,119 @@ impl Batch {
         };
         let pixels = compressed.unwrap_or(&image.rgba);
         let shader = device.create_shader_module(wgpu::include_wgsl!("sprites.wgsl"));
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("pixel sprites"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vertex"),
-                compilation_options: Default::default(),
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: 16,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0=>Float32x4],
-                }],
-            },
-            primitive: Default::default(),
-            multisample: Default::default(),
-            multiview: None,
-            cache: None,
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth24Plus,
-                depth_write_enabled: false,
-                depth_compare: wgpu::CompareFunction::Always,
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some(if format.is_srgb() {
-                    "fragment"
-                } else {
-                    "encode_srgb"
+        let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("sprite atlas layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let make_pipeline = |groups: &[&wgpu::BindGroupLayout], entry| {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("sprite layout"),
+                bind_group_layouts: groups,
+                push_constant_ranges: &[],
+            });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("pixel sprites"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vertex"),
+                    compilation_options: Default::default(),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: 16,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0=>Float32x4],
+                    }],
+                },
+                primitive: Default::default(),
+                multisample: Default::default(),
+                multiview: None,
+                cache: None,
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth24Plus,
+                    depth_write_enabled: false,
+                    depth_compare: wgpu::CompareFunction::Always,
+                    stencil: Default::default(),
+                    bias: Default::default(),
                 }),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+            })
+        };
+        let pipeline = make_pipeline(
+            &[&texture_layout],
+            if format.is_srgb() {
+                "fragment"
+            } else {
+                "encode_srgb"
+            },
+        );
+        let lighting = lit.then(|| {
+            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("sprite lights layout"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    count: None,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(size_of::<LightUniforms>() as u64),
+                    },
+                }],
+            });
+            let pipeline = make_pipeline(
+                &[&texture_layout, &layout],
+                if format.is_srgb() {
+                    "lit_fragment"
+                } else {
+                    "lit_encode_srgb"
+                },
+            );
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("sprite lights"),
+                size: size_of::<LightUniforms>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let binding = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("sprite lights"),
+                layout: &layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                }],
+            });
+            Lighting {
+                pipeline,
+                binding,
+                buffer,
+                current: None,
+            }
         });
         let texture = device.create_texture_with_data(
             &renderer.queue,
@@ -111,7 +266,7 @@ impl Batch {
         let sampler = device.create_sampler(&Default::default());
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
-            layout: &pipeline.get_bind_group_layout(0),
+            layout: &texture_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -131,6 +286,11 @@ impl Batch {
             buffer,
             atlas_bytes: pixels.len() as u64,
             vertices: Vec::new(),
+            tile_frame: None,
+            tiles: 0,
+            upload_bytes: 0,
+            lighting,
+            runs: Vec::new(),
         }
     }
 
@@ -152,33 +312,108 @@ impl Batch {
         };
         let path = &game.project.manifest.assets[id].path;
         let hash = game.project.source_hash(path).to_hex();
-        if renderer
-            .sprites
-            .as_ref()
-            .is_none_or(|batch| batch.hash != hash.as_str())
-        {
+        if renderer.sprites.as_ref().is_none_or(|batch| {
+            batch.hash != hash.as_str() || batch.lighting.is_some() != scene.lighting_2d.is_some()
+        }) {
             let image = game.assets.image(id).expect("active scene owns its atlas");
-            renderer.sprites = Some(Self::new(renderer, image, hash.to_string(), path));
+            renderer.sprites = Some(Self::new(
+                renderer,
+                image,
+                hash.to_string(),
+                path,
+                scene.lighting_2d.is_some(),
+            ));
         }
         let batch = renderer.sprites.as_mut().unwrap();
-        let count = game.frame.sprites.len();
+        batch.upload_bytes = 0;
+        let view = [game.frame.viewport.width, game.frame.viewport.height];
+        let tilemap = scene.tilemap.as_ref().zip(game.tilemap());
+        if let (Some(lighting), Some(config)) = (&mut batch.lighting, &scene.lighting_2d) {
+            let offset = game
+                .tilemap()
+                .map_or([0, 0], rgine_runtime::TilemapState::offset);
+            lighting.update(&renderer.queue, config, view, offset);
+        }
+        if let Some((_, tiles)) = tilemap {
+            if batch.tile_frame.as_ref().is_some_and(|prior| {
+                prior.scene == scene.id
+                    && prior.revision == game.project.revision
+                    && prior.signature == tiles.signature()
+                    && prior.viewport == view
+                    && prior.sprites == game.frame.sprites
+            }) {
+                return;
+            }
+            let prior = batch.tile_frame.get_or_insert_with(|| TileFrame {
+                scene: String::new(),
+                revision: String::new(),
+                signature: (0, 0),
+                viewport: [0, 0],
+                sprites: Vec::new(),
+            });
+            prior.scene.clone_from(&scene.id);
+            prior.revision.clone_from(&game.project.revision);
+            prior.signature = tiles.signature();
+            prior.viewport = view;
+            prior.sprites.clone_from(&game.frame.sprites);
+        } else {
+            batch.tile_frame = None;
+        }
+        batch.vertices.clear();
+        batch.runs.clear();
+        let mut quad = |[u, v, tw, th]: [i32; 4], [x, y, w, h]: [i32; 4], lit: bool| {
+            if batch.lighting.is_some() {
+                let start = batch.vertices.len() as u32;
+                if let Some(run) = batch.runs.last_mut().filter(|run| run.lit == lit) {
+                    run.vertices.end += 6;
+                } else {
+                    batch.runs.push(Run {
+                        lit,
+                        vertices: start..start + 6,
+                    });
+                }
+            }
+            for (s, t) in [(0., 0.), (1., 0.), (0., 1.), (0., 1.), (1., 0.), (1., 1.)] {
+                batch.vertices.push([
+                    2. * (x as f32 + s * w as f32) / view[0] as f32 - 1.,
+                    1. - 2. * (y as f32 + t * h as f32) / view[1] as f32,
+                    (u as f32 + s * tw as f32) / scene.atlas_size[0] as f32,
+                    (v as f32 + t * th as f32) / scene.atlas_size[1] as f32,
+                ]);
+            }
+        };
+        if let Some((map, tiles)) = tilemap {
+            tiles.visible(
+                map,
+                rgine_runtime::TilePhase::Background,
+                scene.atlas_size,
+                view,
+                &mut quad,
+            );
+        }
+        let light_sprites = scene
+            .lighting_2d
+            .as_ref()
+            .is_some_and(|lighting| lighting.sprites);
+        for &[u, v, w, h, x, y] in &game.frame.sprites {
+            quad([u, v, w, h], [x, y, w, h], light_sprites);
+        }
+        if let Some((map, tiles)) = tilemap {
+            tiles.visible(
+                map,
+                rgine_runtime::TilePhase::Foreground,
+                scene.atlas_size,
+                view,
+                quad,
+            );
+        }
+        let count = batch.vertices.len() / 6;
+        batch.tiles = count - game.frame.sprites.len();
         if count as u64 * 96 > batch.buffer.size() {
             batch.buffer = Self::allocate(&renderer.device, count);
         }
-        batch.vertices.clear();
-        let [aw, ah] = scene.atlas_size;
-        let view = game.frame.viewport;
-        for &[u, v, w, h, x, y] in &game.frame.sprites {
-            for (dx, dy) in [(0, 0), (w, 0), (0, h), (0, h), (w, 0), (w, h)] {
-                batch.vertices.push([
-                    2. * (x as f32 + dx as f32) / view.width as f32 - 1.,
-                    1. - 2. * (y as f32 + dy as f32) / view.height as f32,
-                    (u + dx) as f32 / aw as f32,
-                    (v + dy) as f32 / ah as f32,
-                ]);
-            }
-        }
         if !batch.vertices.is_empty() {
+            batch.upload_bytes = count as u64 * 96;
             renderer
                 .queue
                 .write_buffer(&batch.buffer, 0, bytemuck::cast_slice(&batch.vertices));
@@ -189,9 +424,116 @@ impl Batch {
         if self.vertices.is_empty() {
             return;
         }
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.bind, &[]);
         pass.set_vertex_buffer(0, self.buffer.slice(..));
-        pass.draw(0..self.vertices.len() as u32, 0..1);
+        if let Some(lighting) = &self.lighting {
+            for run in &self.runs {
+                if run.lit {
+                    pass.set_pipeline(&lighting.pipeline);
+                    pass.set_bind_group(1, &lighting.binding, &[]);
+                } else {
+                    pass.set_pipeline(&self.pipeline);
+                }
+                pass.set_bind_group(0, &self.bind, &[]);
+                pass.draw(run.vertices.clone(), 0..1);
+            }
+        } else {
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.draw(0..self.vertices.len() as u32, 0..1);
+        }
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use crate::capture;
+    use anyhow::Result;
+    use rgine_runtime::{Input, Project, Session, Viewport};
+    use serde_json::json;
+    use std::io::Cursor;
+
+    #[test]
+    #[ignore = "requires an offscreen graphics adapter"]
+    fn radial_light_moves_with_tiles_and_preserves_unlit_layer_order() -> Result<()> {
+        let mut atlas = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut atlas, 16, 16);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder
+                .write_header()?
+                .write_image_data(&[255; 16 * 16 * 4])?;
+        }
+        let scene = json!({
+            "id":"room", "version":1, "script":"room.rhai", "atlas":"atlas", "fixed_camera":true,
+            "lighting_2d":{"ambient":[0.06,0.06,0.06], "sprites":true,"lights":[
+                {"position":[12,12],"color":[1,0,0],"radius":22,"space":"tilemap"}]},
+            "tilemap":{"tile_size":[16,16],"cell_size":[24,24],"chunk_size":2,"layers":[
+                {"id":"ground","lit":true,"chunks":[{"at":[0,0],"tiles":[1,1,0,0]}]},
+                {"id":"unlit","phase":"foreground","chunks":[{"at":[0,0],"tiles":[0,1,0,0]}]}
+            ]}
+        });
+        let mut game = Session::start(
+            Project::read(|path| {
+                Ok(match path {
+                    "game.toml" => br#"version=1
+name="Sprite lighting probe"
+description="Engine-owned radial light fixture"
+entry="room"
+actions=["scroll"]
+[scenes]
+room="room.json"
+[assets.atlas]
+path="atlas.png"
+"#
+                    .to_vec(),
+                    "room.json" => serde_json::to_vec(&scene)?,
+                    "room.rhai" => br#"fn update(s,e) {
+                let offset = if "scroll" in e.input.actions { [40,0] } else { [0,0] };
+                #{state:s, sprites:[[0,0,16,16,110,0]], tilemap_offset:offset}
+            }"#
+                    .to_vec(),
+                    "atlas.png" => atlas.clone(),
+                    _ => anyhow::bail!("unexpected fixture file"),
+                })
+            })?,
+            1,
+        )?;
+        let read = |game: &Session| -> Result<Vec<u8>> {
+            let image = capture(game)?;
+            let mut reader = png::Decoder::new(Cursor::new(image.png)).read_info()?;
+            let mut pixels = vec![0; reader.output_buffer_size().expect("fixture size")];
+            reader.next_frame(&mut pixels)?;
+            Ok(pixels)
+        };
+        let pixel = |image: &[u8], x: usize, y: usize| -> [u8; 4] {
+            let start = (y * 160 + x) * 4;
+            image[start..start + 4].try_into().expect("fixture pixel")
+        };
+        game.step(&Input {
+            viewport: Some(Viewport {
+                width: 160,
+                height: 120,
+                insets: [0; 4],
+            }),
+            ..Default::default()
+        })?;
+        let image = read(&game)?;
+        let lit = pixel(&image, 12, 12);
+        assert!(
+            lit[0] > 240 && (65..=75).contains(&lit[1]) && lit[1] == lit[2],
+            "{lit:?}"
+        );
+        assert_eq!(pixel(&image, 30, 12), [255; 4]);
+        let sprite = pixel(&image, 114, 5);
+        assert_eq!(sprite, [lit[1], lit[1], lit[1], 255]);
+        game.step(&Input {
+            actions: vec!["scroll".into()],
+            ..Default::default()
+        })?;
+        let moved = read(&game)?;
+        assert_eq!(pixel(&moved, 52, 12), lit);
+        assert_eq!(pixel(&moved, 70, 12), [255; 4]);
+        assert_eq!(pixel(&moved, 12, 12), [0, 0, 0, 255]);
+        Ok(())
     }
 }

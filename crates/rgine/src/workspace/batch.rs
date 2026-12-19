@@ -1,5 +1,5 @@
 use super::*;
-use rgine_runtime::{Entity, Lighting};
+use rgine_runtime::{Entity, Lighting, Lighting2d, Particles, Tilemap};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -63,6 +63,21 @@ pub enum Change {
         scene: String,
         lighting: Lighting,
     },
+    #[serde(rename = "set_lighting_2d")]
+    SetLighting2d {
+        scene: String,
+        lighting: Option<Lighting2d>,
+    },
+    SetParticles {
+        scene: String,
+        particles: Option<Particles>,
+    },
+    /// Replace the scene tilemap or remove it by passing null. Omit atlas to reuse it.
+    SetTilemap {
+        scene: String,
+        tilemap: Option<Tilemap>,
+        atlas: Option<String>,
+    },
 }
 
 pub(super) struct Candidate {
@@ -106,7 +121,10 @@ impl Change {
             | Self::MoveEntity { scene, .. }
             | Self::Reparent { scene, .. }
             | Self::SetPosition { scene, .. }
-            | Self::SetLighting { scene, .. } => scene,
+            | Self::SetLighting { scene, .. }
+            | Self::SetLighting2d { scene, .. }
+            | Self::SetParticles { scene, .. }
+            | Self::SetTilemap { scene, .. } => scene,
             Self::PrefabField(_) | Self::Source(_) | Self::ImportScene { .. } => unreachable!(),
         }
     }
@@ -119,6 +137,29 @@ impl Change {
             Self::SetLighting { lighting, .. } => {
                 let before = std::mem::replace(&mut doc["lighting"], json!(lighting));
                 return Ok(json!({"before":before,"after":lighting}));
+            }
+            Self::SetLighting2d { lighting, .. } => {
+                let before = std::mem::replace(&mut doc["lighting_2d"], json!(lighting));
+                return Ok(json!({"before":before,"after":lighting}));
+            }
+            Self::SetParticles { particles, .. } => {
+                let before = std::mem::replace(&mut doc["particles"], json!(particles));
+                return Ok(json!({"before":before,"after":particles}));
+            }
+            Self::SetTilemap { tilemap, atlas, .. } => {
+                let before = json!({"tilemap":doc["tilemap"],"atlas":doc["atlas"]});
+                let fields = doc.as_object_mut().expect("validated object");
+                if let Some(tilemap) = tilemap {
+                    fields.insert("tilemap".into(), json!(tilemap));
+                } else {
+                    fields.remove("tilemap");
+                }
+                if let Some(atlas) = atlas {
+                    fields.insert("atlas".into(), json!(atlas));
+                }
+                return Ok(
+                    json!({"before":before,"after":{"tilemap":doc["tilemap"],"atlas":doc["atlas"]}}),
+                );
             }
             _ => {}
         }

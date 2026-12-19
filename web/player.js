@@ -71,6 +71,7 @@ function fail(error) {
 }
 
 async function start() {
+    status.textContent = "Loading…";
     await init();
     let project = await (await fetchFile("project.json")).json();
     document.title = project.name;
@@ -609,4 +610,4 @@ async function start() {
         });
     }
 }
-start().catch(fail);
+if (window.location.protocol !== "file:") start().catch(fail);
