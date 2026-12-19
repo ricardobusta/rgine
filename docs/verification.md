@@ -170,6 +170,57 @@ The local WebKit test removed both original model files after export and
 rendered the 24 packaged triangles on WebGL2 and WebGPU. It served only the
 packaged runtime files.
 
+## 2D lighting
+
+The authoring case installs a radial light in a revisioned batch, checks the
+cooked scene, and rejects invalid light values and tilemap-space lights without
+a map. The Metal pixel test verifies the point of strongest light moves with
+the tilemap, an unlit foreground stays white over a lit background, and a
+sprite beyond the light's range receives ambient illumination.
+
+Local WebKit runs submitted the mixed lit and unlit geometry on WebGL2 and
+WebGPU. An unchanged tile and sprite batch uploaded zero vertex bytes.
+Run the native pixel check with
+`tools/cargo test --locked -p rgine-render radial_light_moves -- --ignored`.
+
+## Point and spot lights
+
+The revisioned authoring case adds a point light and a spotlight, reopens
+the cooked scene, and rejects invalid range, cone, direction, and light
+count. On Apple M3 Max with Metal, the offscreen pixel test observed red
+diffuse light inside the point light's range and black pixels beyond it.
+The spotlight lit the PBR test surface blue inside its cone and left
+pixels outside the cone black. Run the test with
+`tools/cargo test --locked -p rgine-render point_range_and_spot_cone -- --ignored`.
+
+Packaged WebKit runs on WebGL2 and WebGPU submitted the lit test mesh.
+A separate Metal capture exercised the existing directional shadow and
+planar reflection paths. Browser pixel comparisons and the cost of scenes
+with many lights remain open.
+
+## Layered tilemaps
+
+The replay acceptance case edits cells on both sides of the map origin,
+checks per-chunk revisions and repeated edits, compares authored and cooked
+snapshots, and rejects out-of-range tiles and undeclared chunks. It also
+installs a map and atlas through a revision-checked authoring batch.
+
+A local Metal capture verified foreground and background pixel colors
+where tiles overlap a sprite. Packaged tests in local WebKit on WebGL2 and
+WebGPU submitted three visible tiles and skipped the distant chunk. Erasing
+the foreground tile left two tiles and one sprite. The updated batch
+uploaded 288 bytes, and the next unchanged draw uploaded zero.
+
+## Screen-space mesh LOD
+
+The Metal acceptance case keeps the object at the same distance while
+changing its mesh size and the camera field of view. It submits one
+triangle for the small projected bounds, two for the large bounds, and one
+when a wider field of view makes the large mesh smaller on screen. The
+packaged WebKit probe submits two, one, then two triangles as the viewport
+aspect changes and returns to its original size on WebGL2 and WebGPU.
+Renderer unit tests verify hysteresis and near-plane fallback.
+
 ## Terrain foot placement
 
 The standalone replay covers two actors sharing a rig over a fixed box and

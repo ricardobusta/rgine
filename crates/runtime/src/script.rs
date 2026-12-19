@@ -31,6 +31,11 @@ pub struct Changes {
     #[serde(default)]
     pub sprites: Vec<[i32; 6]>,
     #[serde(default)]
+    pub tiles: Vec<crate::TileEdit>,
+    pub tilemap_offset: Option<[i32; 2]>,
+    #[serde(default)]
+    pub emit_particles: Vec<crate::ParticleBurst>,
+    #[serde(default)]
     pub poses: std::collections::BTreeMap<String, [f64; 4]>,
     #[serde(default)]
     pub active: std::collections::BTreeMap<String, bool>,

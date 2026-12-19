@@ -215,13 +215,20 @@ impl Player {
 
     pub fn render_stats(&self) -> String {
         let assets = self.renderer.gpu_assets();
+        let (tiles, sprite_upload) = self
+            .renderer
+            .sprites
+            .as_ref()
+            .map_or((0, 0), sprites::Batch::stats);
         serde_json::json!({
             "gpuAssets":assets,
             "gpuAssetBytes":assets.bytes(),
             "spriteTextureFormat":if self.renderer.compressed_sprite.is_some() {"bc3-srgb"} else {"rgba8-srgb"},
             "residentBytes":self.game.assets.resident_bytes(),
             "transferBytes":self.game.project.transfer_bytes(),
-            "triangles":self.renderer.submitted_triangles(&self.game),
+            "triangles":self.renderer.submitted_triangles(),
+            "tileCount":tiles,
+            "spriteUploadBytes":sprite_upload,
             "meshDrawCalls":self.renderer.mesh_draw_calls,
             "meshInstances":self.renderer.mesh_instances,
             "instanceUploadBytes":self.renderer.instance_upload_bytes,

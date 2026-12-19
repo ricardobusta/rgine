@@ -135,7 +135,7 @@ impl Offscreen {
         let encoder = r.draw(session, &self.view, query_range);
         r.queue.submit([encoder.finish()]);
         let elapsed = start.elapsed();
-        let triangles = r.submitted_triangles(session);
+        let triangles = r.submitted_triangles();
         if let Some(index) = sample
             && r.timestamps.is_some()
         {

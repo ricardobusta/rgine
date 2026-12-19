@@ -163,6 +163,10 @@ pub struct Scene {
     pub script: String,
     #[serde(default)]
     pub atlas: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tilemap: Option<crate::Tilemap>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub particles: Option<crate::Particles>,
     /// Optional scene-wide albedo texture atlas used by RGM2 meshes.
     #[serde(default)]
     pub material_atlas: Option<String>,
@@ -195,6 +199,8 @@ pub struct Scene {
     pub ambient: [f32; 3],
     #[serde(default)]
     pub lighting: Lighting,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lighting_2d: Option<crate::Lighting2d>,
     /// Top and horizon sky colours in linear RGB.
     #[serde(default)]
     pub sky: Option<[[f32; 3]; 2]>,
@@ -228,7 +234,7 @@ pub struct Atmosphere {
 }
 
 /// Linear RGB factors applied to geometry. Direction points towards the light.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Lighting {
     pub ambient: [f32; 3],
@@ -236,6 +242,8 @@ pub struct Lighting {
     pub direction: [f32; 3],
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shadows: Option<DirectionalShadows>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub local_lights: Vec<crate::LocalLight>,
 }
 
 /// A fixed orthographic shadow volume. The radius is half its width in world units.
@@ -255,6 +263,7 @@ impl Default for Lighting {
             sunlight: [0.; 3],
             direction: [0., 1., 0.],
             shadows: None,
+            local_lights: Vec::new(),
         }
     }
 }
@@ -303,11 +312,14 @@ pub struct Components {
     pub properties: BTreeMap<String, Value>,
 }
 
-/// Alternate render mesh selected at or beyond a world-space camera distance.
+/// Alternate render mesh selected by distance or projected viewport height.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MeshLod {
-    pub distance: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distance: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen_height: Option<f32>,
     pub asset: String,
 }
 
@@ -399,6 +411,8 @@ pub fn schemas() -> Value {
     json!({
         "game.toml": schema_for!(Manifest),
         "scene": schema_for!(Scene),
+        "tileEdit": schema_for!(crate::TileEdit),
+        "particleBurst": schema_for!(crate::ParticleBurst),
         "prefab": schema_for!(Components),
         "scenario": schema_for!(Scenario),
         "input": schema_for!(Input),
@@ -872,7 +886,16 @@ impl Project {
                     .validate()
                     .with_context(|| format!("{path}: physics"))?;
             }
-            let light = scene.lighting;
+            let light = &scene.lighting;
+            ensure!(
+                light.local_lights.len() <= crate::MAX_LOCAL_LIGHTS,
+                "{path}: expected up to eight local lights"
+            );
+            for (index, light) in light.local_lights.iter().enumerate() {
+                light
+                    .validate()
+                    .with_context(|| format!("{path}: local light {index}"))?;
+            }
             ensure!(
                 light
                     .ambient
@@ -941,14 +964,30 @@ impl Project {
                 );
                 let mut seen = BTreeSet::new();
                 seen.extend(entity.components.asset.iter().map(String::as_str));
-                let mut previous = 0.;
+                let screen = lod[0].screen_height.is_some();
+                let mut previous = if screen { f32::INFINITY } else { 0. };
                 for level in lod {
                     ensure!(
-                        level.distance > previous && level.distance <= 1.0e6,
-                        "{path}: LOD distances for {} must increase and be in (0,1000000]",
+                        level.screen_height.is_some() == screen
+                            && level.distance.is_some() != screen,
+                        "{path}: use one LOD threshold per level and the same rule for every level of {}",
                         entity.id
                     );
-                    previous = level.distance;
+                    if let Some(height) = level.screen_height {
+                        ensure!(
+                            (0.0001..=1.).contains(&height) && height < previous,
+                            "{path}: LOD screen heights for {} must decrease and be in [0.0001,1]",
+                            entity.id
+                        );
+                        previous = height;
+                    } else if let Some(distance) = level.distance {
+                        ensure!(
+                            distance > previous && distance <= 1.0e6,
+                            "{path}: LOD distances for {} must increase and be in (0,1000000]",
+                            entity.id
+                        );
+                        previous = distance;
+                    }
                     ensure!(
                         seen.insert(&level.asset)
                             && manifest
@@ -1164,6 +1203,21 @@ impl Project {
                 if !scene.required.contains(id) {
                     scene.required.push(id.clone());
                 }
+            }
+            if let Some(tilemap) = &scene.tilemap {
+                tilemap
+                    .validate(scene.atlas_size)
+                    .with_context(|| path.clone())?;
+            }
+            if let Some(particles) = &scene.particles {
+                particles
+                    .validate(scene.atlas_size)
+                    .with_context(|| path.clone())?;
+            }
+            if let Some(lighting) = &scene.lighting_2d {
+                lighting
+                    .validate(scene.atlas.is_some(), scene.tilemap.is_some())
+                    .with_context(|| path.clone())?;
             }
             if let Some(id) = &scene.material_atlas {
                 let asset = manifest

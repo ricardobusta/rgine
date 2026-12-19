@@ -10,8 +10,10 @@ mod foot_ik;
 mod input_settings;
 #[cfg(feature = "scene-inspector")]
 mod inspector;
+mod lights;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+mod particles;
 mod pcm;
 #[cfg(feature = "physics-2d")]
 mod physics2d;
@@ -31,6 +33,7 @@ mod script;
 mod services;
 mod session;
 mod spatial_audio;
+mod tilemap;
 
 pub use animation::{Clip, Influence, Joint, Skeleton, Skin, Track, VertexWeights};
 pub use assets::*;
@@ -43,8 +46,10 @@ pub use foot_ik::FootIk;
 pub use input_settings::{Binding, ControllerButton, InputSettings, ResolvedBinding};
 #[cfg(feature = "scene-inspector")]
 pub use inspector::InspectorEdit;
+pub use lights::{Light2d, LightSpace2d, Lighting2d, LocalLight, MAX_LOCAL_LIGHTS};
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::*;
+pub use particles::{ContinuousEmission, Emitter, ParticleBurst, ParticleDraw, Particles};
 #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
 pub use physics_events::{PhysicsEvent, PhysicsEventKind};
 #[cfg(feature = "physics-2d")]
@@ -60,6 +65,7 @@ pub use services::{
 };
 pub use session::*;
 pub use spatial_audio::{SpatialSound, SpatialVoice};
+pub use tilemap::{TileChunk, TileEdit, TileLayer, TilePhase, Tilemap, TilemapState};
 
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
