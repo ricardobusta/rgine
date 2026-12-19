@@ -13,6 +13,18 @@ struct Scene {
 @group(0) @binding(1) var albedo_texture: texture_2d<f32>;
 @group(0) @binding(2) var albedo_sampler: sampler;
 
+struct LocalLight {
+    position_range: vec4<f32>,
+    radiance: vec4<f32>,
+    direction: vec4<f32>,
+    cone: vec4<f32>,
+};
+struct LocalLights {
+    count: vec4<f32>,
+    lights: array<LocalLight, 8>,
+};
+@group(2) @binding(0) var<uniform> local: LocalLights;
+
 struct Output {
     @builtin(position) position: vec4<f32>,
     @location(0) color: vec3<f32>,
@@ -49,9 +61,8 @@ fn shadow_fragment(input: Output) {
 
 // GGX distribution, correlated Smith visibility and Schlick Fresnel.
 // Sunlight is calibrated to the existing white diffuse response (irradiance / pi).
-fn metal_roughness(base: vec3<f32>, n: vec3<f32>, v: vec3<f32>, direct: vec3<f32>,
-                   roughness: f32, metal: f32) -> vec3<f32> {
-    let l = scene.direction.xyz;
+fn direct_pbr(base: vec3<f32>, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>,
+              direct: vec3<f32>, roughness: f32, metal: f32) -> vec3<f32> {
     let h = (l+v) * inverseSqrt(max(dot(l+v, l+v), 1.e-8));
     let nv = clamp(dot(n,v), .001, 1.);
     let nl = clamp(dot(n,l), 0., 1.);
@@ -68,10 +79,41 @@ fn metal_roughness(base: vec3<f32>, n: vec3<f32>, v: vec3<f32>, direct: vec3<f32
     let f = f0 + (1.-f0) * pow(1.-vh, 5.);
     let diffuse = (1.-metal)*base;
     let specular = distribution * visibility * f;
-    let lit = direct * nl * ((1.-f)*diffuse + specular);
+    return direct * nl * ((1.-f)*diffuse + specular);
+}
+
+fn ambient_pbr(base: vec3<f32>, n: vec3<f32>, v: vec3<f32>, roughness: f32, metal: f32) -> vec3<f32> {
+    let f0 = mix(vec3<f32>(.04), base, metal);
+    let nv = clamp(dot(n,v), .001, 1.);
+    let diffuse = (1.-metal)*base;
     let sky = mix(scene.skyHorizon.rgb, scene.skyTop.rgb, clamp(reflect(-v,n).y, 0., 1.));
     let env_f = f0 + (max(vec3<f32>(1.-roughness),f0)-f0) * pow(1.-nv,5.);
-    return lit + scene.ambient.rgb * ((1.-env_f)*diffuse + env_f*sky);
+    return scene.ambient.rgb * ((1.-env_f)*diffuse + env_f*sky);
+}
+
+fn shade_local(world: vec3<f32>, base: vec3<f32>, normal: vec3<f32>, view: vec3<f32>,
+               pbr: bool, roughness: f32, metal: f32) -> vec3<f32> {
+    var sum = vec3<f32>(0.);
+    for (var i = 0u; i < u32(local.count.x); i += 1u) {
+        let light = local.lights[i];
+        let to_light = light.position_range.xyz - world;
+        let distance = length(to_light);
+        let relative = distance * light.position_range.w;
+        if relative >= 1. { continue; }
+        let l = to_light / max(distance, 1.e-6);
+        var strength = (1. - relative * relative);
+        strength *= strength;
+        if light.cone.z > 0. {
+            strength *= smoothstep(light.cone.y, light.cone.x, dot(-l, light.direction.xyz));
+        }
+        let radiance = strength * light.radiance.rgb;
+        if pbr {
+            sum += direct_pbr(base, normal, view, l, radiance, roughness, metal);
+        } else {
+            sum += base * radiance * max(dot(normal, l), 0.);
+        }
+    }
+    return sum;
 }
 
 fn shade(input: Output) -> vec3<f32> {
@@ -100,8 +142,12 @@ fn shade(input: Output) -> vec3<f32> {
         let factors = vec3<f32>(input.material.yzw) / 255.;
         let relief = factors.z * factors.z;
         let normal = normalize(face - grad * (facing*relief / max(length(n), 1.e-15)));
-        color = metal_roughness(clamp(base, vec3<f32>(0.), vec3<f32>(1.)), normal, view,
-                                direct, factors.x, factors.y);
+        let bounded = clamp(base, vec3<f32>(0.), vec3<f32>(1.));
+        color = direct_pbr(bounded, normal, view, scene.direction.xyz, direct, factors.x, factors.y)
+            + ambient_pbr(bounded, normal, view, factors.x, factors.y)
+            + shade_local(input.world, bounded, normal, view, true, factors.x, factors.y);
+    } else if kind != 2u {
+        color += shade_local(input.world, base, face, view, false, 0., 0.);
     }
     if kind == 2u {
         // The mesh V coordinate represents travel time along the falling sheet.

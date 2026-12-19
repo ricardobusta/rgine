@@ -130,6 +130,8 @@ pub struct Snapshot {
 struct SceneSimulation {
     animation: crate::animation::Animation,
     presentation: Option<crate::presentation_pool::ScenePresentation>,
+    tilemap: Option<crate::TilemapState>,
+    particles: Option<crate::particles::SceneParticles>,
     #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
     world: Option<crate::physics_scene::SceneWorld>,
 }
@@ -157,6 +159,7 @@ pub struct Session {
     surface: Viewport,
     services: crate::services::Services,
     presentation_overflows: u64,
+    particle_overflows: u64,
 }
 
 impl Session {
@@ -208,6 +211,7 @@ impl Session {
             surface,
             services: crate::services::Services::default(),
             presentation_overflows: 0,
+            particle_overflows: 0,
         }
     }
 
@@ -299,6 +303,40 @@ impl Session {
             &[],
         )?;
         ensure!(update.scene.is_none(), "reload requires a scene restart");
+        let old_scene = &self.project.scenes[&frame.scene];
+        let replace_particles = scene.particles != old_scene.particles
+            || scene.atlas != old_scene.atlas
+            || scene.atlas_size != old_scene.atlas_size;
+        let replacement_particles = if replace_particles {
+            scene
+                .particles
+                .as_ref()
+                .map(|config| crate::particles::SceneParticles::new(config, frame.tick))
+                .transpose()?
+        } else {
+            None
+        };
+        let replace_tiles =
+            scene.tilemap != old_scene.tilemap || scene.atlas_size != old_scene.atlas_size;
+        let replacement_tiles = if replace_tiles {
+            scene
+                .tilemap
+                .as_ref()
+                .map(|map| crate::TilemapState::new(map, frame.tick))
+        } else {
+            None
+        };
+        let tile_patch = crate::TilemapState::plan(
+            if replace_tiles {
+                replacement_tiles.as_ref()
+            } else {
+                self.simulation.tilemap.as_ref()
+            },
+            scene.tilemap.as_ref(),
+            scene.atlas_size,
+            &update.tiles,
+            update.tilemap_offset,
+        )?;
         let assets = self
             .assets
             .reload(&self.project, &candidate, scene, &update)?;
@@ -328,6 +366,19 @@ impl Session {
         self.project = candidate;
         self.assets = assets;
         self.simulation.animation = animation;
+        if replace_tiles {
+            self.simulation.tilemap = replacement_tiles;
+        }
+        if replace_particles {
+            self.simulation.particles = replacement_particles;
+        }
+        if let Some(patch) = tile_patch {
+            self.simulation
+                .tilemap
+                .as_mut()
+                .expect("validated tilemap")
+                .apply(patch);
+        }
         self.simulation
             .place_feet(&self.project.scenes[&frame.scene], &frame);
         if let Some(presentation) = replacement_presentation {
@@ -339,6 +390,10 @@ impl Session {
 
     pub fn snapshot(&self) -> Value {
         let mut frame = json!(self.frame);
+        if let Some(tiles) = self.tilemap() {
+            let scene = &self.project.scenes[&self.frame.scene];
+            frame["tilemap"] = tiles.report(scene.tilemap.as_ref().expect("active tilemap"));
+        }
         if let Some(grid) = self.project.manifest.pixel {
             frame["presentation"] = json!(grid.layout(self.surface));
         }
@@ -350,6 +405,10 @@ impl Session {
         if let Some(presentation) = &self.simulation.presentation {
             frame["presentationPool"] = json!(presentation.stats());
             frame["presentationCue"] = json!(presentation.latest());
+        }
+        if let Some(particles) = &self.simulation.particles {
+            frame["particlePool"] = json!(particles.stats());
+            frame["particleFirst"] = json!(particles.draws(self.frame.tick).next());
         }
         if let Some(poses) = self
             .simulation
@@ -377,6 +436,28 @@ impl Session {
             .presentation
             .as_ref()
             .map(|pool| pool.stats())
+    }
+
+    pub fn tilemap(&self) -> Option<&crate::TilemapState> {
+        self.simulation.tilemap.as_ref()
+    }
+
+    pub fn particle_stats(&self) -> Option<crate::PresentationPoolStats> {
+        self.simulation
+            .particles
+            .as_ref()
+            .map(crate::particles::SceneParticles::stats)
+    }
+
+    pub fn particle_overflows(&self) -> u64 {
+        self.particle_overflows
+    }
+
+    pub fn particles(&self) -> impl Iterator<Item = crate::ParticleDraw> {
+        self.simulation
+            .particles
+            .iter()
+            .flat_map(|pool| pool.draws(self.frame.tick))
     }
 
     /// Rejected presentation cue insertions since the session began.
@@ -478,6 +559,17 @@ impl Session {
             }
             let left_scene = update.scene.is_some();
             let scene = &self.project.scenes[&next.scene];
+            let tile_patch = crate::TilemapState::plan(
+                self.simulation.tilemap.as_ref(),
+                scene.tilemap.as_ref(),
+                scene.atlas_size,
+                &update.tiles,
+                update.tilemap_offset,
+            )?;
+            ensure!(
+                tile_patch.is_none() || (!left_scene && !next.suspended),
+                "tile updates require an active scene without a transition"
+            );
             let cue: Option<SpatialSound> = update
                 .spatial_sound
                 .take()
@@ -559,6 +651,23 @@ impl Session {
                     self.simulation.animation.sample(scene);
                     self.simulation.place_feet(scene, &next);
                 }
+                if let Some(patch) = tile_patch {
+                    self.simulation
+                        .tilemap
+                        .as_mut()
+                        .expect("validated tilemap")
+                        .apply(patch);
+                }
+                if !next.suspended
+                    && let (Some(config), Some(pool)) =
+                        (&scene.particles, &mut self.simulation.particles)
+                {
+                    let before = pool.stats().rejected_insertions;
+                    pool.step(config, next.tick, next.seed, &update.emit_particles);
+                    self.particle_overflows = self
+                        .particle_overflows
+                        .saturating_add(pool.stats().rejected_insertions - before);
+                }
                 if !next.suspended
                     && let Some(pool) = &mut self.simulation.presentation
                 {
@@ -607,9 +716,18 @@ fn activate(
     frame.target = pick(scene, frame);
     let mut simulation = SceneSimulation {
         animation: crate::animation::Animation::new(scene, 0),
+        tilemap: scene
+            .tilemap
+            .as_ref()
+            .map(|map| crate::TilemapState::new(map, frame.tick)),
         presentation: crate::presentation_pool::ScenePresentation::new(
             scene.presentation_capacity,
         )?,
+        particles: scene
+            .particles
+            .as_ref()
+            .map(|config| crate::particles::SceneParticles::new(config, frame.tick))
+            .transpose()?,
         #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
         world: scene
             .physics
@@ -622,6 +740,19 @@ fn activate(
         change.scene.is_none(),
         "enter cannot trigger a nested scene change"
     );
+    if let Some(patch) = crate::TilemapState::plan(
+        simulation.tilemap.as_ref(),
+        scene.tilemap.as_ref(),
+        scene.atlas_size,
+        &change.tiles,
+        change.tilemap_offset,
+    )? {
+        simulation
+            .tilemap
+            .as_mut()
+            .expect("validated tilemap")
+            .apply(patch);
+    }
     assets.acquire(project, "scene", &scene.required)?;
     validate_skin_meshes(scene, assets)?;
     assets.release("stream");
@@ -825,6 +956,12 @@ fn dispatch(
         "presentation cues require an active step without a scene transition"
     );
     crate::presentation_pool::validate_cues(scene.presentation_capacity, &changes.present)?;
+    ensure!(
+        changes.emit_particles.is_empty()
+            || (phase == "step" && !frame.suspended && changes.scene.is_none()),
+        "particle bursts require an active step without a scene transition"
+    );
+    crate::Particles::validate_bursts(scene.particles.as_ref(), &changes.emit_particles)?;
     ensure!(
         changes.services.is_empty()
             || (changes.services.len() == 1

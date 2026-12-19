@@ -278,7 +278,7 @@ fn update(state, event) {
 }
 ```
 
-Refresh the tab to start again from the entry scene, for example after changing a spawn point or removing the active scene. Rebuild the affected binaries for Rust engine changes. Static exports and itch.io ZIPs capture a fixed revision and omit the preview watcher. Export again to distribute changes.
+Refresh the tab to start again from the entry scene, for example after changing a spawn point or removing the active scene. Rebuild the affected binaries for Rust engine changes. Static exports and itch.io ZIPs capture a fixed revision and omit the preview watcher. Export again to distribute changes. Serve extracted web builds over HTTP or HTTPS. Opening `index.html` directly displays serving instructions before any game code is needed.
 
 ## Graphics and export targets
 
@@ -349,9 +349,9 @@ reports applied configuration and actual backend capabilities. Games can
 trigger effects through runtime commands. Pipeline scripts and visual graph
 editors are outside this contract.
 
-- Define tilemaps with atlas references, layers and bounded chunk updates.
-  Support 2D lighting through the scene's lighting and layer settings.
-- Support directional, point, spot and area lights. Bake lightmaps and light
+- [Tilemaps](#tilemaps) use the scene atlas, ordered layers and bounded chunk
+  updates. [2D lighting](#2d-lighting) applies through scene and layer settings.
+- Support directional lights and [point and spot lights](#point-and-spot-lights). Add area lights. Bake lightmaps and light
   and reflection probes as reproducible content inputs. Expose global
   illumination as a quality-profile capability.
 - Configure post-processing in typed scene and quality settings. Choose
@@ -768,24 +768,114 @@ A `look` stick produces look deltas. A `hold` button repeats its action each sim
 
 For 3D scripts, a mesh entity with `movable: true` accepts a frame pose in `poses[entity_id]` with world x, y, z and yaw in degrees. Omitted poses fall back to the authored position and zero yaw. Set `state.hidden[entity_id]` to hide an entity. The renderer retains vertex data on the GPU, updates a small transform buffer and draws each visible moving mesh. A movable mesh requires a registered RGM asset. Its script owns collision and cannot attach static bounds.
 
+### Point and spot lights
+
+Add up to eight `local_lights` to a scene's `lighting` settings. A point
+light radiates in all directions. A spot light adds a direction pointing
+out from the light and two cone half-angles in degrees. The inner angle
+has full strength and intensity tapers to zero at the outer angle.
+
+```json
+{
+  "ambient": [0.08, 0.08, 0.08],
+  "local_lights": [
+    {"kind": "point", "position": [0, 2, 0], "color": [1, 0.5, 0.2], "range": 8},
+    {"kind": "spot", "position": [3, 2, 0], "color": [0.3, 0.5, 1], "range": 12,
+     "direction": [0, -1, 0], "inner_angle": 14, "outer_angle": 28, "intensity": 2}
+  ]
+}
+```
+
+Colors are linear RGB. Intensity defaults to 1 and accepts values from
+0 to 32. The falloff is zero beyond the range in world units. These lights
+affect diffuse and PBR geometry in the main and planar reflection passes.
+Use `set_lighting` in an MCP edit batch to author them. Local shadows and
+direct lighting on water remain open.
+
+### Tilemaps
+
+Add a `tilemap` to a scene with a PNG `atlas`. Choose the atlas tile size,
+the displayed cell size, and the side length of each square chunk.
+
+```json
+{
+  "tile_size": [16, 16],
+  "cell_size": [32, 32],
+  "chunk_size": 2,
+  "layers": [
+    {"id": "ground", "chunks": [{"at": [0, 0], "tiles": [1, 1, 2, 0]}]},
+    {"id": "canopy", "phase": "foreground", "chunks": [{"at": [0, 0], "tiles": [0, 3, 0, 0]}]}
+  ]
+}
+```
+
+Chunks contain a row-major list of tile IDs. ID zero is empty, and atlas
+tiles are numbered from one, left to right and top to bottom. Chunk and
+cell coordinates can be negative. The renderer draws background layers,
+scripted sprites, then foreground layers. Each phase preserves layer
+order and skips tiles outside the logical viewport.
+
+Rhai can return `tiles: [#{layer:"ground", cell:[1,0], tile:0}]` to change
+a declared cell and `tilemap_offset: [-32,0]` to scroll the map in logical
+pixels. A tick validates all edits before applying them, updates only the
+affected chunks, and accepts at most 256 distinct cell edits. Compatible
+reloads preserve edits; scene entry or a changed map definition restores
+authored tiles. MCP scene inspection and batch editing use the same schema.
+
+Each map has up to 16 layers, 512 chunks and 65,536 cells. The renderer
+reuses the existing sprite batch and skips vertex uploads when the map,
+sprites and viewport are unchanged. When they change, it rebuilds the
+visible batch. Streaming tile data and tile collision remain open.
+
+### 2D lighting
+
+Add `lighting_2d` to a scene with a sprite atlas. Set `sprites` to true to
+light scripted sprites and set `lit` to true on any tile layer that should
+receive light. Other layers and the HTML HUD keep their authored colors.
+
+```json
+{
+  "ambient": [0.12, 0.14, 0.2],
+  "sprites": true,
+  "lights": [
+    {"position": [128, 96], "radius": 72, "color": [1, 0.6, 0.35], "space": "tilemap"}
+  ]
+}
+```
+
+Positions and radii use logical pixels. `tilemap` lights follow the map
+offset and require a tilemap. The default `viewport` space stays fixed to
+the viewport. Up to eight radial lights add falloff-weighted linear RGB
+to the ambient term, which multiplies the atlas color. Intensity defaults
+to 1 and accepts values from 0 to 8. Lighting preserves sprite alpha and
+draw order. Use `set_lighting_2d` for revisioned edits through MCP. 2D
+shadows and normal-map lighting remain open.
+
 ### Mesh level of detail
 
 An unskinned movable mesh can declare up to four alternate registered RGM
-assets in `components.lod`. Entries are ordered by increasing distance.
-For example, `[{"distance":25,"asset":"coarse"}]` uses the coarse mesh from
-25 world units onward. The renderer measures from the current camera eye
-to the actor's current origin, including scripted poses. It selects the
-last threshold reached and restores the more detailed mesh as the camera
-approaches. The selection applies to the main, shadow and reflection passes.
+assets in `components.lod`. Use one rule for the whole list.
+
+- **Screen space.** `[{"screen_height":0.03,"asset":"coarse"}]` switches
+  to the coarse mesh when the detailed mesh's projected bounds span 3% of
+  the viewport height or less. List levels by decreasing screen height.
+  The projection uses the current camera, actor transform and field of view.
+  An additional 10% of coverage is needed to switch back to prevent rapid
+  toggling. Bounds crossing the near plane use the detailed mesh.
+- **Distance.** `[{"distance":25,"asset":"coarse"}]` uses the coarse mesh
+  from 25 world units onward. List levels by increasing distance. The renderer
+  measures from the current camera eye to the actor's origin.
+
+Both rules reuse the selected mesh in the main, shadow and reflection passes.
 
 All variants join the scene's required assets and stay resident until the
 scene releases them. Actors using the same mesh and material share resident
 geometry and draw calls regardless of which level selected that mesh. The
 renderer keeps one transform per actor and uploads changed transform ranges.
 Mesh switching leaves collision, scripts and target IDs unchanged. This
-initial path has discrete transitions and uses the main camera distance.
-Per-quality thresholds, transition blending, skinned alternatives and
-on-demand residency remain open.
+selection uses the main camera and switches discretely. Projected-error
+selection, per-quality thresholds, transition blending, skinned alternatives
+and on-demand residency remain open.
 
 ### Skeletal animation
 

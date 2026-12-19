@@ -11,6 +11,8 @@ mod desktop;
     any(target_os = "macos", target_os = "linux", target_os = "windows")
 ))]
 pub use desktop::DesktopSurface;
+mod local_lights;
+mod lod;
 mod mips;
 mod reflection;
 mod shadow;
@@ -79,6 +81,8 @@ struct ActorPlan {
     entity: usize,
     base_batch: usize,
     alternatives: Vec<(f32, usize)>,
+    screen_bounds: Option<lod::Bounds>,
+    screen_level: usize,
 }
 
 #[derive(Default)]
@@ -233,6 +237,7 @@ struct Renderer {
     queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
     material: MaterialTexture,
+    local_lights: local_lights::LocalLights,
     sky_pipeline: wgpu::RenderPipeline,
     water_pipeline: wgpu::RenderPipeline,
     camera: wgpu::Buffer,
@@ -268,9 +273,10 @@ struct Renderer {
 }
 
 impl Renderer {
-    fn submitted_triangles(&self, game: &Session) -> u32 {
+    fn submitted_triangles(&self) -> u32 {
         let passes = 1 + u32::from(self.reflection.is_some()) + u32::from(self.caster.is_some());
-        (passes * self.count + self.water_count) / 3 + game.frame.sprites.len() as u32 * 2
+        (passes * self.count + self.water_count) / 3
+            + self.sprites.as_ref().map_or(0, sprites::Batch::triangles)
     }
 
     fn gpu_assets(&self) -> GpuAssets {
@@ -362,6 +368,7 @@ impl Renderer {
         })
         };
         let pipeline = make_geometry(false);
+        let local_lights = local_lights::LocalLights::new(&device, &pipeline);
         let shadow_pipeline = make_geometry(true);
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("camera"),
@@ -473,6 +480,7 @@ impl Renderer {
             queue,
             pipeline,
             material,
+            local_lights,
             sky_pipeline,
             water_pipeline,
             camera,
@@ -554,7 +562,7 @@ impl Renderer {
         stats
     }
 
-    fn prepare_actor_instances(&mut self, game: &Session) {
+    fn prepare_actor_instances(&mut self, game: &Session, view: Mat4, projection_y: f32) {
         self.next_transforms.clear();
         self.next_transforms.push([0., 0., 0., 0., 1.]);
         let scene = &game.project.scenes[&game.frame.scene];
@@ -563,23 +571,29 @@ impl Renderer {
         for batch in &mut self.actors {
             batch.instances = 0..0;
         }
-        for plan in &self.actor_plans {
+        for plan in &mut self.actor_plans {
             let entity = &scene.entities[plan.entity];
             if !game.frame.entity_active(&entity.id) {
                 continue;
             }
             let ([x, y, z], yaw) = game.frame.actor_pose(entity);
-            let mut batch = plan.base_batch;
-            if !plan.alternatives.is_empty() {
-                let distance_sq = Vec3::new(x, y, z).distance_squared(eye);
-                let reached = plan
-                    .alternatives
-                    .partition_point(|(threshold, _)| distance_sq >= *threshold);
-                if reached > 0 {
-                    batch = plan.alternatives[reached - 1].1;
-                }
-            }
             let (sin, cos) = yaw.to_radians().sin_cos();
+            let position = Vec3::new(x, y, z);
+            let level = if let Some(bounds) = &plan.screen_bounds {
+                let height = bounds.projected_height(view, projection_y, position, sin, cos);
+                plan.screen_level =
+                    lod::screen_level(&plan.alternatives, height, plan.screen_level);
+                plan.screen_level
+            } else if !plan.alternatives.is_empty() {
+                let distance_sq = Vec3::new(x, y, z).distance_squared(eye);
+                plan.alternatives
+                    .partition_point(|(threshold, _)| distance_sq >= *threshold)
+            } else {
+                0
+            };
+            let batch = level
+                .checked_sub(1)
+                .map_or(plan.base_batch, |i| plan.alternatives[i].1);
             self.actors[batch].instances.end += 1;
             self.selected_instances.push((batch, [x, y, z, sin, cos]));
         }
@@ -739,6 +753,7 @@ impl Renderer {
             self.actor_plans.clear();
             self.skin_vertices = Vec::new();
             let mut actor_lookup = HashMap::new();
+            let mut lod_bounds = HashMap::new();
             for (index, entity) in scene.entities.iter().enumerate().filter(|(_, e)| e.movable) {
                 let skin_entity = entity.skin.as_ref().map(|_| index);
                 let mut mesh_batch = |asset: &str| {
@@ -766,23 +781,42 @@ impl Renderer {
                             batch_index
                         })
                 };
-                let base_batch = mesh_batch(
-                    entity
-                        .components
-                        .asset
-                        .as_deref()
-                        .expect("validated mesh ID"),
-                );
+                let base_asset = entity
+                    .components
+                    .asset
+                    .as_deref()
+                    .expect("validated mesh ID");
+                let base_batch = mesh_batch(base_asset);
                 let alternatives = entity
                     .components
                     .lod
                     .iter()
-                    .map(|level| (level.distance * level.distance, mesh_batch(&level.asset)))
+                    .map(|level| {
+                        let threshold = level.screen_height.unwrap_or_else(|| {
+                            let distance = level.distance.expect("validated LOD distance");
+                            distance * distance
+                        });
+                        (threshold, mesh_batch(&level.asset))
+                    })
                     .collect();
+                let screen_bounds = entity
+                    .components
+                    .lod
+                    .first()
+                    .filter(|level| level.screen_height.is_some())
+                    .map(|_| {
+                        *lod_bounds.entry(base_asset).or_insert_with(|| {
+                            lod::Bounds::from_mesh(
+                                game.assets.mesh(base_asset).expect("resident mesh"),
+                            )
+                        })
+                    });
                 self.actor_plans.push(ActorPlan {
                     entity: index,
                     base_batch,
                     alternatives,
+                    screen_bounds,
+                    screen_level: 0,
                 });
             }
             let actor_count = self.actor_plans.len();
@@ -819,13 +853,13 @@ impl Renderer {
                     },
                 ));
             }
-            self.prepare_shadows(scene.lighting);
+            self.local_lights
+                .update(&self.queue, &scene.lighting.local_lights);
+            self.prepare_shadows(&scene.lighting);
             self.scene = scene.id.clone();
             self.revision.clone_from(&game.project.revision);
             self.hidden = hidden;
         }
-        self.prepare_actor_instances(game);
-        self.prepare_skinned_vertices(game);
         let (eye, direction) = frame.view();
         let aspect = self.size.width as f32 / self.size.height as f32;
         let required = 2. * ((scene.min_horizontal_fov.to_radians() * 0.5).tan() / aspect).atan();
@@ -838,9 +872,12 @@ impl Renderer {
             _ => baseline,
         };
         let vertical_fov = desired.max(required).min(150_f32.to_radians());
-        let projection = Mat4::perspective_rh(vertical_fov, aspect, 0.05, 500.);
-        let matrix = projection * Mat4::look_to_rh(eye, direction, Vec3::Y);
-        let light = scene.lighting;
+        let projection = Mat4::perspective_rh(vertical_fov, aspect, lod::NEAR, 500.);
+        let view_matrix = Mat4::look_to_rh(eye, direction, Vec3::Y);
+        self.prepare_actor_instances(game, view_matrix, projection.y_axis.y);
+        self.prepare_skinned_vertices(game);
+        let matrix = projection * view_matrix;
+        let light = &scene.lighting;
         let mut uniforms = [[0_f32; 4]; 12];
         uniforms[..4].copy_from_slice(&matrix.to_cols_array_2d());
         uniforms[4] = eye.extend(1.).to_array();
@@ -935,6 +972,7 @@ impl Renderer {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(1, &self.shadows.solid, &[]);
+            pass.set_bind_group(2, &self.local_lights.bindings, &[]);
             self.geometry(&mut pass, &r.geometry);
         }
         let [r, g, b] = scene.ambient.map(|linear| {
@@ -999,6 +1037,7 @@ impl Renderer {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(1, &self.shadows.solid, &[]);
+            pass.set_bind_group(2, &self.local_lights.bindings, &[]);
             let stats = self.geometry(&mut pass, &self.material.bind_group);
             self.count = stats.vertices;
             self.mesh_draw_calls = stats.draws;

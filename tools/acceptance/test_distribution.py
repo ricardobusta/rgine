@@ -355,6 +355,9 @@ harden = true
         self.invoke(*arguments, "--output", copy)
         self.assertEqual(copy.read_bytes(), destination.read_bytes())
         with zipfile.ZipFile(destination) as archive:
+            html = archive.read("index.html").decode()
+            self.assertIn("If you opened index.html directly, serve this folder", html)
+            self.assertNotIn("Loading…", html)
             index = json.loads(archive.read("project.json"))
             protection = index["protection"]
             self.assertEqual(protection, report["protection"])

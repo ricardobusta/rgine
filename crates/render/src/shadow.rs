@@ -83,7 +83,7 @@ pub(super) struct Caster {
 }
 
 impl Renderer {
-    pub(super) fn prepare_shadows(&mut self, light: rgine_runtime::Lighting) {
+    pub(super) fn prepare_shadows(&mut self, light: &rgine_runtime::Lighting) {
         let settings = light
             .shadows
             .filter(|s| s.strength > 0. && light.sunlight != [0.; 3] && self.vertices.is_some());
