@@ -16,7 +16,7 @@ web m2_11_encrypted_media_detects_tampering
 quick m2_11_compact_zip_replay
 quick m2_13_input_bindings
 quick m2_14_terrain_foot_ik
-pending m2_11_hardened_player_keeps_sources_private_and_runs
+web m2_11_hardened_player_keeps_sources_private_and_runs
 pending m2_1_android
 native-ios m2_1_ios
 quick m2_1_mobile_export_interfaces
