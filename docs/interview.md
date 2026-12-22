@@ -73,6 +73,12 @@ confirm the resulting viewport insets after rotation and system-bar changes on
 hardware. Device graphics, audio, save paths, suspend/resume and signing with
 project credentials need validation.
 
+**iOS safe-area geometry.** Convert the host's screen-positioned content
+rectangle to window-local coordinates and apply the shared bounded-rectangle
+check before exposing viewport insets. If the host reports inconsistent
+geometry, use zero insets for that frame. Recheck an installed app after this
+conversion change and confirm rotation and system-bar updates on hardware.
+
 **Native checkpoints.** Use the existing `save_id` as the stable storage
 identity. The native player writes complete version-one checkpoints to SQLite
 in the platform app data directory and refuses unsupported records before a

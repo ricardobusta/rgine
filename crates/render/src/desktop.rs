@@ -71,6 +71,27 @@ impl DesktopSurface {
         surface_size(&self.window)
     }
 
+    pub fn safe_insets(&self) -> [u32; 4] {
+        #[cfg(target_os = "ios")]
+        {
+            let (Ok(inner), Ok(outer)) =
+                (self.window.inner_position(), self.window.outer_position())
+            else {
+                return [0; 4];
+            };
+            let full = self.window.outer_size();
+            let content = self.window.inner_size();
+            return crate::safe_area::positioned_content_insets(
+                [full.width, full.height],
+                [outer.x, outer.y],
+                [inner.x, inner.y],
+                [content.width, content.height],
+            );
+        }
+        #[cfg(not(target_os = "ios"))]
+        [0; 4]
+    }
+
     pub fn draw(&mut self, game: &Session) -> Result<bool> {
         let extent = self.size();
         if extent.width == 0 || extent.height == 0 {
