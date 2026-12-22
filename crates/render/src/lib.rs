@@ -35,6 +35,8 @@ pub mod native_checkpoint;
 #[cfg(feature = "desktop-player")]
 pub mod native_input;
 mod reflection;
+#[cfg(any(test, all(target_os = "android", feature = "android-player")))]
+mod safe_area;
 mod shadow;
 mod sprites;
 use reflection::Reflection;

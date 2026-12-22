@@ -57,8 +57,10 @@ fn run(app: AndroidApp) -> Result<()> {
     let game = BundlePlayer::open(&package.index, 42, move |hash| {
         Ok(Arc::from(asset(&reader, hash.to_hex().as_str())?))
     })?;
+    let activity = app.clone();
     let event_loop = EventLoop::builder().with_android_app(app).build()?;
     let mut player = Player {
+        activity,
         name: package.name,
         game,
         data_dir,
@@ -80,6 +82,7 @@ fn run(app: AndroidApp) -> Result<()> {
 }
 
 struct Player {
+    activity: AndroidApp,
     name: String,
     game: BundlePlayer,
     data_dir: PathBuf,
@@ -112,13 +115,21 @@ impl Player {
             !self.pending
         } else {
             let size = self.surface.as_ref().context("missing surface")?.size();
+            let rect = self.activity.content_rect();
             let input = Input {
                 saved: self.saved.take(),
                 pointer: self.pointers.pop_front(),
                 viewport: Some(Viewport {
                     width: size.width.max(1),
                     height: size.height.max(1),
-                    insets: [0; 4],
+                    insets: crate::safe_area::content_insets(
+                        size.width,
+                        size.height,
+                        rect.left,
+                        rect.top,
+                        rect.right,
+                        rect.bottom,
+                    ),
                 }),
                 lifecycle: self.lifecycle.pop_front(),
                 calendar: SystemTime::now()

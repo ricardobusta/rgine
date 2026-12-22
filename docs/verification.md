@@ -50,8 +50,11 @@ without BC support was unavailable for this run.
 The `m1_4_safe_area_container` case exports an engine-owned HUD with a
 `data-safe-area` node and a full-viewport sibling. Chrome WebGPU and WebGL2
 checks apply nonzero simulated insets in portrait and landscape, verify the
-content rectangle and full-bleed canvas, and activate a button inside the
-safe area. Physical device insets and native HUD layout remain open.
+content rectangle, full-resolution and pixel-grid script viewport insets, and
+full-bleed world area, and activate a button inside the safe area. The arm64
+Android player builds with content rectangle forwarding, and synthetic
+portrait and landscape rectangles pass conversion checks. Physical device
+insets and native HUD layout remain open.
 
 On 2026-12-22, an engine-owned sample exported for the iOS Simulator installed
 and launched on an iPhone 17 Pro simulator running iOS 26.5. A 1206 × 2622

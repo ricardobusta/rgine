@@ -165,10 +165,22 @@ impl Player {
     }
 
     pub fn presentation(&self, width: u32, height: u32) -> Result<String, JsError> {
+        self.presentation_with_insets(width, height, 0, 0, 0, 0)
+    }
+
+    pub fn presentation_with_insets(
+        &self,
+        width: u32,
+        height: u32,
+        top: u32,
+        right: u32,
+        bottom: u32,
+        left: u32,
+    ) -> Result<String, JsError> {
         let surface = rgine_runtime::Viewport {
             width: width.max(1),
             height: height.max(1),
-            insets: [0; 4],
+            insets: [top, right, bottom, left],
         };
         let layout = self
             .game
