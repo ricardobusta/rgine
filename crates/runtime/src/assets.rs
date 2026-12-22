@@ -37,18 +37,26 @@ impl Mesh {
             {
                 *dst = f32::from_le_bytes(*bytes);
             }
-            ensure!(
-                v.iter().all(|x| x.is_finite())
-                    && v[3..6].iter().all(|x| *x >= 0.)
-                    && v[6..].iter().all(|x| (0.0..=1.0).contains(x)),
-                "invalid mesh vertex"
-            );
             vertices.push(v);
         }
+        Self::validate_vertices(&vertices, legacy)?;
         Ok(Self {
             vertices,
             has_uv: !legacy,
         })
+    }
+
+    fn validate_vertices(vertices: &[[f32; 8]], legacy: bool) -> Result<()> {
+        ensure!(
+            vertices.iter().all(|v| {
+                v.iter().all(|x| x.is_finite())
+                    && v[3..6].iter().all(|x| *x >= 0.0)
+                    && v[6..].iter().all(|x| (0.0..=1.0).contains(x))
+                    && (!legacy || v[6..] == [0., 0.])
+            }),
+            "invalid mesh vertex"
+        );
+        Ok(())
     }
 
     pub(crate) fn vertex_count(bytes: &[u8]) -> Result<usize> {
@@ -182,6 +190,7 @@ impl Project {
                     body.len() / stride == vertices.len(),
                     "invalid decoded mesh for {path}"
                 );
+                Mesh::validate_vertices(&vertices, legacy)?;
                 Resident::Mesh(Arc::new(Mesh {
                     vertices,
                     has_uv: !legacy,

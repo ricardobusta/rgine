@@ -777,6 +777,43 @@ max_uncompressed_bytes = 1
                     reject="export size budget exceeded")
         self.assertFalse(oversized.exists())
 
+    def test_m1_4_ios_safe_area_viewport(self):
+        self.manifest = f'save_id = "rgine.safe-area-{uuid.uuid4().hex}"\n' + self.manifest
+        self.write()
+        app = self.root / ".rgine/builds/safe-area.app"
+        self.invoke("export", "--development", "--target", "ios", "--output", app)
+        bundle = plistlib.loads((app / "Info.plist").read_bytes())["CFBundleIdentifier"]
+        device = os.environ.get("RGINE_IOS_SIMULATOR", "booted")
+        simctl = ["xcrun", "simctl"]
+        installed = subprocess.run([*simctl, "install", device, str(app)],
+                                   capture_output=True, text=True, timeout=60)
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+        try:
+            launched = subprocess.run([*simctl, "launch", "--console", device, bundle,
+                                       "--window-frames", "2"],
+                                      capture_output=True, text=True, timeout=60)
+            self.assertEqual(launched.returncode, 0, launched.stdout + launched.stderr)
+            reports = []
+            for line in launched.stdout.splitlines():
+                try:
+                    report = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if "presentedFrames" in report:
+                    reports.append(report)
+            self.assertEqual(len(reports), 1, launched.stdout + launched.stderr)
+            viewport = reports[0]["viewport"]
+            self.assertGreater(viewport["width"], 0)
+            self.assertGreater(viewport["height"], 0)
+            top, right, bottom, left = viewport["insets"]
+            self.assertGreater(top, 0)
+            self.assertGreater(bottom, 0)
+            self.assertLess(top + bottom, viewport["height"])
+            self.assertLess(left + right, viewport["width"])
+        finally:
+            subprocess.run([*simctl, "uninstall", device, bundle],
+                           capture_output=True, text=True, timeout=45)
+
     def test_m2_1_ios_installed_checkpoint(self):
         self.manifest = f'save_id = "rgine.ios-{uuid.uuid4().hex}"\n' + self.manifest
         self.script = '''

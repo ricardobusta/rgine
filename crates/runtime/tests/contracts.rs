@@ -581,7 +581,31 @@ fn background_media_admission_cancellation_and_reload() -> Result<()> {
             .supply_decoded("tile.png", &hash, DecodedMedia::Pixels(vec![0; 4]))
             .is_err()
     );
+    let (uv_hash, _) = decode("uv.rgm")?;
+    let mut invalid_source = original.sources["uv.rgm"].to_vec();
+    invalid_source[16..20].copy_from_slice(&(-0.25f32).to_le_bytes());
+    assert!(rgine_runtime::Mesh::decode(&invalid_source).is_err());
+    invalid_source[16..20].copy_from_slice(&1.25f32.to_le_bytes());
+    assert!(rgine_runtime::Mesh::decode(&invalid_source).is_ok());
+    for (component, value) in [(0, f32::NAN), (3, -0.25), (4, f32::INFINITY), (6, 1.25)] {
+        let mut vertices = vec![[0.; 8]; 3];
+        vertices[0][component] = value;
+        assert!(
+            game.project
+                .supply_decoded("uv.rgm", &uv_hash, DecodedMedia::Vertices(vertices))
+                .unwrap_err()
+                .to_string()
+                .contains("invalid mesh vertex")
+        );
+    }
     let (hash, legacy) = decode("legacy.rgm")?;
+    let mut legacy_uv = vec![[0.; 8]; 3];
+    legacy_uv[0][6] = 0.5;
+    assert!(
+        game.project
+            .supply_decoded("legacy.rgm", &hash, DecodedMedia::Vertices(legacy_uv))
+            .is_err()
+    );
     game.project.supply_decoded("legacy.rgm", &hash, legacy)?;
     assert_eq!(
         game.project.transfer_bytes(),
