@@ -643,6 +643,8 @@ mod tests {
         git(
             &engine,
             &[
+                "-c",
+                "commit.gpgsign=false",
                 "commit",
                 "-q",
                 "-m",
@@ -785,6 +787,8 @@ mod tests {
         git(
             &engine,
             &[
+                "-c",
+                "commit.gpgsign=false",
                 "commit",
                 "-q",
                 "-m",
