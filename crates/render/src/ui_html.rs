@@ -1,11 +1,11 @@
 //! Bounded parsing of the HUD markup subset shared with the browser host.
-//! Geometry currently reads inline pixel and percentage offsets; stylesheet
-//! rules and text are retained for the native compositor stage.
+//! Native geometry reads a bounded subset of inline and stylesheet rules.
+//! Text remains available for a later compositor stage.
 
 use crate::ui_layout::{HudLayout, HudNode, HudStyle, Length, layout_hud};
 use anyhow::{Context, Result, ensure};
 use rgine_runtime::Viewport;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 const TAGS: &[&str] = &[
     "div", "section", "span", "button", "strong", "em", "br", "p", "h1", "h2", "h3", "small",
@@ -49,7 +49,8 @@ pub struct HudElement {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct HudDocument {
-    pub children: Vec<HudMarkupNode>,
+    children: Vec<HudMarkupNode>,
+    nodes: Vec<HudNode>,
 }
 
 impl HudDocument {
@@ -65,13 +66,14 @@ impl HudDocument {
         };
         let children = parser.children(None, false, 0)?;
         ensure!(parser.offset == source.len(), "trailing HUD markup");
-        Ok(Self { children })
+        let styles = collect_styles(&children)?;
+        let nodes = layout_nodes(&children, &styles);
+        Ok(Self { children, nodes })
     }
 
-    /// Resolve the currently supported inline box offsets into physical HUD
-    /// rectangles. Stylesheet rules remain in the document for later stages.
+    /// Resolve the compiled box styles into physical HUD rectangles.
     pub fn layout(&self, viewport: Viewport) -> Result<HudLayout> {
-        layout_hud(&layout_nodes(&self.children), viewport)
+        layout_hud(&self.nodes, viewport)
     }
 
     pub fn element_count(&self) -> usize {
@@ -85,6 +87,10 @@ impl HudDocument {
                 .sum()
         }
         count(&self.children)
+    }
+
+    pub fn children(&self) -> &[HudMarkupNode] {
+        &self.children
     }
 }
 
@@ -340,42 +346,205 @@ fn css_color(value: &str) -> Option<[f32; 4]> {
     }
 }
 
-fn inline_style(attributes: &BTreeMap<String, String>) -> HudStyle {
-    let mut style = HudStyle {
-        safe_area: attributes.contains_key("data-safe-area"),
-        ..Default::default()
-    };
-    let Some(source) = attributes.get("style") else {
-        return style;
-    };
-    let mut positioned = style.safe_area;
-    let mut background = None;
-    for declaration in source.split(';') {
-        let Some((name, value)) = declaration.split_once(':') else {
-            continue;
+#[derive(Clone, Debug, PartialEq)]
+enum CssSelector {
+    Tag(String),
+    Class(String),
+    TagClass(String, String),
+}
+
+impl CssSelector {
+    fn parse(source: &str) -> Option<Self> {
+        let source = source.trim();
+        let name = |value: &str| {
+            !value.is_empty()
+                && value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
         };
-        let name = name.trim().to_ascii_lowercase();
-        let value = value.trim();
+        if let Some(class) = source.strip_prefix('.') {
+            return name(class).then(|| Self::Class(class.to_owned()));
+        }
+        if let Some((tag, class)) = source.split_once('.') {
+            return (TAGS.contains(&tag) && name(class))
+                .then(|| Self::TagClass(tag.to_owned(), class.to_owned()));
+        }
+        TAGS.contains(&source).then(|| Self::Tag(source.to_owned()))
+    }
+
+    fn specificity(&self) -> u8 {
+        match self {
+            Self::Tag(_) => 1,
+            Self::Class(_) => 10,
+            Self::TagClass(_, _) => 11,
+        }
+    }
+
+    fn matches(&self, element: &HudElement) -> bool {
+        let has_class = |class: &str| {
+            element
+                .attributes
+                .get("class")
+                .is_some_and(|classes| classes.split_ascii_whitespace().any(|item| item == class))
+        };
+        match self {
+            Self::Tag(tag) => element.tag == *tag,
+            Self::Class(class) => has_class(class),
+            Self::TagClass(tag, class) => element.tag == *tag && has_class(class),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct CssRule {
+    selector: CssSelector,
+    declarations: Arc<Vec<(String, String)>>,
+}
+
+fn strip_css_comments(source: &str) -> String {
+    let mut output = String::with_capacity(source.len());
+    let mut cursor = 0;
+    while let Some(start) = source[cursor..].find("/*") {
+        let start = cursor + start;
+        output.push_str(&source[cursor..start]);
+        let Some(end) = source[start + 2..].find("*/") else {
+            return output;
+        };
+        cursor = start + 2 + end + 2;
+    }
+    output.push_str(&source[cursor..]);
+    output
+}
+
+fn declarations(source: &str) -> Vec<(String, String)> {
+    source
+        .split(';')
+        .filter_map(|entry| entry.split_once(':'))
+        .map(|(name, value)| (name.trim().to_ascii_lowercase(), value.trim().to_owned()))
+        .filter(|(name, _)| {
+            matches!(
+                name.as_str(),
+                "position"
+                    | "background"
+                    | "background-color"
+                    | "inset"
+                    | "top"
+                    | "right"
+                    | "bottom"
+                    | "left"
+                    | "width"
+                    | "height"
+            )
+        })
+        .collect()
+}
+
+fn collect_styles(markup: &[HudMarkupNode]) -> Result<Vec<CssRule>> {
+    fn parse(source: &str, output: &mut Vec<CssRule>) -> Result<()> {
+        let source = strip_css_comments(source);
+        let mut cursor = 0;
+        while let Some(start) = source[cursor..].find('{') {
+            let start = cursor + start;
+            let header = source[cursor..start]
+                .rsplit(';')
+                .next()
+                .unwrap_or("")
+                .trim();
+            let mut depth = 1usize;
+            let mut end = start + 1;
+            while end < source.len() && depth != 0 {
+                match source.as_bytes()[end] {
+                    b'{' => depth += 1,
+                    b'}' => depth -= 1,
+                    _ => {}
+                }
+                end += 1;
+            }
+            if depth != 0 {
+                break;
+            }
+            let body = &source[start + 1..end - 1];
+            if !header.starts_with('@') && !body.contains('{') {
+                let declarations = Arc::new(declarations(body));
+                if !declarations.is_empty() {
+                    for selector in header.split(',').filter_map(CssSelector::parse) {
+                        ensure!(output.len() < 256, "HUD stylesheet rule limit exceeded");
+                        output.push(CssRule {
+                            selector,
+                            declarations: Arc::clone(&declarations),
+                        });
+                    }
+                }
+            }
+            cursor = end;
+        }
+        Ok(())
+    }
+
+    fn visit(markup: &[HudMarkupNode], output: &mut Vec<CssRule>) -> Result<()> {
+        for node in markup {
+            if let HudMarkupNode::Element(element) = node {
+                if element.tag == "style" {
+                    if let Some(HudMarkupNode::Text(source)) = element.children.first() {
+                        parse(source, output)?;
+                    }
+                } else {
+                    visit(&element.children, output)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    let mut output = Vec::new();
+    visit(markup, &mut output)?;
+    Ok(output)
+}
+
+fn apply_declarations(
+    style: &mut HudStyle,
+    positioned: &mut bool,
+    background: &mut Option<[f32; 4]>,
+    declarations: &[(String, String)],
+) {
+    for (name, value) in declarations {
         match name.as_str() {
-            "position" if matches!(value, "absolute" | "fixed") => positioned = true,
-            "background" | "background-color" => background = css_color(value),
+            "position" if matches!(value.as_str(), "absolute" | "fixed") => *positioned = true,
+            "position" if matches!(value.as_str(), "static" | "relative" | "sticky") => {
+                *positioned = false
+            }
+            "background" | "background-color" => {
+                if let Some(color) = css_color(value) {
+                    *background = Some(color);
+                }
+            }
             "inset" => {
-                let edges: Vec<_> = value.split_ascii_whitespace().filter_map(length).collect();
-                if edges.len() == 1 {
-                    style.top = Some(edges[0]);
-                    style.right = Some(edges[0]);
-                    style.bottom = Some(edges[0]);
-                    style.left = Some(edges[0]);
-                } else if edges.len() == 2 {
-                    style.top = Some(edges[0]);
-                    style.bottom = Some(edges[0]);
-                    style.right = Some(edges[1]);
-                    style.left = Some(edges[1]);
-                } else if edges.len() == 4 {
-                    style.top = Some(edges[0]);
-                    style.right = Some(edges[1]);
-                    style.bottom = Some(edges[2]);
-                    style.left = Some(edges[3]);
+                let edges = value
+                    .split_ascii_whitespace()
+                    .map(length)
+                    .collect::<Option<Vec<_>>>();
+                if let Some(edges) = edges {
+                    match edges.as_slice() {
+                        [all] => {
+                            style.top = Some(*all);
+                            style.right = Some(*all);
+                            style.bottom = Some(*all);
+                            style.left = Some(*all);
+                        }
+                        [vertical, horizontal] => {
+                            style.top = Some(*vertical);
+                            style.bottom = Some(*vertical);
+                            style.right = Some(*horizontal);
+                            style.left = Some(*horizontal);
+                        }
+                        [top, right, bottom, left] => {
+                            style.top = Some(*top);
+                            style.right = Some(*right);
+                            style.bottom = Some(*bottom);
+                            style.left = Some(*left);
+                        }
+                        _ => {}
+                    }
                 }
             }
             "top" => style.top = length(value),
@@ -387,14 +556,44 @@ fn inline_style(attributes: &BTreeMap<String, String>) -> HudStyle {
             _ => {}
         }
     }
+}
+
+fn computed_style(element: &HudElement, rules: &[CssRule]) -> HudStyle {
+    let mut style = HudStyle {
+        safe_area: element.attributes.contains_key("data-safe-area"),
+        ..Default::default()
+    };
+    let mut positioned = style.safe_area;
+    let mut background = None;
+    let mut matching: Vec<_> = rules
+        .iter()
+        .filter(|rule| rule.selector.matches(element))
+        .collect();
+    matching.sort_by_key(|rule| rule.selector.specificity());
+    for rule in matching {
+        apply_declarations(
+            &mut style,
+            &mut positioned,
+            &mut background,
+            rule.declarations.as_slice(),
+        );
+    }
+    if let Some(inline) = element.attributes.get("style") {
+        apply_declarations(
+            &mut style,
+            &mut positioned,
+            &mut background,
+            &declarations(inline),
+        );
+    }
     if positioned {
         style.background = background;
     }
     style
 }
 
-fn layout_nodes(markup: &[HudMarkupNode]) -> Vec<HudNode> {
-    fn visit(markup: &[HudMarkupNode], prefix: &str) -> Vec<HudNode> {
+fn layout_nodes(markup: &[HudMarkupNode], rules: &[CssRule]) -> Vec<HudNode> {
+    fn visit(markup: &[HudMarkupNode], prefix: &str, rules: &[CssRule]) -> Vec<HudNode> {
         markup
             .iter()
             .filter_map(|node| match node {
@@ -413,14 +612,14 @@ fn layout_nodes(markup: &[HudMarkupNode]) -> Vec<HudNode> {
                 } else {
                     format!("{prefix}.{index}")
                 };
-                let mut node = HudNode::new(&id, inline_style(&element.attributes));
+                let mut node = HudNode::new(&id, computed_style(element, rules));
                 node.action = element.attributes.get("data-action").cloned();
-                node.children = visit(&element.children, &id);
+                node.children = visit(&element.children, &id, rules);
                 node
             })
             .collect()
     }
-    visit(markup, "")
+    visit(markup, "", rules)
 }
 
 #[cfg(test)]
@@ -443,6 +642,25 @@ mod tests {
         for invalid in ["red", "#12", "#12345", "#ggg", "#ééé"] {
             assert_eq!(css_color(invalid), None);
         }
+    }
+
+    #[test]
+    fn stylesheet_selectors_cascade_before_inline_styles() {
+        let source = b"<style>/* note */ button.accent{background:#00ff00}button{background:#ff0000}.accent{background:#0000ff}@media(max-width:400px){button{background:#ffffff}}</style><button class='accent' style='position:absolute;left:4px;top:5px;width:20px;height:10px'>A</button><button class='accent' style='position:absolute;left:30px;top:5px;width:20px;height:10px;background:#112233'>B</button>";
+        let document = HudDocument::parse(source, &[]).unwrap();
+        let layout = document
+            .layout(Viewport {
+                width: 100,
+                height: 80,
+                insets: [0; 4],
+            })
+            .unwrap();
+        assert_eq!(layout.rect("0").unwrap().as_array(), [4., 5., 20., 10.]);
+        assert_eq!(layout.nodes[0].background, Some([0., 1., 0., 1.]));
+        assert_eq!(
+            layout.nodes[1].background,
+            Some([17. / 255., 34. / 255., 51. / 255., 1.])
+        );
     }
 
     #[test]
