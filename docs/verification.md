@@ -68,14 +68,15 @@ stylesheet content, and rejects unsupported elements, attributes, undeclared
 actions and nested safe areas. The installed iOS case checks reported
 rectangles and the declared button action from an authored HUD. It also samples
 the GPU output of the same scene and overlay passes, verifying blue full-screen,
-green inset and red button regions. This covers native inline solid backgrounds
-on positioned nodes and safe-area containers. The same installed test injects a
-down/up pair through the player's pointer queue and checks that the button's
+green inset and red button regions. Those colors now come from simple class and
+tag stylesheet rules; the native parser applies these rules before inline
+styles and compiles them once per HUD document. The same installed test injects
+a down/up pair through the player's pointer queue and checks that the button's
 declared action reaches scene state. A native unit case checks cancellation,
 release outside, world-pointer forwarding and per-pointer capture. Android
-builds with the same HUD parser, drawing path and touch router. Stylesheet
-layout, text and image drawing, richer controls and physical touch input remain
-open.
+builds with the same HUD parser, drawing path and touch router. Media queries,
+complex selectors, flow and flex layout, text and image drawing, richer controls
+and physical touch input remain open.
 The iOS surface now converts screen-positioned window geometry through the
 same bounded content-rectangle rule as Android. Synthetic portrait and
 landscape cases cover offsets, negative origins and oversized content. The

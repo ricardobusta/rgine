@@ -787,10 +787,12 @@ max_uncompressed_bytes = 1
 }'''
         self.write()
         (self.root / "hud.html").write_text(
-            '<div class="bleed" style="position:absolute;inset:0;background:#0000ff"></div>'
-            '<section data-safe-area style="background:#00ff00"><button data-action="begin" '
+            '<style>.bleed{background:#0000ff}.panel{background:#00ff00}'
+            'button{background:#ff0000}</style>'
+            '<div class="bleed" style="position:absolute;inset:0"></div>'
+            '<section class="panel" data-safe-area><button data-action="begin" '
             'style="position:absolute;right:24px;bottom:24px;width:80px;height:48px;'
-            'background:#ff0000">'
+            '">'
             'Begin</button></section>', encoding="utf8")
         app = self.root / ".rgine/builds/safe-area.app"
         self.invoke("export", "--development", "--target", "ios", "--output", app)
