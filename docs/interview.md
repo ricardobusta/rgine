@@ -88,6 +88,13 @@ compositing, and input routing must use this geometry before claiming native
 HUD support. Compare the native result with the browser HUD in portrait and
 landscape and keep a full-bleed sibling in the acceptance fixture.
 
+The native player now parses the bounded authored HTML subset on scene entry.
+It retains text and stylesheet source, resolves inline pixel and percentage
+offsets, and reports the resulting rectangles for an installed-app probe.
+CSS rule matching, flow and flex layout, drawing, and input routing are still
+needed. Keep unsupported layout explicit until the same authored HUD can be
+seen and activated on both native and browser hosts.
+
 **Native checkpoints.** Use the existing `save_id` as the stable storage
 identity. The native player writes complete version-one checkpoints to SQLite
 in the platform app data directory and refuses unsupported records before a

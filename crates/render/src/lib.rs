@@ -43,6 +43,7 @@ mod reflection;
 mod safe_area;
 mod shadow;
 mod sprites;
+pub mod ui_html;
 pub mod ui_layout;
 use reflection::Reflection;
 use shadow::{Caster, ShadowMap};

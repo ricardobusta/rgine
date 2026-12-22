@@ -1,0 +1,461 @@
+//! Bounded parsing of the HUD markup subset shared with the browser host.
+//! Geometry currently reads inline pixel and percentage offsets; stylesheet
+//! rules and text are retained for the native compositor stage.
+
+use crate::ui_layout::{HudLayout, HudNode, HudStyle, Length, layout_hud};
+use anyhow::{Context, Result, ensure};
+use rgine_runtime::Viewport;
+use std::collections::BTreeMap;
+
+const TAGS: &[&str] = &[
+    "div", "section", "span", "button", "strong", "em", "br", "p", "h1", "h2", "h3", "small",
+    "label", "output", "style",
+];
+const ATTRIBUTES: &[&str] = &[
+    "style",
+    "class",
+    "data-action",
+    "data-bind",
+    "data-capture",
+    "data-release",
+    "data-visible",
+    "data-move",
+    "data-stick",
+    "data-deadzone",
+    "data-button",
+    "data-look",
+    "data-l10n",
+    "data-locale",
+    "data-presentation",
+    "data-fake-reward",
+    "data-safe-area",
+    "aria-label",
+    "aria-live",
+    "role",
+];
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum HudMarkupNode {
+    Text(String),
+    Element(HudElement),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HudElement {
+    pub tag: String,
+    pub attributes: BTreeMap<String, String>,
+    pub children: Vec<HudMarkupNode>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HudDocument {
+    pub children: Vec<HudMarkupNode>,
+}
+
+impl HudDocument {
+    pub fn parse(bytes: &[u8], actions: &[String]) -> Result<Self> {
+        ensure!(bytes.len() <= 1_048_576, "HUD source exceeds 1 MiB");
+        let source = std::str::from_utf8(bytes).context("HUD is not UTF-8")?;
+        ensure!(!source.contains('\0'), "HUD contains a NUL byte");
+        let mut parser = Parser {
+            source,
+            offset: 0,
+            count: 0,
+            actions,
+        };
+        let children = parser.children(None, false, 0)?;
+        ensure!(parser.offset == source.len(), "trailing HUD markup");
+        Ok(Self { children })
+    }
+
+    /// Resolve the currently supported inline box offsets into physical HUD
+    /// rectangles. Stylesheet rules remain in the document for later stages.
+    pub fn layout(&self, viewport: Viewport) -> Result<HudLayout> {
+        layout_hud(&layout_nodes(&self.children), viewport)
+    }
+
+    pub fn element_count(&self) -> usize {
+        fn count(nodes: &[HudMarkupNode]) -> usize {
+            nodes
+                .iter()
+                .map(|node| match node {
+                    HudMarkupNode::Text(_) => 0,
+                    HudMarkupNode::Element(element) => 1 + count(&element.children),
+                })
+                .sum()
+        }
+        count(&self.children)
+    }
+}
+
+struct Parser<'a> {
+    source: &'a str,
+    offset: usize,
+    count: usize,
+    actions: &'a [String],
+}
+
+impl Parser<'_> {
+    fn remaining(&self) -> &str {
+        &self.source[self.offset..]
+    }
+
+    fn skip_space(&mut self) {
+        while self
+            .remaining()
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_whitespace)
+        {
+            self.offset += 1;
+        }
+    }
+
+    fn name(&mut self) -> Result<String> {
+        let start = self.offset;
+        while self
+            .remaining()
+            .as_bytes()
+            .first()
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        {
+            self.offset += 1;
+        }
+        ensure!(self.offset > start, "expected HUD name at byte {start}");
+        Ok(self.source[start..self.offset].to_ascii_lowercase())
+    }
+
+    fn closing(&mut self) -> Result<String> {
+        ensure!(
+            self.remaining().starts_with("</"),
+            "expected HUD closing tag"
+        );
+        self.offset += 2;
+        self.skip_space();
+        let tag = self.name()?;
+        self.skip_space();
+        ensure!(self.remaining().starts_with('>'), "incomplete closing tag");
+        self.offset += 1;
+        Ok(tag)
+    }
+
+    fn opening(&mut self) -> Result<(String, BTreeMap<String, String>, bool)> {
+        ensure!(self.remaining().starts_with('<'), "expected HUD element");
+        self.offset += 1;
+        let tag = self.name()?;
+        ensure!(
+            TAGS.contains(&tag.as_str()),
+            "unsupported HUD element {tag}"
+        );
+        let mut attributes = BTreeMap::new();
+        loop {
+            self.skip_space();
+            if self.remaining().starts_with("/>") {
+                self.offset += 2;
+                return Ok((tag, attributes, true));
+            }
+            if self.remaining().starts_with('>') {
+                self.offset += 1;
+                return Ok((tag.clone(), attributes, tag == "br"));
+            }
+            ensure!(
+                !self.remaining().is_empty(),
+                "unterminated HUD element {tag}"
+            );
+            let name = self.name()?;
+            ensure!(
+                ATTRIBUTES.contains(&name.as_str()),
+                "unsupported HUD attribute {name}"
+            );
+            self.skip_space();
+            let value = if self.remaining().starts_with('=') {
+                self.offset += 1;
+                self.skip_space();
+                let quote = self.remaining().as_bytes().first().copied();
+                if matches!(quote, Some(b'\'' | b'"')) {
+                    self.offset += 1;
+                    let start = self.offset;
+                    let end = self
+                        .remaining()
+                        .find(char::from(quote.unwrap()))
+                        .context("unterminated HUD attribute value")?;
+                    self.offset += end;
+                    let value = self.source[start..self.offset].to_owned();
+                    self.offset += 1;
+                    value
+                } else {
+                    let start = self.offset;
+                    while self
+                        .remaining()
+                        .as_bytes()
+                        .first()
+                        .is_some_and(|byte| !byte.is_ascii_whitespace() && *byte != b'>')
+                    {
+                        self.offset += 1;
+                    }
+                    ensure!(self.offset > start, "empty HUD attribute value");
+                    self.source[start..self.offset].to_owned()
+                }
+            } else {
+                String::new()
+            };
+            ensure!(
+                attributes.insert(name.clone(), value).is_none(),
+                "duplicate HUD attribute {name}"
+            );
+        }
+    }
+
+    fn children(
+        &mut self,
+        expected: Option<&str>,
+        inside_safe: bool,
+        depth: usize,
+    ) -> Result<Vec<HudMarkupNode>> {
+        ensure!(depth <= 64, "HUD hierarchy limit exceeded");
+        let mut children = Vec::new();
+        while !self.remaining().is_empty() {
+            if self.remaining().starts_with("<!--") {
+                self.offset += 4;
+                let end = self
+                    .remaining()
+                    .find("-->")
+                    .context("unterminated HUD comment")?;
+                self.offset += end + 3;
+                continue;
+            }
+            if self.remaining().starts_with("</") {
+                let tag = self.closing()?;
+                ensure!(
+                    expected == Some(tag.as_str()),
+                    "unexpected closing HUD element {tag}"
+                );
+                return Ok(children);
+            }
+            if self.remaining().starts_with('<') {
+                let (tag, attributes, closed) = self.opening()?;
+                self.count += 1;
+                ensure!(self.count <= 4096, "HUD node limit exceeded");
+                let safe = attributes.contains_key("data-safe-area");
+                if safe {
+                    ensure!(
+                        matches!(tag.as_str(), "div" | "section")
+                            && attributes["data-safe-area"].is_empty()
+                            && !inside_safe,
+                        "data-safe-area requires a non-nested div or section"
+                    );
+                }
+                if let Some(action) = attributes.get("data-action") {
+                    ensure!(
+                        self.actions.iter().any(|candidate| candidate == action),
+                        "undeclared HUD action {action}"
+                    );
+                }
+                let nested = if closed {
+                    Vec::new()
+                } else if tag == "style" {
+                    let end = self
+                        .remaining()
+                        .as_bytes()
+                        .windows(8)
+                        .position(|window| window.eq_ignore_ascii_case(b"</style>"))
+                        .context("unterminated HUD style")?;
+                    let text = self.remaining()[..end].to_owned();
+                    self.offset += end;
+                    ensure!(self.closing()? == "style", "invalid HUD style end");
+                    vec![HudMarkupNode::Text(text)]
+                } else {
+                    self.children(Some(&tag), inside_safe || safe, depth + 1)?
+                };
+                children.push(HudMarkupNode::Element(HudElement {
+                    tag,
+                    attributes,
+                    children: nested,
+                }));
+            } else {
+                let end = self.remaining().find('<').unwrap_or(self.remaining().len());
+                children.push(HudMarkupNode::Text(self.remaining()[..end].to_owned()));
+                self.offset += end;
+            }
+        }
+        ensure!(
+            expected.is_none(),
+            "unclosed HUD element {}",
+            expected.unwrap_or_default()
+        );
+        Ok(children)
+    }
+}
+
+fn length(value: &str) -> Option<Length> {
+    let value = value.trim();
+    if value == "0" {
+        return Some(Length::Px(0.));
+    }
+    if let Some(number) = value.strip_suffix("px") {
+        return number.trim().parse().ok().map(Length::Px);
+    }
+    value
+        .strip_suffix('%')?
+        .trim()
+        .parse()
+        .ok()
+        .map(Length::Percent)
+}
+
+fn inline_style(attributes: &BTreeMap<String, String>) -> HudStyle {
+    let mut style = HudStyle {
+        safe_area: attributes.contains_key("data-safe-area"),
+        ..Default::default()
+    };
+    let Some(source) = attributes.get("style") else {
+        return style;
+    };
+    for declaration in source.split(';') {
+        let Some((name, value)) = declaration.split_once(':') else {
+            continue;
+        };
+        let name = name.trim().to_ascii_lowercase();
+        let value = value.trim();
+        match name.as_str() {
+            "inset" => {
+                let edges: Vec<_> = value.split_ascii_whitespace().filter_map(length).collect();
+                if edges.len() == 1 {
+                    style.top = Some(edges[0]);
+                    style.right = Some(edges[0]);
+                    style.bottom = Some(edges[0]);
+                    style.left = Some(edges[0]);
+                } else if edges.len() == 2 {
+                    style.top = Some(edges[0]);
+                    style.bottom = Some(edges[0]);
+                    style.right = Some(edges[1]);
+                    style.left = Some(edges[1]);
+                } else if edges.len() == 4 {
+                    style.top = Some(edges[0]);
+                    style.right = Some(edges[1]);
+                    style.bottom = Some(edges[2]);
+                    style.left = Some(edges[3]);
+                }
+            }
+            "top" => style.top = length(value),
+            "right" => style.right = length(value),
+            "bottom" => style.bottom = length(value),
+            "left" => style.left = length(value),
+            "width" => style.width = length(value),
+            "height" => style.height = length(value),
+            _ => {}
+        }
+    }
+    style
+}
+
+fn layout_nodes(markup: &[HudMarkupNode]) -> Vec<HudNode> {
+    fn visit(markup: &[HudMarkupNode], prefix: &str) -> Vec<HudNode> {
+        markup
+            .iter()
+            .filter_map(|node| match node {
+                HudMarkupNode::Text(_) => None,
+                HudMarkupNode::Element(element)
+                    if element.tag == "style" || element.tag == "br" =>
+                {
+                    None
+                }
+                HudMarkupNode::Element(element) => Some(element),
+            })
+            .enumerate()
+            .map(|(index, element)| {
+                let id = if prefix.is_empty() {
+                    index.to_string()
+                } else {
+                    format!("{prefix}.{index}")
+                };
+                let mut node = HudNode::new(&id, inline_style(&element.attributes));
+                node.action = element.attributes.get("data-action").cloned();
+                node.children = visit(&element.children, &id);
+                node
+            })
+            .collect()
+    }
+    visit(markup, "")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{HudDocument, HudMarkupNode};
+    use rgine_runtime::Viewport;
+    use std::{fs, path::PathBuf};
+
+    #[test]
+    fn parses_safe_area_and_preserves_markup_for_compositing() {
+        let actions = vec!["begin".to_owned()];
+        let source = b"<style>.bleed{background:#123}</style><div class='bleed' style='inset:0'></div><section data-safe-area><button data-action='begin' style='right:24px;bottom:24px;width:80px;height:48px'>Begin</button></section>";
+        let document = HudDocument::parse(source, &actions).unwrap();
+        assert_eq!(document.element_count(), 4);
+        assert!(
+            matches!(&document.children[0], HudMarkupNode::Element(element) if element.tag == "style")
+        );
+        let layout = document
+            .layout(Viewport {
+                width: 390,
+                height: 844,
+                insets: [47, 0, 34, 0],
+            })
+            .unwrap();
+        assert_eq!(layout.rect("0").unwrap().as_array(), [0., 0., 390., 844.]);
+        assert_eq!(layout.rect("1").unwrap().as_array(), [0., 47., 390., 763.]);
+        assert_eq!(
+            layout.rect("1.0").unwrap().as_array(),
+            [286., 738., 80., 48.]
+        );
+        assert_eq!(layout.action_at(300., 750.), Some("begin"));
+    }
+
+    #[test]
+    fn rejects_unsupported_and_unsafe_markup() {
+        let actions = vec!["begin".to_owned()];
+        for source in [
+            "<script>bad</script>",
+            "<button onclick='bad'>Bad</button>",
+            "<button data-action='missing'>Bad</button>",
+            "<div data-safe-area><section data-safe-area></section></div>",
+            "<div><span></div>",
+        ] {
+            assert!(
+                HudDocument::parse(source.as_bytes(), &actions).is_err(),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn parses_engine_owned_sample_huds() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for area in ["samples", "fixtures"] {
+            for project in fs::read_dir(root.join(area)).unwrap() {
+                let project = project.unwrap().path();
+                let manifest = project.join("game.toml");
+                if !manifest.exists() {
+                    continue;
+                }
+                let manifest: toml::Value =
+                    toml::from_str(&fs::read_to_string(manifest).unwrap()).unwrap();
+                let actions: Vec<String> = manifest["actions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|action| action.as_str().unwrap().to_owned())
+                    .collect();
+                for file in fs::read_dir(&project).unwrap() {
+                    let file = file.unwrap().path();
+                    if file
+                        .extension()
+                        .is_some_and(|extension| extension == "html")
+                    {
+                        HudDocument::parse(&fs::read(&file).unwrap(), &actions)
+                            .unwrap_or_else(|error| panic!("{}: {error:#}", file.display()));
+                    }
+                }
+            }
+        }
+    }
+}
