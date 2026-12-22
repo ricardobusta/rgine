@@ -32,6 +32,10 @@ open questions and assumptions in [the interview](docs/interview.md).
 
 ## Projects and agent workflow
 
+- When the developer asks to delegate, use the [Codex roles](docs/test-plan.md#codex-agent-handoff).
+  Coordinate from the current thread, hand off one scoped change to the
+  programmer, and give its diff and verification evidence to a separate reviewer.
+  Route port work to the assigned game checkout with its engine pin.
 - Keep engine and game repositories separate. A shared sibling checkout works
   for games pinned to the same revision. Resolve the CLI for the requested
   project explicitly. Keep path and local MCP settings machine-local. Allow

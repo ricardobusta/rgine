@@ -3,6 +3,7 @@
 # Local compatibility workbench; do not include in engine releases.
 /references/
 **/.codex/config.toml
+/.codex/agents/
 **/*-rgine/
 .DS_Store
 **/.rgine/

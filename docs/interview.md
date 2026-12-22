@@ -4,6 +4,13 @@ Decisions so far: keep the engine, shipped samples, and tests game-agnostic; use
 
 ## Round 1 · Workflow and authoring
 
+**Development agent roles.** Coordinate one acceptance case from the main
+Codex thread. Use Astra for architecture and independent review, Sol for
+implementation, and Luna for bounded game-port tasks. The
+[handoff workflow](test-plan.md#codex-agent-handoff) keeps the engine and game
+changes in their own checkouts. Compare usage and rework on the first delegated
+case before expanding the workflow.
+
 | Question | Proposed default | What the answer determines |
 | --- | --- | --- |
 | Where should the first installable build run after desktop browser, and should its first test use touch, keyboard, or both? | Keep the order open until the target audience and available devices are set. | Toolchain and device priorities, browser fallback, touch controls, signing and packaging schedule. |

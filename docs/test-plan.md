@@ -58,6 +58,37 @@ observed before the change, the files changed, the passing commands and any
 untested host or device. Call out changes to the proposed interface and any
 remaining failure in a required lane. Keep unrelated pending failures separate.
 
+## Codex agent handoff
+
+The [role definitions](../tools/codex-agents/) are installed locally in the
+Codex project's `.codex/agents/` directory. From the engine checkout, install
+them with the following commands. `cp -n` preserves existing local definitions.
+
+```sh
+mkdir -p .codex/agents
+cp -n tools/codex-agents/*.toml .codex/agents/
+```
+
+Issue the work order in the coordinating thread. Use `architect` for scoping
+with GPT-6.3 Astra at high effort, or plan in the main thread. Send `programmer`
+one case, the checkout and allowed scope, the relevant contracts, and the required
+verification. It uses GPT-6.2 Sol at medium effort. Once it returns, send a
+separate `reviewer` the original criteria, the base and diff, and test results.
+The reviewer uses GPT-6.3 Astra at high effort. Route fixes back through the
+programmer and check them before reporting the outcome. Use separate worktrees
+for simultaneous engine edits.
+
+Use `porter` with GPT-6 Luna at medium effort for bounded scene and asset work.
+Pass the game checkout, engine pin, source inputs, and expected parity checks.
+When a game needs its own Codex thread, install `porter.toml` in that game's
+local `.codex/agents/` directory and hand off the task there. Configure the game
+CLI or MCP in that thread, following the [connection guide](mcp.md#connection-and-discovery).
+Use Sol for substantial scripting rewrites or importer decisions. Bring engine
+blockers back to the engine thread as standalone reproductions.
+
+In an existing thread, the coordinator can also delegate with explicit model
+and effort overrides and the role instructions from the source TOML files.
+
 ## Run the regression suite
 
 ```sh
