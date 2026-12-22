@@ -392,10 +392,7 @@ impl Player {
     fn input(&mut self) -> Input {
         let surface = self.surface.as_ref().unwrap();
         let size = surface.size();
-        #[cfg(target_os = "ios")]
-        let insets = ios_insets(surface.window());
-        #[cfg(not(target_os = "ios"))]
-        let insets = [0; 4];
+        let insets = surface.safe_insets();
         Input {
             saved: self.saved.take(),
             actions: std::mem::take(&mut self.actions),
@@ -642,24 +639,4 @@ impl ApplicationHandler for Player {
             self.next.max(now + Duration::from_millis(1)),
         ));
     }
-}
-
-#[cfg(target_os = "ios")]
-fn ios_insets(window: &Window) -> [u32; 4] {
-    let (Ok(inner), Ok(outer)) = (window.inner_position(), window.outer_position()) else {
-        return [0; 4];
-    };
-    let safe = window.inner_size();
-    let full = window.outer_size();
-    let left = inner.x.saturating_sub(outer.x).max(0) as u32;
-    let top = inner.y.saturating_sub(outer.y).max(0) as u32;
-    if left >= full.width || top >= full.height || safe.width == 0 || safe.height == 0 {
-        return [0; 4];
-    }
-    [
-        top,
-        full.width.saturating_sub(left + safe.width),
-        full.height.saturating_sub(top + safe.height),
-        left,
-    ]
 }

@@ -60,6 +60,11 @@ The `m1_4_ios_safe_area_viewport` case installs an engine-owned development
 bundle on a booted iPhone Simulator, presents two frames and checks that the
 reported viewport has positive top and bottom insets within its dimensions.
 The simulator verifies the UIKit-to-runtime path; physical devices remain open.
+The iOS surface now converts screen-positioned window geometry through the
+same bounded content-rectangle rule as Android. Synthetic portrait and
+landscape cases cover offsets, negative origins and oversized content. The
+iOS target builds with this conversion; rerun the installed simulator case
+after this change when simulator access is available.
 
 On 2026-12-22, an engine-owned sample exported for the iOS Simulator installed
 and launched on an iPhone 17 Pro simulator running iOS 26.5. A 1206 × 2622
