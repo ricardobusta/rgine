@@ -1,4 +1,5 @@
 use crate::{
+    android_export::AndroidBuild,
     desktop_export::{DesktopBuild, DesktopTarget},
     export::WebBuild,
     jobs::Progress,
@@ -13,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(crate) const PENDING_EXPORT_TARGETS: [ExportTarget; 1] = [ExportTarget::Android];
+pub(crate) const PENDING_EXPORT_TARGETS: [ExportTarget; 0] = [];
 
 pub fn parse_target(value: &str) -> std::result::Result<ExportTarget, String> {
     serde_json::from_value(json!(value)).map_err(|error| error.to_string())
@@ -105,9 +106,12 @@ impl<'a> Selection<'a> {
         progress: &Progress,
     ) -> Result<Value> {
         match self.target {
-            ExportTarget::Android => anyhow::bail!(
-                "Android application packaging is not implemented; use `rgine cook --target android` for a content bundle"
-            ),
+            ExportTarget::Android => {
+                ensure!(
+                    self.mode == BuildMode::Development,
+                    "Android export supports development APKs"
+                );
+            }
             ExportTarget::Ios => {
                 ensure!(
                     self.mode == BuildMode::Development,
@@ -135,6 +139,23 @@ impl<'a> Selection<'a> {
                 host: host_override.unwrap_or(&target.host(engine)),
                 output,
                 development,
+                profile_name: self.name,
+            }
+            .run(workspace, project, engine, progress);
+        }
+        if self.target == ExportTarget::Android {
+            ensure!(
+                !(self.options.harden || self.options.encrypt_assets),
+                "hardening options currently require a web target"
+            );
+            let host = engine["sourceRoot"]
+                .as_str()
+                .map(PathBuf::from)
+                .unwrap_or_else(toolchain::source_checkout_default)
+                .join("target/android-host");
+            return AndroidBuild {
+                host: &host,
+                output,
                 profile_name: self.name,
             }
             .run(workspace, project, engine, progress);

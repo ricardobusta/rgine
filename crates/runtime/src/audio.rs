@@ -18,6 +18,36 @@ struct Voice {
     step: f64,
     left: f32,
     right: f32,
+    spatial_id: Option<u64>,
+}
+
+const MAX_SPATIAL_MIXES: usize = 32;
+
+#[derive(Clone, Copy, Default)]
+struct SpatialMix {
+    id: u64,
+    left: f32,
+    right: f32,
+}
+
+fn spatial_mixes(voices: &[SpatialVoice]) -> Result<([SpatialMix; MAX_SPATIAL_MIXES], usize)> {
+    ensure!(
+        voices.len() <= MAX_SPATIAL_MIXES,
+        "spatial voice limit reached"
+    );
+    let mut mixes = [SpatialMix::default(); MAX_SPATIAL_MIXES];
+    for (mix, voice) in mixes.iter_mut().zip(voices) {
+        ensure!(
+            voice.left_gain.is_finite() && voice.right_gain.is_finite(),
+            "invalid spatial gain"
+        );
+        *mix = SpatialMix {
+            id: voice.id,
+            left: voice.left_gain,
+            right: voice.right_gain,
+        };
+    }
+    Ok((mixes, voices.len()))
 }
 
 /// A bounded, allocation-free stereo mixer for native output callbacks.
@@ -65,15 +95,23 @@ impl AudioMixer {
         pan: f32,
         pitch: f32,
     ) -> Result<()> {
-        self.play(bytes, gain, pan, pitch, false)
+        self.play(bytes, gain, pan, pitch, false, None)
     }
 
     /// Play a spatial cue using the listener mix from the supplied snapshot.
     pub fn play_spatial_wav(&mut self, bytes: &[u8], voice: &SpatialVoice) -> Result<()> {
-        self.play(bytes, voice.gain, voice.pan, 1.0, true)
+        self.play(bytes, voice.gain, voice.pan, 1.0, true, Some(voice.id))
     }
 
-    fn play(&mut self, bytes: &[u8], gain: f32, pan: f32, pitch: f32, mono: bool) -> Result<()> {
+    fn play(
+        &mut self,
+        bytes: &[u8],
+        gain: f32,
+        pan: f32,
+        pitch: f32,
+        mono: bool,
+        spatial_id: Option<u64>,
+    ) -> Result<()> {
         ensure!(
             self.voices.len() < self.max_voices,
             "audio voice limit reached"
@@ -94,7 +132,7 @@ impl AudioMixer {
         if mono {
             downmix(&mut samples);
         }
-        self.push_voice(rate, samples, gain, pan, pitch)
+        self.push_voice(rate, samples, gain, pan, pitch, spatial_id)
     }
 
     fn push_voice(
@@ -104,6 +142,7 @@ impl AudioMixer {
         gain: f32,
         pan: f32,
         pitch: f32,
+        spatial_id: Option<u64>,
     ) -> Result<()> {
         let resident = self
             .voices
@@ -121,8 +160,35 @@ impl AudioMixer {
             step: f64::from(rate) * f64::from(pitch) / f64::from(self.rate),
             left,
             right,
+            spatial_id,
         });
         Ok(())
+    }
+
+    /// Apply a simulation snapshot to active spatial cues. Cues absent from the
+    /// snapshot stop, while ordinary one-shot sounds continue.
+    pub fn sync_spatial_voices(&mut self, voices: &[SpatialVoice]) -> Result<()> {
+        let (mixes, len) = spatial_mixes(voices)?;
+        self.sync_spatial(&mixes[..len]);
+        Ok(())
+    }
+
+    fn sync_spatial(&mut self, mixes: &[SpatialMix]) -> usize {
+        let mut removed = 0;
+        self.voices.retain_mut(|voice| {
+            let Some(id) = voice.spatial_id else {
+                return true;
+            };
+            if let Some(mix) = mixes.iter().find(|mix| mix.id == id) {
+                voice.left = mix.left;
+                voice.right = mix.right;
+                true
+            } else {
+                removed += voice.samples.len() * 8;
+                false
+            }
+        });
+        removed
     }
 
     /// Mix one interleaved stereo block. This method does not allocate.
@@ -185,6 +251,7 @@ pub struct AudioOutput {
 #[cfg(feature = "audio-device")]
 enum DeviceCommand {
     Play(Voice),
+    SyncSpatial([SpatialMix; MAX_SPATIAL_MIXES], usize),
     Clear,
 }
 
@@ -267,15 +334,36 @@ impl AudioOutput {
 
     /// Decode and send a voice with a rate multiplier in [0.25, 4].
     pub fn play_wav_with_pitch(&self, bytes: &[u8], gain: f32, pan: f32, pitch: f32) -> Result<()> {
-        self.play(bytes, gain, pan, pitch, false)
+        self.play(bytes, gain, pan, pitch, false, None)
     }
 
     /// Queue a spatial cue with its current snapshot gains.
     pub fn play_spatial_wav(&self, bytes: &[u8], voice: &SpatialVoice) -> Result<()> {
-        self.play(bytes, voice.gain, voice.pan, 1.0, true)
+        self.play(bytes, voice.gain, voice.pan, 1.0, true, Some(voice.id))
     }
 
-    fn play(&self, bytes: &[u8], gain: f32, pan: f32, pitch: f32, mono: bool) -> Result<()> {
+    /// Apply current listener gains and stop cues retired by the simulation.
+    pub fn sync_spatial_voices(&self, voices: &[SpatialVoice]) -> Result<()> {
+        let (mixes, len) = spatial_mixes(voices)?;
+        self.sender
+            .try_send(DeviceCommand::SyncSpatial(mixes, len))
+            .map_err(|error| {
+                anyhow::anyhow!(match error {
+                    TrySendError::Full(_) => "audio command queue is full",
+                    TrySendError::Disconnected(_) => "audio output stopped",
+                })
+            })
+    }
+
+    fn play(
+        &self,
+        bytes: &[u8],
+        gain: f32,
+        pan: f32,
+        pitch: f32,
+        mono: bool,
+        spatial_id: Option<u64>,
+    ) -> Result<()> {
         ensure!(
             gain.is_finite() && (0.0..=4.0).contains(&gain),
             "invalid audio gain"
@@ -318,6 +406,7 @@ impl AudioOutput {
             step: f64::from(rate) * f64::from(pitch) / f64::from(self.rate),
             left,
             right,
+            spatial_id,
         };
         match self.sender.try_send(DeviceCommand::Play(voice)) {
             Ok(()) => Ok(()),
@@ -356,6 +445,43 @@ impl AudioOutput {
 }
 
 #[cfg(feature = "audio-device")]
+fn apply_device_command(
+    mixer: &mut AudioMixer,
+    decoded_bytes: &AtomicUsize,
+    command: DeviceCommand,
+) {
+    match command {
+        DeviceCommand::Play(voice) => {
+            let resident = mixer
+                .voices
+                .iter()
+                .map(|voice| voice.samples.len() * 8)
+                .sum::<usize>();
+            if mixer.voices.len() < mixer.max_voices
+                && resident.saturating_add(voice.samples.len() * 8) <= mixer.max_decoded_bytes
+            {
+                mixer.voices.push(voice);
+            } else {
+                decoded_bytes.fetch_sub(voice.samples.len() * 8, Ordering::AcqRel);
+            }
+        }
+        DeviceCommand::SyncSpatial(mixes, len) => {
+            let removed = mixer.sync_spatial(&mixes[..len]);
+            decoded_bytes.fetch_sub(removed, Ordering::AcqRel);
+        }
+        DeviceCommand::Clear => {
+            let removed = mixer
+                .voices
+                .iter()
+                .map(|voice| voice.samples.len() * 8)
+                .sum::<usize>();
+            mixer.clear();
+            decoded_bytes.fetch_sub(removed, Ordering::AcqRel);
+        }
+    }
+}
+
+#[cfg(feature = "audio-device")]
 fn callback<T>(
     receiver: std::sync::mpsc::Receiver<DeviceCommand>,
     rate: u32,
@@ -374,31 +500,7 @@ where
             let Ok(command) = receiver.try_recv() else {
                 break;
             };
-            let voice = match command {
-                DeviceCommand::Play(voice) => voice,
-                DeviceCommand::Clear => {
-                    let removed = mixer
-                        .voices
-                        .iter()
-                        .map(|voice| voice.samples.len() * 8)
-                        .sum::<usize>();
-                    mixer.clear();
-                    decoded_bytes.fetch_sub(removed, Ordering::AcqRel);
-                    continue;
-                }
-            };
-            let resident = mixer
-                .voices
-                .iter()
-                .map(|voice| voice.samples.len() * 8)
-                .sum::<usize>();
-            if mixer.voices.len() < mixer.max_voices
-                && resident.saturating_add(voice.samples.len() * 8) <= mixer.max_decoded_bytes
-            {
-                mixer.voices.push(voice);
-            } else {
-                decoded_bytes.fetch_sub(voice.samples.len() * 8, Ordering::AcqRel);
-            }
+            apply_device_command(&mut mixer, &decoded_bytes, command);
         }
         mixer.master_gain = f32::from_bits(master_gain.load(Ordering::Acquire));
         let frames = output.len() / channels;
@@ -509,6 +611,39 @@ mod tests {
             assert_eq!(output, [expected, expected, [0.; 2]]);
             assert_eq!(mixer.active_voices(), 0);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn spatial_mixer_follows_listener_and_retires_only_spatial_voices() -> Result<()> {
+        use crate::{SpatialSound, spatial_audio::SpatialAudio};
+        let clip = wav(16_000, 16, 2, &vec![16384; 3200]);
+        let mut audio = SpatialAudio::default();
+        audio.start(
+            SpatialSound {
+                asset: "tone".into(),
+                position: [2., 0., 0.],
+                gain: 1.,
+            },
+            1,
+            Some(&clip),
+        )?;
+        audio.update(1, glam::Vec3::ZERO, 0.);
+        let mut mixer = AudioMixer::new(16_000, 2)?;
+        mixer.play_spatial_wav(&clip, &audio.voices[0])?;
+        let mut output = [[0.; 2]; 1];
+        mixer.render(&mut output);
+        assert!(output[0][1] > 0.2 && output[0][0] == 0.);
+
+        audio.update(2, glam::Vec3::ZERO, 180.);
+        mixer.sync_spatial_voices(&audio.voices)?;
+        mixer.render(&mut output);
+        assert!(output[0][0] > 0.2 && output[0][1] == 0.);
+
+        mixer.play_wav(&clip, 1., 0.)?;
+        audio.clear();
+        mixer.sync_spatial_voices(&audio.voices)?;
+        assert_eq!(mixer.active_voices(), 1);
         Ok(())
     }
 
@@ -637,5 +772,37 @@ mod tests {
         convert_block(&block, &mut surround, 6);
         assert_eq!(&surround[..6], &[16384, -8192, 0, 0, 0, 0]);
         assert_eq!(&surround[6..], &[-32768, 32767, 0, 0, 0, 0]);
+    }
+
+    #[cfg(feature = "audio-device")]
+    #[test]
+    fn device_spatial_sync_releases_only_retired_voice_bytes() -> Result<()> {
+        let mut mixer = AudioMixer::new(16_000, 2)?;
+        let decoded = AtomicUsize::new(160);
+        let voice = |spatial_id| Voice {
+            samples: vec![[0.5; 2]; 10],
+            cursor: 0.,
+            step: 1.,
+            left: 0.,
+            right: 0.5,
+            spatial_id,
+        };
+        apply_device_command(&mut mixer, &decoded, DeviceCommand::Play(voice(Some(1))));
+        apply_device_command(&mut mixer, &decoded, DeviceCommand::Play(voice(None)));
+        assert_eq!(mixer.active_voices(), 2);
+        let mut mixes = [SpatialMix::default(); MAX_SPATIAL_MIXES];
+        mixes[0] = SpatialMix {
+            id: 1,
+            left: 0.5,
+            right: 0.,
+        };
+        apply_device_command(&mut mixer, &decoded, DeviceCommand::SyncSpatial(mixes, 1));
+        assert_eq!([mixer.voices[0].left, mixer.voices[0].right], [0.5, 0.]);
+        apply_device_command(&mut mixer, &decoded, DeviceCommand::SyncSpatial(mixes, 0));
+        assert_eq!(mixer.active_voices(), 1);
+        assert_eq!(decoded.load(Ordering::Acquire), 80);
+        apply_device_command(&mut mixer, &decoded, DeviceCommand::Clear);
+        assert_eq!(decoded.load(Ordering::Acquire), 0);
+        Ok(())
     }
 }

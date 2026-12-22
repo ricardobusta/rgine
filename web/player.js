@@ -7,7 +7,7 @@ const canvas = document.querySelector("canvas");
 const hud = document.querySelector("main");
 const status = document.querySelector("#status");
 const allowedTags = new Set("div section span button strong em br p h1 h2 h3 small label output style".split(" "));
-const allowedAttributes = new Set("style class data-action data-bind data-capture data-release data-visible data-move data-stick data-deadzone data-button data-look data-l10n data-locale data-presentation data-fake-reward aria-label aria-live role".split(" "));
+const allowedAttributes = new Set("style class data-action data-bind data-capture data-release data-visible data-move data-stick data-deadzone data-button data-look data-l10n data-locale data-presentation data-fake-reward data-safe-area aria-label aria-live role".split(" "));
 const fakeRewardStatuses = new Set(["accepted", "confirmed", "cancelled", "closed", "failed", "unavailable"]);
 
 function parseHud(bytes, actions, localization) {
@@ -19,6 +19,12 @@ function parseHud(bytes, actions, localization) {
         }
         for (const name of node.getAttributeNames()) {
             if (!allowedAttributes.has(name)) throw Error("Unsupported HUD attribute " + name);
+        }
+        if (node.hasAttribute("data-safe-area")) {
+            if (!["div", "section"].includes(node.localName) || node.getAttribute("data-safe-area") ||
+                node.parentElement?.closest("[data-safe-area]")) {
+                throw Error("data-safe-area requires a non-nested div or section");
+            }
         }
         if (node.hasAttribute("data-locale")) {
             if (node.localName !== "button") throw Error("data-locale must be set on a button");

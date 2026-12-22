@@ -22,7 +22,7 @@ TARGET_LABELS = {
     "linux": "Linux", "windows": "Windows", "android": "Android", "ios": "iOS Simulator",
 }
 NATIVE_LAYOUTS = {
-    "ios": ("Resources/project.json", "rgine-player"),
+    "ios": ("project.json", "rgine-player"),
     "macos": ("Contents/Resources/project.json", "Contents/MacOS/rgine-player"),
     "linux": ("share/rgine/project.json", "bin/rgine-player"),
     "windows": ("share/rgine/project.json", "bin/rgine-player.exe"),

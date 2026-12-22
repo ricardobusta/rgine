@@ -62,6 +62,33 @@ build manager. Add a flagged debug build with a live hierarchy and temporary
 object edits. Defer the interactive profiler, allocation snapshots, draw-call
 stepper, physics debugger, stack-trace console and native debugger attachment.
 
+**Android development package.** Start with an arm64 NativeActivity APK and a
+local development key. Derive a stable application ID from `save_id` when set,
+or the project name otherwise. Add an explicit application ID and release
+credential selection before store export. The AAudio backend sets the current
+development APK floor at API 26. An older Android floor would require another
+audio backend or a separate optional player. Device graphics, audio, save
+paths, safe areas, suspend/resume and signing with project credentials need
+validation.
+
+**Native checkpoints.** Use the existing `save_id` as the stable storage
+identity. The native player writes complete version-one checkpoints to SQLite
+in the platform app data directory and refuses unsupported records before a
+new write. Keep migrations in game logic through the saved input contract;
+verify installed upgrades on each platform before release.
+
+**Native input bindings.** Use the project's resolved physical keyboard codes
+for native action edges and held movement, sharing the browser binding defaults
+and overrides. Preserve the older direct character actions only for projects
+without an explicit input table. Controller preference storage and physical
+device compatibility remain separate validation work.
+
+**Native spatial audio updates.** Submit a spatial cue while its streamed bytes
+are available on the starting tick. Send the bounded set of active voice IDs and
+listener gains each committed tick so the mixer updates motion and retires
+expired voices. Device output uses its bounded callback command queue. Verify
+physical playback and queue delay separately before claiming device coverage.
+
 | Question | Proposed default | What the answer determines |
 | --- | --- | --- |
 | What measurable workload represents the high-end goal? Which entity counts, content sizes, effects and frame budgets make it demanding? | Use an engine-owned advanced sample to select algorithms, quality tiers and budgets for the mapped features. | Render passes, streaming, world partitioning, parallelism, memory limits and benchmark scale. |

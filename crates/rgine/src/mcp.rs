@@ -77,7 +77,7 @@ fn tools() -> Value {
         tool::<Run>("test_run","Replay a scenario in the native simulation. Set target to verify cooked content loaded on demand and inspect bundleReads and bundleStreaming for worker timings and staging bytes. Uses the scenario seed unless overridden."),
         tool::<crate::cook::Request>("asset_cook","Prepare target variants in the project's ignored cache. Return the bundle index, byte counts and reuse statistics."),
         tool::<crate::android_device::Request>("android_device","List ADB devices or inspect a running Android package with recent process logs, CPU, memory, and Android UI frame statistics."),
-        tool::<jobs::Build>("build_export","Queue web-static, itch-html5-zip, macos, linux, windows or ios under .rgine/builds. Native exports require a player built for that target. On macOS, ios supports development builds for the iOS Simulator. Poll job_status."),
+        tool::<jobs::Build>("build_export","Queue web-static, itch-html5-zip, macos, linux, windows, android or ios under .rgine/builds. Native exports require a player built for that target. Android supports development APKs; on macOS, ios supports development builds for the iOS Simulator. Poll job_status."),
         tool::<jobs::NamedBuild>("build_export_profile","Queue one target from a named project build profile at the given project revision. Inspect build-profiles to discover mode, targets and options."),
         tool::<jobs::Request>("job_start","Queue an asynchronous test, profile or cook for one project revision. Reuse operation only for an identical retry within this session."),
         tool::<jobs::Handle>("job_status","Read progress, status and final result for a job in this session."),
@@ -136,13 +136,13 @@ impl Server {
                 "sourceEditLimitBytes":1_048_576,
                 "persistence":{"native":"sqlite","web":"indexeddb"},
                 "exportTargets": if cfg!(target_os = "macos") {
-                    &["web-static","itch-html5-zip","macos","ios"][..]
+                    &["web-static","itch-html5-zip","macos","ios","android"][..]
                 } else if cfg!(target_os = "linux") {
-                    &["web-static","itch-html5-zip","linux"][..]
+                    &["web-static","itch-html5-zip","linux","android"][..]
                 } else if cfg!(target_os = "windows") {
-                    &["web-static","itch-html5-zip","windows"][..]
+                    &["web-static","itch-html5-zip","windows","android"][..]
                 } else {
-                    &["web-static","itch-html5-zip"][..]
+                    &["web-static","itch-html5-zip","android"][..]
                 },
                 "pendingExportTargets":crate::build::PENDING_EXPORT_TARGETS,
                 "cookTargets":["web","windows","macos","linux","ios","android"],

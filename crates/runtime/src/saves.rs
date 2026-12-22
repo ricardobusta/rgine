@@ -32,6 +32,32 @@ impl Saves {
             .transpose()
     }
 
+    /// Replace a complete checkpoint in one transaction without growing the
+    /// operation receipt table used for read/modify/write requests.
+    pub fn replace(&mut self, slot: &str, version: u32, payload: &Value) -> Result<()> {
+        ensure!(!slot.is_empty() && version > 0, "invalid save transaction");
+        let encoded = serde_json::to_string(payload)?;
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let old = tx
+            .query_row("SELECT version FROM slots WHERE name=?1", [slot], |row| {
+                row.get::<_, u32>(0)
+            })
+            .optional()?;
+        ensure!(
+            old.is_none_or(|old| old <= version),
+            "newer checkpoint record"
+        );
+        tx.execute(
+            "INSERT INTO slots(name,version,payload) VALUES(?1,?2,?3)
+            ON CONFLICT(name) DO UPDATE SET version=excluded.version,payload=excluded.payload",
+            params![slot, version, encoded],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Serialize read/modify/write and deduplicate a retried operation in the same commit.
     pub fn transact(
         &mut self,

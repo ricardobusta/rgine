@@ -22,6 +22,11 @@ test against a temporary project. An unknown name, failure, error or skip
 returns a nonzero exit status. Running without a name selects all pending
 cases. `--all` includes both pending and required cases.
 
+For the installed iOS checkpoint gate, run `tools/build-ios`, boot an iOS
+Simulator, then run `python3 tools/test-next.py --lane native-ios-sim`. Set
+`RGINE_IOS_SIMULATOR` to a simulator ID when more than one device is booted.
+The case installs and removes a unique synthetic app.
+
 1. Read the matching checklist item, the test and the architecture contract.
    Reproduce the failure before changing production code. Check the diagnostic
    to distinguish an unsupported feature from a broken test environment.
@@ -170,15 +175,15 @@ work that requires source fixtures, a product decision or physical hardware.
 | M0.8 | Cold/warm cooking, generated workspace, ZIP checks and local iframe | Hosted itch.io draft using authorized access |
 | M1.1 | Runtime schemas, CLI and MCP edits, stale updates and journal recovery | Add a fixture for each new schema branch |
 | M1.2 | All replays, malformed input, seeded repetition, step and reload failure recovery | Extend every new gameplay command with atomic failure cases |
-| M1.3 | Native six-profile replay, cache invalidation, lifetime, cancellation and decode tests. BC3 KTX2 cook, packaged sprite variants and native PNG fallback replay | Verify live device selection and upload. Native UI, material texture compression and more codecs remain |
-| M1.4 | Portable rendering, joint sampling and CPU skinning with packaged pixel checks | Clip selection, blending, GPU skinning, skin import and broader materials remain |
+| M1.3 | Native six-profile replay, cache invalidation, lifetime, cancellation and decode tests. BC3 KTX2 cook, packaged sprite variants and native PNG fallback replay. `web` checks a live packaged BC3 upload and rejected optional transfer on a BC-capable Chrome WebGPU adapter, plus PNG rendering on WebGL2 | Verify WebGPU fallback on an adapter without BC support. Native UI, material texture compression and more codecs remain |
+| M1.4 | Portable rendering, joint sampling and CPU skinning with packaged pixel checks. The `web` safe-area case checks an inset UI container, a full-bleed sibling, button input and resize on WebGPU and WebGL2 | Native HUD, clip selection, blending, GPU skinning, skin import and broader materials remain |
 | M1.5 | Concurrent claims, migration, rollback, restart and duplicate saves. The web lane checks rejected restores, newer records and concurrent upgrades | Verify installed games separately |
 | M1.6 | CLI, MCP jobs, profiler comparison checks and optional app-server probe | Validate new APIs through their public boundary |
 | M1.7 | Browser input, touch, audio, pixels and replay paths | More browsers and real devices |
 | M1.8 | Sunwake playthrough, reports and repeat ZIP equality | Retain the original content provenance |
 | M1.9 | Live scene, script and HUD reload latency, rejected edits and retry tests | Measure on a warmed host for performance comparisons |
-| M2.1 | Web, macOS, Linux and Windows packaging, six native-simulator cook profiles, macOS startup and Metal presentation. Quick `m2_1_mobile_export_interfaces` covers mobile target discovery and the Android diagnostic. `native-ios` verifies the development bundle with `tools/build-ios` and Xcode | Verify Simulator installation and launch, Linux and Windows presentation, Android packaging, signing, saves, and physical-device floors |
-| M2.2 | Static triangle meshes, physics checkpoints, PCM block equivalence, spatial audio, pool reuse, rendering and asset lifetime | Long-running checkpoints, device playback and accessibility need separate coverage |
+| M2.1 | Web, macOS, Linux and Windows packaging, six native-simulator cook profiles, macOS startup and Metal presentation. Quick `m2_1_mobile_export_interfaces` covers mobile target discovery and development-only Android export. `native-ios` verifies the development bundle with `tools/build-ios` and Xcode; `native-ios-sim` installs a synthetic app on a booted simulator and checks SQLite restore, an installed v1-to-v2 payload upgrade, and newer-record protection. A local run also presented a scene frame. `native-android` verifies a signed arm64 APK, cooked assets, export budget and API 26 manifest after `tools/build-android`. `native-macos` verifies packaged SQLite checkpoint restore and newer-record rejection | Verify Linux and Windows presentation, Android device playback, release signing, installed upgrades on other targets, and physical-device floors |
+| M2.2 | Static triangle meshes, physics checkpoints, PCM block equivalence, spatial audio, pool reuse, rendering and asset lifetime. Native mixer and device-command tests cover live spatial updates and retirement. The packaged `native-macos` PCM probe checks a right-biased cue through the player submission path | Long-running checkpoints, physical device playback, audio queue latency under stalls and accessibility need separate coverage |
 | M2.3 | Correlated fake reward outcomes, rejected-tick rollback and browser save recovery | Add review, diagnostics and platform SDK cases as providers are selected |
 | M2.4 | Unity, Godot and Unreal plan, apply and stable re-import. Godot transaction recovery, Unity sidecar identity, and Unreal GLB and reordering checks | Extend resource conversion and test additional versions and representative ports |
 | M2.5 | CLI profile metadata, incompatible profile comparison rejection, and web package size enforcement | Establish native size gates, performance budgets and API/data compatibility policy |
@@ -189,7 +194,7 @@ work that requires source fixtures, a product decision or physical hardware.
 | M2.10 | Signal Vault covers ordered inventory, the lift, collision, targeting, portrait feedback and reset. The quick lane checks activation and deterministic layout conversion | Imported project coverage stays under M2.4 |
 | M2.11 | Package contents, notices, compact ZIP replay and Chrome startup on both backends, media encryption and tamper detection through the CLI and shipped Web Crypto module | Review native symbols, keys and credentials and expand device coverage |
 | M2.12 | Sprite atlases, tilemap layer and chunk checks, local light authoring and validation, directional light and bounded presentation pools. Offscreen regressions verify point range, spot cones, and radial light alignment and layer isolation in 2D. Quick `m2_12_cpu_particles` covers pool lifetime, suspension, seed, invalid bursts and measured occupancy. Web `m2_12_cpu_particle_rendering` checks lighting, layer and emission order, and expiry on both backends | Measure particle effect costs and expand platform acceptance |
-| M2.13 | Action input and virtual touch controls, packaged binding defaults, keyboard and controller remapping, preference round trips, conflict rejection, reset and synthetic controller connect/disconnect | Verify native remapping and capture a physical gamepad and joystick compatibility matrix |
+| M2.13 | Action input and virtual touch controls, packaged binding defaults, keyboard and controller remapping, preference round trips, conflict rejection, reset and synthetic controller connect/disconnect | Packaged `native-macos` checks keyboard binding overrides. Verify native controller remapping and capture a physical gamepad and joystick compatibility matrix |
 | M2.14 | Uneven-terrain foot placement, independent actors, reach clamping, retained segment lengths, missed probes, clip-timed weights, disabled behavior and authored/cooked replay equivalence. Metal captures and WebGL2 and WebGPU skinning probes place feet on separate step heights | Broader character motion and animation workflows remain under M2.2 |
 | M2.15 | Seeded clip selection, bounds, cooked replay parity and native PCM output with gain and pitch | Verify packaged browser and native device playback |
 | M2.16 | Cold-cache FBX and Blender GLBs, required RGM assets in web exports, dependency invalidation, source changes and last-good preview recovery | Extend conversion to skeletal and textured assets as part of the broader migration and animation work |
@@ -225,3 +230,10 @@ directories and private comparison material under ignored `references/`.
   animation and streaming loads, budgets and authoring workflows. Repeat a
   representative edit, rebuild and replay. Re-run the portable baseline in
   the same revision. Avoid inferring a production budget from a small sample.
+- At the end of implementation, compare equivalent original workloads with
+  comparable engines. Match visible output, resolution, quality, simulation
+  and content volume. Record each engine version, build profile, backend,
+  hardware, warmup and measured duration. Report CPU submission and GPU
+  execution separately, plus frame pacing, peak process and GPU memory,
+  startup time and package size. Repeat runs, retain captures and raw results,
+  and investigate large differences before making a performance claim.
