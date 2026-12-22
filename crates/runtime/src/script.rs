@@ -72,7 +72,7 @@ impl Script {
         ensure!(
             ast.iter_functions()
                 .any(|f| f.name == "update" && f.params.len() == 2),
-            "expected fn update(state, event)"
+            "expected a Rhai update function with state and event parameters"
         );
         Ok(Self { engine, ast })
     }
