@@ -31,6 +31,32 @@ Use a Cargo workspace. Start with a compact Rust runtime, project tooling, a CLI
 
 Module configuration and platform capability requirements are explicit in the project and target profiles. Use compile-time Rust modules and Cargo features first. Publish versioned interfaces for scripts and config. Revisit external plugins and runtime loading when a consumer needs them. Build each profile independently. Check its dependency and package manifests against the declared modules, SDKs, and asset lists.
 
+### Subsystem entry points
+
+Use `rgine schemas` or `rgine://project/schemas` for authored fields. Inspect a
+specific project's capabilities before allocating a test or export. This map
+identifies where an implementation slice starts and which boundary still needs
+coverage. The [test plan](test-plan.md#milestone-coverage) lists the acceptance
+cases and platform gates.
+
+| System | Entry point | Remaining boundary |
+| --- | --- | --- |
+| Authoring and editor | Scene JSON, prefabs, registered Rhai and HTML, CLI `plan`/`apply`, and MCP revisioned edit tools | A visual editor should use the same schemas and transaction commands. Pilot workflows will set its scope. |
+| Simulation and physics | `Session::step`, Rhai `update`, `scene.physics`, and CLI `test` or MCP `test_run` | Long-running checkpoint cost, device replay equivalence, and broader collider assets |
+| Input and UI | `input` and `localization` in `game.toml`, replay `Input`, HTML HUD bindings and browser input preferences | Native HUD and remapping, packaged fonts, and physical touch/controller coverage |
+| 2D and effects | Scene sprite atlas, tilemap, lighting and particles, Rhai tile edits and `emit_particles`, and staged CLI/MCP scene edits | Effect timing and GPU memory budgets, then authored GPU emitters with a portable fallback |
+| 3D and animation | Scene cameras and lights, mesh and LOD components, skeleton/clip/skin assets, and `foot_ik` | Clip blending and GPU skinning, scalable visibility and residency, and pilot-driven lighting and post-processing passes |
+| Audio | Manifest `audio_cues`, Rhai `sound` and spatial cue payloads, and native PCM mixer | Physical playback, moving spatial voices, and compressed streaming |
+| Content and migration | Explicit manifest assets and leases, CLI `import`/`cook`, and MCP `assets` and `asset_cook` | Broader skeletal and material conversion, additional source adapter coverage, and high-volume cooking |
+| Saves and platform services | Versioned save slots/checkpoints and `services` capabilities, with an isolated fake reward provider | Installed native slot wiring and data upgrades, followed by game-selected SDK providers |
+| Players and packaging | CLI `build`/`export`, MCP build jobs and capabilities, and the desktop build manager | Mobile packages and installation, target lifecycle and release qualification |
+| Preview and diagnostics | CLI `preview`/`profile`/`android-device`, revisioned MCP previews, and explicit inspector builds | Wider browser/device checks and app-scoped Android engine frame timing |
+
+Deferred networking, navigation, VR and similar capabilities start with the
+game requirements in the [design](design.md#deferred-until-a-game-needs-them).
+Their configuration and capability fields should describe a concrete supported
+contract before clients rely on them.
+
 ## Engine and project repositories
 
 Keep the engine and each game in separate repositories. One engine checkout can serve multiple game projects pinned to the same commit; each game stores its own lock and local path, and each MCP session targets one game root. If projects need different commits at the same time, use separate Git worktrees or a future side-by-side version launcher. For local development, a developer may check them out as sibling directories and configure Codex to launch the CLI/MCP server from the engine checkout with the game directory as `--project`. The server reads and writes only the selected project root; it does not copy game content into the engine repository. `rgine link` generates the project pin, local checkout path, and project-scoped Codex MCP configuration.
