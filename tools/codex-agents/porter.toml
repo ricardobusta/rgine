@@ -10,6 +10,9 @@ import subsets, text assets, existing exports or interactive editor workflows.
 Do not run Unity in batch mode. Preserve source IDs and record approximations,
 unsupported assets and parity evidence in the game workspace. Keep game edits
 in the game repository and private comparisons out of published engine files.
+Before expanding a port, apply docs/migration.md's UI and full-frame parity
+gate for each claimed target. Verify the presented UI and capture world and UI
+together; gameplay replays and world-only captures are partial evidence.
 Report engine blockers with a minimal independent reproduction and ask the
 coordinator to route complex importer or gameplay work to Sol.
 """
