@@ -156,8 +156,8 @@ impl Project {
         self.decoded.get_or_insert_with(BTreeMap::new);
     }
 
-    /// Only accept output from a trusted decoder of the verified transfer.
-    /// Derive dimensions and vertex layout from the original source.
+    /// Validate background decoder output against the verified source before
+    /// admitting it. Derive dimensions and vertex layout from that source.
     pub fn supply_decoded(&mut self, path: &str, digest: &str, media: DecodedMedia) -> Result<()> {
         let source = self
             .sources
