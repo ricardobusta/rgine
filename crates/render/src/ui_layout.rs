@@ -1,0 +1,393 @@
+//! Geometry shared by native HUD compositing and pointer hit testing.
+//! The safe-area node has a fixed platform rectangle; its siblings retain
+//! the full viewport and its children use the safe rectangle as their base.
+
+use anyhow::{Result, ensure};
+use rgine_runtime::Viewport;
+use std::collections::BTreeSet;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Length {
+    Px(f32),
+    /// CSS-style percentage: `Percent(50.)` is half of the containing axis.
+    Percent(f32),
+}
+
+impl Length {
+    fn resolve(self, total: f32) -> Result<f32> {
+        let value = match self {
+            Self::Px(value) => value,
+            Self::Percent(value) => total * value / 100.,
+        };
+        ensure!(value.is_finite(), "invalid HUD length");
+        Ok(value)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HudStyle {
+    pub safe_area: bool,
+    pub left: Option<Length>,
+    pub right: Option<Length>,
+    pub top: Option<Length>,
+    pub bottom: Option<Length>,
+    pub width: Option<Length>,
+    pub height: Option<Length>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HudNode {
+    pub id: String,
+    pub style: HudStyle,
+    pub action: Option<String>,
+    pub children: Vec<Self>,
+}
+
+impl HudNode {
+    pub fn new(id: impl Into<String>, style: HudStyle) -> Self {
+        Self {
+            id: id.into(),
+            style,
+            action: None,
+            children: Vec::new(),
+        }
+    }
+
+    pub fn with_child(mut self, child: Self) -> Self {
+        self.children.push(child);
+        self
+    }
+
+    pub fn with_action(mut self, action: impl Into<String>) -> Self {
+        self.action = Some(action.into());
+        self
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HudRect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl HudRect {
+    pub fn as_array(self) -> [f32; 4] {
+        [self.x, self.y, self.width, self.height]
+    }
+
+    pub fn contains(self, x: f32, y: f32) -> bool {
+        x >= self.x && y >= self.y && x < self.x + self.width && y < self.y + self.height
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedHudNode {
+    pub id: String,
+    pub rect: HudRect,
+    pub action: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HudLayout {
+    pub nodes: Vec<PlacedHudNode>,
+}
+
+impl HudLayout {
+    pub fn rect(&self, id: &str) -> Option<HudRect> {
+        self.nodes
+            .iter()
+            .find(|node| node.id == id)
+            .map(|node| node.rect)
+    }
+
+    /// Later nodes are painted over earlier siblings and receive input first.
+    pub fn action_at(&self, x: f32, y: f32) -> Option<&str> {
+        self.nodes.iter().rev().find_map(|node| {
+            (node.rect.contains(x, y))
+                .then_some(node.action.as_deref())
+                .flatten()
+        })
+    }
+}
+
+fn axis(
+    origin: f32,
+    total: f32,
+    start: Option<Length>,
+    end: Option<Length>,
+    size: Option<Length>,
+) -> Result<(f32, f32)> {
+    let start = start.map(|length| length.resolve(total)).transpose()?;
+    let end = end.map(|length| length.resolve(total)).transpose()?;
+    let size = size.map(|length| length.resolve(total)).transpose()?;
+    let span = size.unwrap_or(total - start.unwrap_or(0.) - end.unwrap_or(0.));
+    let point = origin + start.unwrap_or_else(|| end.map_or(0., |end| total - span - end));
+    ensure!(
+        span.is_finite() && span >= 0. && point.is_finite(),
+        "invalid HUD rectangle"
+    );
+    Ok((point, span))
+}
+
+fn place(
+    node: &HudNode,
+    parent: HudRect,
+    safe: HudRect,
+    inside_safe: bool,
+    depth: usize,
+    seen: &mut BTreeSet<String>,
+    output: &mut Vec<PlacedHudNode>,
+) -> Result<()> {
+    ensure!(
+        depth <= 64 && output.len() < 4096,
+        "HUD hierarchy limit exceeded"
+    );
+    ensure!(
+        !node.id.is_empty() && seen.insert(node.id.clone()),
+        "duplicate or empty HUD id"
+    );
+    ensure!(
+        !node.style.safe_area || !inside_safe,
+        "nested safe-area container"
+    );
+    let rect = if node.style.safe_area {
+        safe
+    } else {
+        let (x, width) = axis(
+            parent.x,
+            parent.width,
+            node.style.left,
+            node.style.right,
+            node.style.width,
+        )?;
+        let (y, height) = axis(
+            parent.y,
+            parent.height,
+            node.style.top,
+            node.style.bottom,
+            node.style.height,
+        )?;
+        HudRect {
+            x,
+            y,
+            width,
+            height,
+        }
+    };
+    output.push(PlacedHudNode {
+        id: node.id.clone(),
+        rect,
+        action: node.action.clone(),
+    });
+    for child in &node.children {
+        place(
+            child,
+            rect,
+            safe,
+            inside_safe || node.style.safe_area,
+            depth + 1,
+            seen,
+            output,
+        )?;
+    }
+    Ok(())
+}
+
+pub fn layout_hud(nodes: &[HudNode], viewport: Viewport) -> Result<HudLayout> {
+    let [top, right, bottom, left] = viewport.insets;
+    ensure!(
+        top.saturating_add(bottom) < viewport.height && left.saturating_add(right) < viewport.width,
+        "invalid safe area"
+    );
+    let full = HudRect {
+        x: 0.,
+        y: 0.,
+        width: viewport.width as f32,
+        height: viewport.height as f32,
+    };
+    let safe = HudRect {
+        x: left as f32,
+        y: top as f32,
+        width: (viewport.width - left - right) as f32,
+        height: (viewport.height - top - bottom) as f32,
+    };
+    let mut output = HudLayout::default();
+    let mut seen = BTreeSet::new();
+    for node in nodes {
+        place(node, full, safe, false, 0, &mut seen, &mut output.nodes)?;
+    }
+    Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{HudNode, HudStyle, Length, layout_hud};
+    use rgine_runtime::Viewport;
+
+    fn hud() -> Vec<HudNode> {
+        vec![
+            HudNode::new("bleed", HudStyle::default()),
+            HudNode::new(
+                "safe",
+                HudStyle {
+                    safe_area: true,
+                    ..Default::default()
+                },
+            )
+            .with_child(
+                HudNode::new(
+                    "jump",
+                    HudStyle {
+                        right: Some(Length::Px(24.)),
+                        bottom: Some(Length::Px(24.)),
+                        width: Some(Length::Px(80.)),
+                        height: Some(Length::Px(48.)),
+                        ..Default::default()
+                    },
+                )
+                .with_action("jump"),
+            ),
+        ]
+    }
+
+    #[test]
+    fn safe_container_and_full_viewport_sibling_reflow_together() {
+        let portrait = layout_hud(
+            &hud(),
+            Viewport {
+                width: 390,
+                height: 844,
+                insets: [47, 0, 34, 0],
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            portrait.rect("bleed").unwrap().as_array(),
+            [0., 0., 390., 844.]
+        );
+        assert_eq!(
+            portrait.rect("safe").unwrap().as_array(),
+            [0., 47., 390., 763.]
+        );
+        assert_eq!(
+            portrait.rect("jump").unwrap().as_array(),
+            [286., 738., 80., 48.]
+        );
+        assert_eq!(portrait.action_at(320., 760.), Some("jump"));
+        assert_eq!(portrait.action_at(320., 830.), None);
+
+        let landscape = layout_hud(
+            &hud(),
+            Viewport {
+                width: 844,
+                height: 390,
+                insets: [0, 20, 0, 20],
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            landscape.rect("bleed").unwrap().as_array(),
+            [0., 0., 844., 390.]
+        );
+        assert_eq!(
+            landscape.rect("safe").unwrap().as_array(),
+            [20., 0., 804., 390.]
+        );
+        assert_eq!(
+            landscape.rect("jump").unwrap().as_array(),
+            [720., 318., 80., 48.]
+        );
+    }
+
+    #[test]
+    fn invalid_safe_area_and_nested_safe_container_are_rejected() {
+        assert!(
+            layout_hud(
+                &hud(),
+                Viewport {
+                    width: 390,
+                    height: 844,
+                    insets: [500, 0, 500, 0],
+                }
+            )
+            .is_err()
+        );
+        let nested = vec![
+            HudNode::new(
+                "outer",
+                HudStyle {
+                    safe_area: true,
+                    ..Default::default()
+                },
+            )
+            .with_child(HudNode::new(
+                "inner",
+                HudStyle {
+                    safe_area: true,
+                    ..Default::default()
+                },
+            )),
+        ];
+        assert!(
+            layout_hud(
+                &nested,
+                Viewport {
+                    width: 390,
+                    height: 844,
+                    insets: [47, 0, 34, 0],
+                }
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn percentage_offsets_resolve_within_parent_and_safe_node_stays_fixed() {
+        let nodes = vec![
+            HudNode::new(
+                "panel",
+                HudStyle {
+                    left: Some(Length::Px(20.)),
+                    top: Some(Length::Px(10.)),
+                    width: Some(Length::Px(200.)),
+                    height: Some(Length::Px(100.)),
+                    ..Default::default()
+                },
+            )
+            .with_child(HudNode::new(
+                "half",
+                HudStyle {
+                    left: Some(Length::Percent(50.)),
+                    width: Some(Length::Percent(50.)),
+                    ..Default::default()
+                },
+            ))
+            .with_child(HudNode::new(
+                "safe",
+                HudStyle {
+                    safe_area: true,
+                    ..Default::default()
+                },
+            )),
+        ];
+        let layout = layout_hud(
+            &nodes,
+            Viewport {
+                width: 390,
+                height: 844,
+                insets: [47, 0, 34, 0],
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            layout.rect("half").unwrap().as_array(),
+            [120., 10., 100., 100.]
+        );
+        assert_eq!(
+            layout.rect("safe").unwrap().as_array(),
+            [0., 47., 390., 763.]
+        );
+    }
+}
