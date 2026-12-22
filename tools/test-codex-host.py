@@ -50,7 +50,8 @@ def prepare(engine, game, committed):
         run("git", "remote", "add", "origin", "https://example.invalid/rgine.git")
         run("git", "add", ".")
         run("git", "-c", "user.name=Engine Test", "-c", "user.email=test@example.invalid",
-            "commit", "-qm", "Standalone engine build inputs")
+            "commit", "-q", "-m", "Standalone engine build inputs", "-m",
+            "Co-authored-by: Rgine Fixture Generator <rgine-fixture@example.invalid>")
         fixture = ROOT / "fixtures/contracts"
     shutil.copytree(fixture, game, ignore=shutil.ignore_patterns(".rgine", ".codex", "rgine.lock"))
     commit = run("git", "rev-parse", "HEAD")
