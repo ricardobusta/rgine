@@ -360,9 +360,9 @@ editors are outside this contract.
 - Add occlusion culling and additional batching modes for static and dynamic
   geometry alongside existing mesh instancing. Verify that visibility and
   batching preserve output and report their costs and savings separately.
-- Define bounded CPU and GPU particle emitters and VFX with typed assets,
-  script triggers, capacity controls and testable lifecycle behavior. Quality
-  profiles declare supported effects and portable fallbacks.
+- [CPU particle emitters](#cpu-particle-emitters) have typed configuration,
+  script triggers, bounded fixed-tick simulation, atlas sprite drawing and
+  pool profiling. Add GPU particles and VFX with quality-profile fallbacks.
 
 ### Export size budget
 
@@ -940,6 +940,47 @@ Snapshots report world-space joint positions under `footIk`, with
 exceeds reach. The runtime caches results for the same clip tick and actor
 transform against fixed ground. Moving-platform contact, sole alignment to
 terrain normals and pelvis adjustment remain open.
+
+### CPU particle emitters
+
+A scene with an `atlas` can declare `particles` with a fixed `capacity`
+of 1 to 4,096 and up to 32 named `emitters`. Each emitter selects an atlas
+rectangle in `sprite` as `[x, y, width, height]`, a start and end `size`
+in pixels, and a `lifetime` range of 1 to 600 ticks. Optional `velocity`
+gives minimum and maximum 2D vectors in pixels per second. Optional
+`acceleration` is a 2D vector in pixels per second squared. A
+`continuous` block supplies `position`, `count` and `interval_ticks`.
+Its schedule starts at scene entry, with the first emission after one
+interval.
+
+On an active tick without a scene transition, Rhai can return
+`emit_particles: [#{emitter: "puff", position: [40, 24.5], count: 6}]`.
+Each position coordinate accepts integer or fractional values. Bursts and
+continuous emitters each have a separate limit of 256 spawn attempts per
+tick. Unknown emitters and out-of-range bursts reject the update.
+
+The runtime expires old particles before spawning new ones. Script bursts
+run in array order before continuous emissions in emitter ID order. Full
+pools drop incoming particles and count each overflow. Velocity and
+lifetime sampling use the replay seed and tick. Suspension pauses aging and
+emission. Entering a scene resets the pool. Reload preserves it when the
+particle configuration, atlas ID and atlas grid dimensions are unchanged.
+
+Particle positions are the top-left corners of square quads in logical
+viewport pixels. The renderer draws them in the scene's sprite atlas batch
+after script sprites and before foreground tiles. Draw order follows emission
+order even when the pool reuses expired slots. Set an emitter's `lit` flag to
+apply scene 2D lighting to its particles.
+
+Replay and preview snapshots expose `particlePool` counters and
+`particleFirst`, the earliest live particle's sprite, position, size and
+lighting flag, or null for an empty pool. CLI and MCP profiles report
+capacity, final occupancy, peak sampled occupancy and overflows during the
+measured frames. The quick acceptance case checks
+source and web-cooked simulation, including expiration, slot reuse,
+suspension, overflow and seeded motion. The web acceptance case checks
+packaged rendering on both backends. Per-effect profile measurements
+remain open.
 
 ### Transient presentation cues
 

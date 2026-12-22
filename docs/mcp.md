@@ -42,6 +42,13 @@ The `presentationCue` schema describes items returned in the Rhai `present`
 array. Use preview tools to inspect the current cue and pool occupancy. Use
 `profile_run` to measure occupancy and overflow across the requested frames.
 
+For [CPU particle emitters](architecture.md#cpu-particle-emitters), inspect
+`scene.particles` and the `particleBurst` schema. A batch edit can use
+`{"op":"set_particles","scene":"room","particles":...}` to replace the
+configuration or pass null to remove it. Use `preview_snapshot` or
+`test_run` to inspect `particlePool` and `particleFirst`. `profile_run`
+reports sampled occupancy and overflow after the warmup.
+
 For [scene physics](architecture.md#physics-module-contract), inspect `scene` and
 `physicsCommands` in the schemas resource. The capabilities resource includes
 `physics.buildWeb` for the current scene set. Read `physics.bodies`,

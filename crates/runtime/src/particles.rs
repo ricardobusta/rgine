@@ -1,6 +1,9 @@
-use crate::{PresentationPool, PresentationPoolStats, TICK_RATE, project::valid_id};
+use crate::{
+    PresentationHandle, PresentationPool, PresentationPoolStats, TICK_RATE, project::valid_id,
+};
 use anyhow::{Context, Result, ensure};
 use schemars::JsonSchema;
+use serde::de::{Error, IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -42,8 +45,54 @@ pub struct ContinuousEmission {
 #[serde(deny_unknown_fields)]
 pub struct ParticleBurst {
     emitter: String,
+    #[serde(deserialize_with = "burst_position")]
+    #[schemars(with = "[f32; 2]")]
     position: [f32; 2],
     count: usize,
+}
+
+fn burst_position<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<[f32; 2], D::Error> {
+    // Rhai keeps integer and floating-point literals in distinct dynamic variants.
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Coordinate {
+        Integer(i64),
+        Float(f32),
+    }
+
+    struct PositionVisitor;
+
+    impl<'de> Visitor<'de> for PositionVisitor {
+        type Value = [Coordinate; 2];
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a particle position with exactly two coordinates")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            let x = seq
+                .next_element()?
+                .ok_or_else(|| A::Error::invalid_length(0, &self))?;
+            let y = seq
+                .next_element()?
+                .ok_or_else(|| A::Error::invalid_length(1, &self))?;
+            if seq.next_element::<IgnoredAny>()?.is_some() {
+                return Err(A::Error::invalid_length(3, &self));
+            }
+            Ok([x, y])
+        }
+    }
+
+    let coordinates = deserializer.deserialize_seq(PositionVisitor)?;
+    Ok(coordinates.map(|coord| match coord {
+        Coordinate::Integer(n) => n as f32,
+        Coordinate::Float(n) => n,
+    }))
 }
 
 fn bounded(vector: [f32; 2], limit: f32) -> bool {
@@ -158,13 +207,17 @@ pub struct ParticleDraw {
 
 pub(crate) struct SceneParticles {
     pool: PresentationPool<Particle>,
+    emission_order: Vec<PresentationHandle>,
     entered: u64,
 }
 
 impl SceneParticles {
     pub(crate) fn new(config: &Particles, tick: u64) -> Result<Self> {
+        let mut emission_order = Vec::new();
+        emission_order.try_reserve_exact(config.capacity)?;
         Ok(Self {
             pool: PresentationPool::new(config.capacity)?,
+            emission_order,
             entered: tick,
         })
     }
@@ -176,8 +229,16 @@ impl SceneParticles {
         seed: u32,
         bursts: &[ParticleBurst],
     ) {
-        self.pool
-            .retain(|particle| tick - particle.born < u64::from(particle.lifetime));
+        let pool = &mut self.pool;
+        self.emission_order.retain(|&handle| {
+            let live = pool
+                .get(handle)
+                .is_some_and(|particle| tick - particle.born < u64::from(particle.lifetime));
+            if !live {
+                pool.remove(handle);
+            }
+            live
+        });
         let mut random = Random(tick ^ (u64::from(seed) << 32));
         for burst in bursts {
             self.spawn(
@@ -220,7 +281,7 @@ impl SceneParticles {
                 let [min, max] = emitter.velocity.map(|pair| pair[axis]);
                 min + (max - min) * ((random.next() >> 8) as f32 / 16_777_216.)
             });
-            let _ = self.pool.insert(Particle {
+            if let Ok(handle) = self.pool.insert(Particle {
                 sprite: emitter.sprite,
                 start,
                 velocity,
@@ -229,12 +290,15 @@ impl SceneParticles {
                 born: tick,
                 lifetime,
                 lit: emitter.lit,
-            });
+            }) {
+                self.emission_order.push(handle);
+            }
         }
     }
 
     pub(crate) fn draws(&self, tick: u64) -> impl Iterator<Item = ParticleDraw> {
-        self.pool.iter().map(move |(_, p)| {
+        self.emission_order.iter().filter_map(move |&handle| {
+            let p = self.pool.get(handle)?;
             let age = (tick - p.born) as f32;
             let seconds = age / TICK_RATE as f32;
             let position = std::array::from_fn(|axis| {
@@ -243,12 +307,12 @@ impl SceneParticles {
                     + 0.5 * p.acceleration[axis] * seconds * seconds
             });
             let [start, end] = p.size.map(|n| n as f32);
-            ParticleDraw {
+            Some(ParticleDraw {
                 sprite: p.sprite,
                 position,
                 size: start + (end - start) * (age / p.lifetime as f32),
                 lit: p.lit,
-            }
+            })
         })
     }
 

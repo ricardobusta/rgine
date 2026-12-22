@@ -1,4 +1,8 @@
 """Proposed scene and Rhai interfaces. Each case exercises a real engine replay."""
+import struct
+import subprocess
+import zlib
+
 from project import ProjectCase, ROOT
 
 
@@ -16,7 +20,7 @@ class Runtime(ProjectCase):
         self.script = '''fn update(s,e) {
             let bursts = [];
             if "begin" in e.input.actions { bursts = [#{emitter:"puff", position:[40,24], count:6}]; }
-            if "retry" in e.input.actions { bursts = [#{emitter:"missing", position:[0,0], count:1}]; }
+            if "retry" in e.input.actions { bursts = [#{emitter:"missing", position:[0.5,0], count:1}]; }
             #{state:s, emit_particles:bursts}
         }'''
         self.steps = [
@@ -31,6 +35,10 @@ class Runtime(ProjectCase):
         cooked = self.invoke("test", "--scenario", "probe", "--target", "web")["snapshot"]
         self.assertEqual(cooked["particlePool"], source["particlePool"])
         self.assertEqual(cooked["particleFirst"], source["particleFirst"])
+        profile = self.invoke("profile", "--scenario", "probe", "--warmup", "0", "--frames", "14")
+        self.assertEqual(profile["particlePool"], dict(active=1, capacity=5, highWater=5, overflows=1))
+        warmed = self.invoke("profile", "--scenario", "probe", "--warmup", "1", "--frames", "13")
+        self.assertEqual(warmed["particlePool"], dict(active=1, capacity=5, highWater=5, overflows=0))
         self.steps = self.steps[:3]
         source = self.replay()
         again = self.replay()
@@ -40,6 +48,53 @@ class Runtime(ProjectCase):
         self.steps.append(dict(input={"actions":["retry"]}, expect={"/tick":4}))
         self.write()
         self.invoke("test", "--scenario", "probe", reject="unknown particle emitter")
+
+        self.script = '''fn update(s,e) {
+            if e.phase != "step" { return #{state:s}; }
+            let position = if "retry" in e.input.actions { [6, 8, 10] } else { [6, 8.5] };
+            #{state:s, emit_particles:[#{emitter:"drip", position:position, count:1}]}
+        }'''
+        self.steps = [dict(expect={"/particleFirst/position": [6.0, 8.5]})]
+        self.replay()
+        self.steps.append(dict(input={"actions":["retry"]}, expect={"/tick":2}))
+        self.write()
+        self.invoke("test", "--scenario", "probe", reject="exactly two coordinates")
+
+    def test_m2_12_cpu_particle_rendering(self):
+        self.manifest += '\n[assets.atlas]\npath = "atlas.png"\n'
+        self.scene.update(atlas="atlas", fixed_camera=True,
+            lighting_2d=dict(ambient=[0.25, 0.25, 0.25]),
+            tilemap=dict(tile_size=[8, 8], cell_size=[8, 8], chunk_size=1, layers=[
+                dict(id="front", phase="foreground", chunks=[dict(at=[2, 1], tiles=[3])])]),
+            particles=dict(capacity=2, emitters={
+                "lit": dict(sprite=[8, 0, 8, 8], size=[8, 8], lifetime=[1, 1], lit=True),
+                "unlit": dict(sprite=[8, 0, 8, 8], size=[8, 8], lifetime=[1, 1]),
+            }))
+        self.script = '''fn update(s,e) {
+            let bursts = if "begin" in e.input.actions {
+                [#{emitter:"lit", position:[8,8], count:1},
+                 #{emitter:"unlit", position:[14.5,8], count:1}]
+            } else { [] };
+            #{state:s, sprites:[[0,0,8,8,8,8]], emit_particles:bursts}
+        }'''
+
+        # Eight-pixel red, green and blue atlas regions without image dependencies.
+        def chunk(kind, data):
+            return (struct.pack(">I", len(data)) + kind + data
+                    + struct.pack(">I", zlib.crc32(kind + data)))
+
+        row = b"\0" + b"".join(bytes(rgb) * 8 for rgb in [
+            (255, 0, 0, 255), (0, 255, 0, 255), (0, 0, 255, 255)])
+        (self.root / "atlas.png").write_bytes(bytes.fromhex("89504e470d0a1a0a")
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", 24, 8, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(row * 8))
+            + chunk(b"IEND", b""))
+        self.write()
+        output = self.root.parent / "web"
+        self.invoke("export", "--development", "--host", ROOT / "target/web-host",
+                    "--output", output)
+        subprocess.run(["node", "tools/test-particles.mjs", output],
+                       cwd=ROOT, check=True, timeout=90)
 
     def test_m2_12_sprite_lighting(self):
         import json

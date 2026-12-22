@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use rgine_runtime::{Input, Project, Session};
+use rgine_runtime::{Input, PresentationPoolStats, Project, Session};
 use serde_json::{Value, json};
 use std::time::Instant;
 
@@ -59,7 +59,8 @@ pub fn measure(
     let mut peak_instance_upload_bytes = 0;
     let mut peak_skin_upload_bytes = 0;
     let mut peak_bytes = 0;
-    let mut presentation_pool = None::<rgine_runtime::PresentationPoolStats>;
+    let mut presentation_pool = None;
+    let mut particle_pool = None;
     let (mut step, mut elapsed) = (0, 0);
     let started = Instant::now();
     for index in 0..warmup + frames {
@@ -77,6 +78,7 @@ pub fn measure(
         };
         let input = if elapsed == 0 { &current.input } else { &held };
         let overflows_before = session.presentation_overflows();
+        let particle_overflows_before = session.particle_overflows();
         let start = Instant::now();
         session.step(input)?;
         let update_us = start.elapsed().as_secs_f64() * 1_000_000.;
@@ -99,17 +101,16 @@ pub fn measure(
         if index >= warmup {
             samples.push(update_us);
             peak_bytes = peak_bytes.max(session.assets.resident_bytes());
-            if let Some(current) = session.presentation_pool_stats() {
-                let stats = presentation_pool.get_or_insert_with(Default::default);
-                stats.capacity = stats.capacity.max(current.capacity);
-                stats.high_water = stats.high_water.max(current.active);
-                stats.active = current.active;
-                stats.rejected_insertions = stats
-                    .rejected_insertions
-                    .saturating_add(session.presentation_overflows() - overflows_before);
-            } else if let Some(stats) = &mut presentation_pool {
-                stats.active = 0;
-            }
+            sample_pool(
+                &mut presentation_pool,
+                session.presentation_pool_stats(),
+                session.presentation_overflows() - overflows_before,
+            );
+            sample_pool(
+                &mut particle_pool,
+                session.particle_stats(),
+                session.particle_overflows() - particle_overflows_before,
+            );
         }
         elapsed += 1;
         if elapsed == current.ticks {
@@ -145,8 +146,25 @@ pub fn measure(
         "peakSkinUploadBytes":render.then_some(peak_skin_upload_bytes),
         "peakGpuAssetBytes":render.then_some(peak_gpu.bytes()),"gpuAssetsAtPeak":render.then_some(peak_gpu),
         "gpuTimingScope":"render_passes","gpuTimestampSupported":gpu_timestamp_supported,"gpuTimestampCoverage":gpu_timestamp_coverage,
-        "gpuMs":stats(gpu),"assets":session.assets.report(),"presentationPool":presentation_pool}),
+        "gpuMs":stats(gpu),"assets":session.assets.report(),"presentationPool":presentation_pool,
+        "particlePool":particle_pool}),
     )
+}
+
+fn sample_pool(
+    report: &mut Option<PresentationPoolStats>,
+    current: Option<PresentationPoolStats>,
+    overflow_delta: u64,
+) {
+    if let Some(current) = current {
+        let stats = report.get_or_insert_with(Default::default);
+        stats.capacity = stats.capacity.max(current.capacity);
+        stats.high_water = stats.high_water.max(current.active);
+        stats.active = current.active;
+        stats.rejected_insertions = stats.rejected_insertions.saturating_add(overflow_delta);
+    } else if let Some(stats) = report {
+        stats.active = 0;
+    }
 }
 
 fn stats(mut samples: Vec<f64>) -> Value {
@@ -200,12 +218,13 @@ pub fn compare(before: Value, after: Value) -> Result<Value> {
             deltas[metric] = json!(new - old);
         }
     }
-    for field in ["capacity", "active", "highWater", "overflows"] {
-        if let (Some(old), Some(new)) = (
-            before["presentationPool"][field].as_i64(),
-            after["presentationPool"][field].as_i64(),
-        ) {
-            deltas["presentationPool"][field] = json!(new - old);
+    for pool in ["presentationPool", "particlePool"] {
+        for field in ["capacity", "active", "highWater", "overflows"] {
+            if let (Some(old), Some(new)) =
+                (before[pool][field].as_i64(), after[pool][field].as_i64())
+            {
+                deltas[pool][field] = json!(new - old);
+            }
         }
     }
     Ok(json!({"delta":deltas, "before":before["revision"],"after":after["revision"]}))

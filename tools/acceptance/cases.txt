@@ -42,4 +42,5 @@ quick harness
 quick m2_12_layered_tilemap
 quick m2_12_local_lights
 quick m2_12_sprite_lighting
-pending m2_12_cpu_particles
+quick m2_12_cpu_particles
+web m2_12_cpu_particle_rendering
