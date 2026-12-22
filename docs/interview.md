@@ -33,6 +33,13 @@ case before expanding the workflow.
 | How should games author and select localized UI text? | The browser path uses game-owned catalogs in `game.toml`, an explicit fallback catalog, `?locale=TAG` for preview/export checks, `data-locale` buttons for in-game changes, and a versioned saved locale when `save_id` is configured. | Whether catalogs should move to separate files and how native UI chooses bundled fonts. |
 | How should engine source, modules, templates and games be licensed and distributed? | Use MIT for Rgine and permissively licensed dependencies that allow commercial modification and use without reciprocal source-disclosure requirements. Track notices per target. | Dependency selection, module distribution and support commitments. |
 
+**Port UI acceptance decision.** A port is not complete on a claimed target
+until its authored UI is presented and interactive there and a comparable
+full-frame capture includes both world and UI. Treat a gameplay replay or a
+world-only screenshot as partial evidence. Missing shared UI behavior belongs
+in the engine with standalone fixtures; keep target-specific fidelity gaps in
+the game's conversion report. [Port gate](migration.md#ui-and-full-frame-parity-gate).
+
 ## Round 3 · Production scale
 
 **Rendering scope decision.** Include tilemaps, 2D lighting, light types,

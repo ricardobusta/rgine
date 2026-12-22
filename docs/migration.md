@@ -130,3 +130,22 @@ Playing the exported game uses the cooked assets without the source tools.
 2. Capture expected screenshots, input sequences, scores, collisions, animations, and relevant timing from the source project or available build. Import the representative scene and fix mappings with repeatable rules.
 3. Translate the core gameplay and replace engine-specific systems with Rgine APIs or service adapters. Run equivalent tests and compare outputs on the target platform.
 4. Expand to remaining scenes and content, record fidelity gaps, and verify a real export. Treat bespoke save migration, online services, and source-engine plugins as scoped work with their own acceptance tests.
+
+### UI and full-frame parity gate
+
+Before committing to a full port, inventory the source game's title, menus,
+HUD, dialogue and overlays. For every claimed target, check support for their
+layout, text, images, state bindings, input, focus and safe-area behavior in
+the presented player. Shared UI files and passing gameplay replays do not
+establish that the UI is drawn or usable on every target. Record unsupported
+presentation as an engine blocker before expanding the port. Keep its status
+at prototype until the affected target passes, and reproduce reusable gaps
+with engine-owned fixtures.
+
+Compare source and port captures of the **complete presented frame**, including
+world and UI, at matched scene state, camera, viewport and aspect ratio. Record
+the source and engine revisions, target, renderer, resolution and capture path
+with each image. A world-only image cannot verify title or HUD parity. The
+current MCP `preview_snapshot` GPU capture draws the scene without the browser
+HTML layer and needs a host graphics adapter; report either limitation rather
+than treating an incomplete or unavailable capture as visual acceptance.
