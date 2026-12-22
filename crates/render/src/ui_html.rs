@@ -303,6 +303,43 @@ fn length(value: &str) -> Option<Length> {
         .map(Length::Percent)
 }
 
+fn css_color(value: &str) -> Option<[f32; 4]> {
+    let hex = value.split_ascii_whitespace().next()?.strip_prefix('#')?;
+    if !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let byte = |digits: &str| {
+        u8::from_str_radix(digits, 16)
+            .ok()
+            .map(|n| f32::from(n) / 255.)
+    };
+    match hex.len() {
+        3 | 4 => {
+            let one = |i: usize| {
+                let digit = &hex[i..i + 1];
+                byte(&format!("{digit}{digit}"))
+            };
+            Some([
+                one(0)?,
+                one(1)?,
+                one(2)?,
+                if hex.len() == 4 { one(3)? } else { 1. },
+            ])
+        }
+        6 | 8 => Some([
+            byte(&hex[0..2])?,
+            byte(&hex[2..4])?,
+            byte(&hex[4..6])?,
+            if hex.len() == 8 {
+                byte(&hex[6..8])?
+            } else {
+                1.
+            },
+        ]),
+        _ => None,
+    }
+}
+
 fn inline_style(attributes: &BTreeMap<String, String>) -> HudStyle {
     let mut style = HudStyle {
         safe_area: attributes.contains_key("data-safe-area"),
@@ -311,6 +348,8 @@ fn inline_style(attributes: &BTreeMap<String, String>) -> HudStyle {
     let Some(source) = attributes.get("style") else {
         return style;
     };
+    let mut positioned = style.safe_area;
+    let mut background = None;
     for declaration in source.split(';') {
         let Some((name, value)) = declaration.split_once(':') else {
             continue;
@@ -318,6 +357,8 @@ fn inline_style(attributes: &BTreeMap<String, String>) -> HudStyle {
         let name = name.trim().to_ascii_lowercase();
         let value = value.trim();
         match name.as_str() {
+            "position" if matches!(value, "absolute" | "fixed") => positioned = true,
+            "background" | "background-color" => background = css_color(value),
             "inset" => {
                 let edges: Vec<_> = value.split_ascii_whitespace().filter_map(length).collect();
                 if edges.len() == 1 {
@@ -345,6 +386,9 @@ fn inline_style(attributes: &BTreeMap<String, String>) -> HudStyle {
             "height" => style.height = length(value),
             _ => {}
         }
+    }
+    if positioned {
+        style.background = background;
     }
     style
 }
@@ -381,9 +425,25 @@ fn layout_nodes(markup: &[HudMarkupNode]) -> Vec<HudNode> {
 
 #[cfg(test)]
 mod tests {
-    use super::{HudDocument, HudMarkupNode};
+    use super::{HudDocument, HudMarkupNode, css_color};
     use rgine_runtime::Viewport;
     use std::{fs, path::PathBuf};
+
+    #[test]
+    fn inline_hex_colors_require_valid_channels() {
+        assert_eq!(
+            css_color("#123"),
+            Some([17. / 255., 34. / 255., 51. / 255., 1.])
+        );
+        assert_eq!(
+            css_color("#1234"),
+            Some([17. / 255., 34. / 255., 51. / 255., 68. / 255.])
+        );
+        assert_eq!(css_color("#ff000080"), Some([1., 0., 0., 128. / 255.]));
+        for invalid in ["red", "#12", "#12345", "#ggg", "#ééé"] {
+            assert_eq!(css_color(invalid), None);
+        }
+    }
 
     #[test]
     fn parses_safe_area_and_preserves_markup_for_compositing() {

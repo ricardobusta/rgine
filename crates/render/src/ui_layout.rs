@@ -27,6 +27,8 @@ impl Length {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct HudStyle {
     pub safe_area: bool,
+    /// Authored sRGB background, preserved for the native overlay pass.
+    pub background: Option<[f32; 4]>,
     pub left: Option<Length>,
     pub right: Option<Length>,
     pub top: Option<Length>,
@@ -87,6 +89,7 @@ pub struct PlacedHudNode {
     pub id: String,
     pub rect: HudRect,
     pub action: Option<String>,
+    pub background: Option<[f32; 4]>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -180,6 +183,7 @@ fn place(
         id: node.id.clone(),
         rect,
         action: node.action.clone(),
+        background: node.style.background,
     });
     for child in &node.children {
         place(
