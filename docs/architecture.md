@@ -43,13 +43,13 @@ cases and platform gates.
 | --- | --- | --- |
 | Authoring and editor | Scene JSON, prefabs, registered Rhai and HTML, CLI `plan`/`apply`, and MCP revisioned edit tools | A visual editor should use the same schemas and transaction commands. Pilot workflows will set its scope. |
 | Simulation and physics | `Session::step`, Rhai `update`, `scene.physics`, and CLI `test` or MCP `test_run` | Long-running checkpoint cost, device replay equivalence, and broader collider assets |
-| Input and UI | `input` and `localization` in `game.toml`, replay `Input`, HTML HUD bindings and browser input preferences | Native HUD and remapping, packaged fonts, and physical touch/controller coverage |
+| Input and UI | `input` and `localization` in `game.toml`, replay `Input`, HTML HUD bindings, browser input preferences, and native keyboard binding resolution | Native HUD and controller remapping, packaged fonts, and physical touch/controller coverage |
 | 2D and effects | Scene sprite atlas, tilemap, lighting and particles, Rhai tile edits and `emit_particles`, and staged CLI/MCP scene edits | Effect timing and GPU memory budgets, then authored GPU emitters with a portable fallback |
 | 3D and animation | Scene cameras and lights, mesh and LOD components, skeleton/clip/skin assets, and `foot_ik` | Clip blending and GPU skinning, scalable visibility and residency, and pilot-driven lighting and post-processing passes |
-| Audio | Manifest `audio_cues`, Rhai `sound` and spatial cue payloads, and native PCM mixer | Physical playback, moving spatial voices, and compressed streaming |
+| Audio | Manifest `audio_cues`, Rhai `sound` and spatial cue payloads, native PCM mixer and live spatial voice updates | Physical playback and compressed streaming |
 | Content and migration | Explicit manifest assets and leases, CLI `import`/`cook`, and MCP `assets` and `asset_cook` | Broader skeletal and material conversion, additional source adapter coverage, and high-volume cooking |
-| Saves and platform services | Versioned save slots/checkpoints and `services` capabilities, with an isolated fake reward provider | Installed native slot wiring and data upgrades, followed by game-selected SDK providers |
-| Players and packaging | CLI `build`/`export`, MCP build jobs and capabilities, and the desktop build manager | Mobile packages and installation, target lifecycle and release qualification |
+| Saves and platform services | Versioned SQLite and IndexedDB checkpoint slots and `services` capabilities, with an isolated fake reward provider | Installed native data upgrades and game-selected SDK providers |
+| Players and packaging | CLI `build`/`export`, MCP build jobs and capabilities, Android development APK and iOS Simulator app, and the desktop build manager | Mobile installation, target lifecycle and release qualification |
 | Preview and diagnostics | CLI `preview`/`profile`/`android-device`, revisioned MCP previews, and explicit inspector builds | Wider browser/device checks and app-scoped Android engine frame timing |
 
 Deferred networking, navigation, VR and similar capabilities start with the
@@ -324,17 +324,28 @@ The web export must also run from a self-contained directory and as an HTML5 gam
 The Android and iOS export adapters follow the platform packaging tools. Test installation and signing on reference devices with the project's credentials. [Android App Bundles](https://developer.android.com/guide/app-bundle), [Apple app distribution](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases/).
 
 Named build profiles accept `android` and `ios`. Both targets support cooking
-and replay in the native simulator. Android application packaging is pending
-and appears in `pendingExportTargets` in the CLI and MCP reports. Selecting a
-pending target for packaging fails before publication.
+and replay in the native simulator. Android development exports package an
+arm64 NativeActivity player, cooked content and license notices into a signed
+APK. Set `ANDROID_HOME` and `ANDROID_NDK_HOME`, run `tools/build-android`, then
+use `rgine export --target android --development`. The build creates a local
+development signing key under the ignored `target/android-host` directory.
+The APK uses a stable application ID derived from the project's save ID or
+name and reports it as `applicationId`. The native player reads hashed assets
+from the APK, advances fixed ticks, forwards wall-clock time and touch input,
+handles surface lifecycle events, plays WAV cues through the native mixer, and
+uses wgpu for rendering. Vulkan on device remains to be verified. The APK
+requires Android API 26 because the pinned
+native audio backend uses AAudio. Android release signing, AAB export, device
+playback, audio output and installed save validation remain open.
 
 On macOS with Xcode, run `tools/build-ios`, then use `rgine export --target ios
 --development`. The exporter checks that the Mach-O player was linked for iOS
 Simulator and stages an app bundle with an executable, `Info.plist`, cooked
-resources and notices. The package reports `ios-simulator`, and the build
-manager lists it as a Simulator app.
-Simulator installation and launch, signing, and physical-device distribution
-remain open.
+resources and notices at the bundle root. The package reports `ios-simulator`,
+and the build manager lists it as a Simulator app. A local iOS Simulator run
+installed, launched and presented a scene frame. An installed synthetic app
+also restored and migrated a SQLite checkpoint across launches. Signing,
+input, physical-device distribution and save validation on hardware remain open.
 
 Use one renderer boundary with two build-time profiles. **Portable** starts with static 3D mesh rendering, depth, UV-mapped PNG material atlases (RGM2), legacy vertex-colour meshes (RGM1), basic forward lighting, and 2D UI compositing for the standalone sample. It uses a conservative shader feature set and small memory budgets. **Advanced** can add higher-quality lighting, shadows, compute passes, and larger streaming budgets as benchmarks justify them. A portable build can omit advanced passes, shaders, and related assets. The exporter validates required features, cooks textures and assets for the target, and reports declared substitutes or incompatibilities. The preview displays the actual backend and feature profile. Start web delivery with an HTTPS static host, single-threaded baseline and feature detection. Set concrete browser and device floors after running standalone workloads.
 
@@ -352,6 +363,7 @@ cooked resources and notices in `Contents/Resources`. The player resolves
 content relative to the executable and uses the native streamed bundle reader.
 Use `--probe-ticks N` on the bundled executable for a headless startup check
 or `--window-frames N` for a bounded presentation smoke test.
+The headless probe accepts `--data-dir PATH` to isolate save tests.
 [Apple application bundle layout](https://developer.apple.com/library/archive/documentation/CoreFoundation/Conceptual/CFBundles/BundleTypes/BundleTypes.html).
 
 Run `tools/build-linux` on Linux, then `rgine export --target linux
@@ -369,10 +381,15 @@ checks the PE architecture. The Windows player tries Vulkan first and uses
 Direct3D 12 as a fallback.
 
 The player opens a resizable window, runs fixed ticks, and accepts keyboard
-movement, pointer input, and right-click mouse capture. Escape releases
+movement and actions through the project's resolved input bindings, pointer
+input, and right-click mouse capture. Escape releases
 capture. It attempts native WAV output. The current player presents world
-geometry and sprites. Native HUD compositing, save-slot wiring, retro output
-scaling, and hardware audio acceptance are pending.
+geometry and sprites. When a project declares `save_id`, the player restores
+and writes a versioned SQLite checkpoint in the platform app data directory.
+The save file name is a stable digest of the game-owned ID. Writes replace the
+complete payload transactionally; an unsupported or invalid record prevents
+startup without overwriting it. Native HUD compositing, installed save upgrade
+validation, retro output scaling, and hardware audio acceptance are pending.
 
 Set `max_uncompressed_bytes` under the desktop target budget to cap the
 staged package size. Release export requires a clean pinned checkout and a matching player
@@ -471,7 +488,7 @@ the shared UI schema.
 
 Author UI with real `.html` and `.css` files within a documented subset, compiled to the same engine UI tree on native and web. Start with semantic containers, text, buttons, images, selectors, flex layout, lengths, colors, and typography. Bind state and actions through declared attributes and script hooks. Keep HUD, overlays, and menus as scene components or prefab references. Consider Taffy for layout. The UI module owns text shaping, hit testing, focus, clipping, and draw order. Prototype keyboard/touch focus and define platform accessibility coverage before production. [Taffy](https://github.com/DioxusLabs/taffy).
 
-Expose the full viewport and safe content insets independently so world views and scrims can fill the display while interactive UI fits the safe area. Preserve gameplay coordinates across UI reflow. The production UI needs locale variants, fallback font assets, shaping and bidirectional text. Use a modal stack with focus ownership and route Back/Escape to the topmost modal first. Allow previews to set viewport, scale, insets, locale, and pointer type for inspection and tests.
+Expose the full viewport and safe content insets independently so world views and scrims can fill the display while interactive UI fits the safe area. In browser HUDs, wrap controls in a non-nested `<div data-safe-area>` or `<section data-safe-area>`. The engine positions that node inside the platform safe insets; siblings can still fill the whole viewport. Its children use the node's content rectangle for positioning, so controls inside it should use ordinary offsets instead of adding `env(safe-area-inset-*)` again. The built-in virtual controls use ordinary offsets when placed there. Preserve gameplay coordinates across UI reflow. The native UI tree should give the same node semantics once native HUD compositing exists. The production UI needs locale variants, fallback font assets, shaping and bidirectional text. Use a modal stack with focus ownership and route Back/Escape to the topmost modal first. Allow previews to set viewport, scale, insets, locale, and pointer type for inspection and tests.
 
 The browser HUD supports game-owned inline message catalogs in `game.toml`. Set `localization.default`, `localization.fallback`, and locale entries with `direction` and a `messages` table. Mark leaf text elements with `data-l10n="key"`; a missing key in the selected catalog uses the fallback catalog. A `?locale=TAG` query parameter selects a configured locale for previews and browser exports. HUD buttons with `data-locale="TAG"` switch languages at runtime. When `save_id` is configured, the browser stores the selected locale in the versioned `locale` slot, migrates older string values to the current record, and restores it before the first HUD frame. The host sets the HUD's `lang` and `dir` attributes so browser shaping and bidirectional layout can apply. Keep fallback entries complete for every key used by the HUD. This currently covers the browser host; native UI, bundled font selection and font fallback verification remain open.
 
@@ -518,7 +535,7 @@ support. Conversion reports identify simplifications in the asset.
 
 ### Project profiles
 
-Keep original files and the profile in the game repository. Run `rgine --project PATH cook --target web` to populate the ignored cache without packaging. Both browser export modes use the web profile automatically. The live preview uses the authored files. Cook profiles exist for `web`, `windows`, `macos`, `linux`, `android` and `ios`. Executable exports are available for web, macOS, Linux and Windows.
+Keep original files and the profile in the game repository. Run `rgine --project PATH cook --target web` to populate the ignored cache without packaging. Both browser export modes use the web profile automatically. The live preview uses the authored files. Cook profiles exist for `web`, `windows`, `macos`, `linux`, `android` and `ios`. Executable exports are available for web, macOS, Linux, Windows, Android development and iOS Simulator development.
 
 ```toml
 # Optional top-level cap on active, staged and retiring CPU asset payloads.
@@ -695,10 +712,12 @@ then released. Suspension, scene replacement and reload clear spatial voices.
 Invalid cues and malformed WAV payloads fail before the tick commits.
 
 The browser updates Web Audio pan and gain as the listener moves. Native
-callers can read `Snapshot::spatial_voices()` and pass a voice to
-`play_spatial_wav` on `AudioMixer` or `AudioOutput`. These methods apply the
-supplied listener mix when queuing the clip. Live native voice updates and
-installed-device testing remain open.
+players submit new cues while their streamed payload is available, then send
+the current `Snapshot::spatial_voices()` set to the mixer each committed tick.
+The native mixer updates pan and gain by voice ID and retires absent spatial
+voices without clearing ordinary cues. Device output passes a fixed-capacity
+snapshot through its bounded command queue to the callback. Installed-device
+playback and queue latency under device stalls remain unverified.
 
 For browser checkpoints, set a stable `save_id` in `game.toml`. A Rhai step can return a complete `checkpoint` object of up to 256 KiB alongside `state`. The browser replaces one IndexedDB slot per save ID and origin. On the next launch, a saved object arrives through `event.input.saved` on an initial step after entry. Keep a payload version in the game and handle missing data. In headless replays, supply `input.saved` explicitly and assert the emitted `/checkpoint`. The browser reports unavailable storage and allows play to continue. This initial bridge covers one snapshot slot. Multi-slot transactions and native host integration remain separate work.
 

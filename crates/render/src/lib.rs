@@ -2,28 +2,38 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod capture;
 #[cfg(all(
-    feature = "desktop-player",
+    any(feature = "desktop-player", feature = "android-player"),
     any(
         target_os = "macos",
         target_os = "ios",
         target_os = "linux",
-        target_os = "windows"
+        target_os = "windows",
+        target_os = "android"
     )
 ))]
 mod desktop;
 #[cfg(all(
-    feature = "desktop-player",
+    any(feature = "desktop-player", feature = "android-player"),
     any(
         target_os = "macos",
         target_os = "ios",
         target_os = "linux",
-        target_os = "windows"
+        target_os = "windows",
+        target_os = "android"
     )
 ))]
 pub use desktop::DesktopSurface;
+#[cfg(all(target_os = "android", feature = "android-player"))]
+mod android_player;
 mod local_lights;
 mod lod;
 mod mips;
+#[cfg(any(feature = "desktop-player", feature = "android-player"))]
+pub mod native_audio;
+#[cfg(any(feature = "desktop-player", feature = "android-player"))]
+pub mod native_checkpoint;
+#[cfg(feature = "desktop-player")]
+pub mod native_input;
 mod reflection;
 mod shadow;
 mod sprites;

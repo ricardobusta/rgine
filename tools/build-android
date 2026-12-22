@@ -1,0 +1,42 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+
+features=${1:-}
+case "$features" in
+    ""|physics-2d|physics-3d|physics-2d,physics-3d) ;;
+    *) echo 'usage: tools/build-android [physics-2d|physics-3d|physics-2d,physics-3d]' >&2; exit 2 ;;
+esac
+
+ndk=${ANDROID_NDK_HOME:-${NDK_HOME:-}}
+if [ -z "$ndk" ] && [ -n "${ANDROID_HOME:-}" ]; then
+    for path in "$ANDROID_HOME"/ndk/* "$ANDROID_HOME"/../NDK; do
+        if [ -d "$path/toolchains/llvm/prebuilt" ]; then ndk=$path; fi
+    done
+fi
+if [ -z "$ndk" ]; then
+    echo 'set ANDROID_NDK_HOME to an Android NDK' >&2
+    exit 2
+fi
+for path in "$ndk"/toolchains/llvm/prebuilt/*; do
+    if [ -x "$path/bin/aarch64-linux-android26-clang" ]; then toolchain=$path; break; fi
+done
+if [ -z "${toolchain:-}" ]; then
+    echo 'Android NDK lacks the arm64 API 26 compiler' >&2
+    exit 2
+fi
+
+host="target/android-host${features:+/$features}"
+mkdir -p "$host"
+export CC_aarch64_linux_android="$toolchain/bin/aarch64-linux-android26-clang"
+export AR_aarch64_linux_android="$toolchain/bin/llvm-ar"
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+tools/cargo build --locked --release --target aarch64-linux-android -p rgine-render --lib --features "android-player${features:+,$features}"
+cp target/aarch64-linux-android/release/librgine_render.so "$host/librgine_render.so"
+python3 tools/licenses.py "$host/NOTICES.txt" "android-player${features:+,$features}" aarch64-linux-android
+
+if [ ! -f "$host/debug.keystore" ]; then
+    keytool=${JAVA_HOME:+$JAVA_HOME/bin/keytool}
+    "${keytool:-keytool}" -genkeypair -keystore "$host/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Rgine Development,O=Rgine,C=US' >/dev/null
+fi
+printf 'development\n' > "$host/rgine-host.lock"

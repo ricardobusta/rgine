@@ -39,6 +39,47 @@ Run fast simulation, schema and tool tests on each change. Run GPU/browser smoke
 
 ## Current check evidence
 
+The `m1_3_live_sprite_selection` acceptance case exports an engine-owned
+sprite scene with BC3-sRGB KTX2 and PNG variants, then runs the packaged player
+on Chrome WebGPU and WebGL2. On the local BC-capable WebGPU adapter, a damaged
+optional variant is rejected while the PNG stays active. A verified variant
+then uploads, changes `spriteTextureFormat` to `bc3-srgb`, and reduces active
+GPU atlas bytes by more than half. WebGL2 keeps the PNG. A WebGPU adapter
+without BC support was unavailable for this run.
+
+The `m1_4_safe_area_container` case exports an engine-owned HUD with a
+`data-safe-area` node and a full-viewport sibling. Chrome WebGPU and WebGL2
+checks apply nonzero simulated insets in portrait and landscape, verify the
+content rectangle and full-bleed canvas, and activate a button inside the
+safe area. Physical device insets and native HUD layout remain open.
+
+On 2026-12-22, an engine-owned sample exported for the iOS Simulator installed
+and launched on an iPhone 17 Pro simulator running iOS 26.5. A 1206 × 2622
+screen capture showed the scene presented. The initial export failed to install
+because its `Resources` directory prevented bundle discovery. Moving cooked
+files to the app root and resolving them there fixed installation. That capture
+checks simulator startup and presentation; separate installed checkpoint tests
+are described below. Input, audio, device lifecycle and physical hardware
+remain unverified.
+
+`tools/build-ios`, the `native-ios` acceptance lane, `simctl install`,
+`simctl launch`, and `simctl io screenshot` passed after the fix. The same
+change set passed `tools/check`, `tools/build-web`, `tools/build-android`, the
+`native-android` acceptance lane and the full local native lane. No Android
+device was attached for playback. A headless Android emulator booted but ADB
+remained unauthorized, so the APK was not installed there.
+
+The opt-in `native-ios-sim` lane installs a unique synthetic app on the booted
+simulator. Its first two-tick launch saves value 2 in SQLite, and a fresh
+launch restores it and saves value 4. A second export with the same save ID
+installs over the first; its game script migrates the saved payload from
+version one to two and advances to values 6 and 8 across two launches. After
+changing the installed storage record to an unsupported version, a further
+launch reports a newer checkpoint and leaves the record unchanged. The lane
+uninstalls its app. Simulator can relocate the data container on reinstall,
+so the test resolves its current path after the upgrade. Installed upgrades
+on other targets remain unverified.
+
 The distance-based mesh probe on Apple M3 Max Metal keeps 256 actors in one
 draw and reduces submitted triangles from 3,072 to 256 at the farther
 position. Returning to the nearer position restores 3,072 triangles. The
@@ -72,6 +113,15 @@ verify that invalid WAV data leaves the session and leases unchanged. The
 [browser probe](../tools/test-spatial.mjs) checks on-demand fetching, mono
 playback, pan and gain changes during listener movement, and disconnection
 when the voice completes on Chrome WebGPU and WebGL2.
+
+The `native-macos` acceptance lane exports a synthetic project and runs its
+packaged player with `--probe-ticks 3 --probe-audio`. The PCM peaks are nonzero
+in both channels and stronger on the right for a cue to the listener's right.
+Mixer and device-command tests check listener updates, spatial voice retirement
+and decoded-byte release without removing ordinary cues. The macOS, Android
+arm64 and iOS Simulator release hosts build with the shared native submission
+path. This probe renders PCM without a physical output device; speaker playback
+and device queue latency remain unverified.
 
 The [physics checkpoint tests](../crates/runtime/tests/contracts.rs) restore
 a 2D world while its sensor-entry event is pending. Subsequent snapshots

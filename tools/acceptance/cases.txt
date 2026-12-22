@@ -1,6 +1,8 @@
 # Change pending to quick, native, migration or web once the implementation passes.
 quick m1_3_gpu_texture_and_portable_fallback
 web m1_3_gpu_sprite_package
+web m1_3_live_sprite_selection
+web m1_4_safe_area_container
 quick m1_4_skeletal_sampling
 web m1_5_rejected_payload_survives_restart
 web m1_5_newer_checkpoint_survives_restart
@@ -15,13 +17,17 @@ quick m2_19_inspector_is_opt_in
 web m2_11_encrypted_media_detects_tampering
 quick m2_11_compact_zip_replay
 quick m2_13_input_bindings
+native-macos m2_13_native_keyboard_bindings
 quick m2_14_terrain_foot_ik
 web m2_11_hardened_player_keeps_sources_private_and_runs
-pending m2_1_android
+native-android m2_1_android
 native-ios m2_1_ios
+native-ios-sim m2_1_ios_installed_checkpoint
 quick m2_1_mobile_export_interfaces
 native-linux m2_1_linux
 native-macos m2_1_macos
+native-macos m2_1_native_checkpoint
+native-macos m2_2_native_spatial_playback
 native-windows m2_1_windows
 quick m2_2_physics_checkpoint_continues_in_fresh_session
 quick m2_2_spatial_audio_and_completion

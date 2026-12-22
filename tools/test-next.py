@@ -7,7 +7,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / "tools/acceptance"
-LANES = ("pending", "quick", "native", "native-macos", "native-linux", "native-windows", "native-ios", "migration", "web", "gpu", "model-tools")
+LANES = ("pending", "quick", "native", "native-macos", "native-linux", "native-windows", "native-ios", "native-ios-sim", "native-android", "migration", "web", "gpu", "model-tools")
 
 
 def flatten(suite):

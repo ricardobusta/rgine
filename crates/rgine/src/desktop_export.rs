@@ -63,7 +63,7 @@ impl DesktopTarget {
                 if self == Self::Ios {
                     return (
                         app.join(self.executable()),
-                        app.join("Resources"),
+                        app.clone(),
                         Some(app.join("Info.plist")),
                     );
                 }
@@ -333,7 +333,12 @@ fn info_plist(name: &str, save_id: Option<&str>, ios_minimum: Option<&str>) -> S
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;");
-    let identity = blake3::hash(save_id.unwrap_or(name).as_bytes()).to_hex();
+    let hash = blake3::hash(save_id.unwrap_or(name).as_bytes()).to_hex();
+    let identity = if ios_minimum.is_some() {
+        format!("p{}", &hash[..16])
+    } else {
+        hash.to_string()
+    };
     let version = env!("CARGO_PKG_VERSION");
     let platform = if let Some(minimum) = ios_minimum {
         format!(

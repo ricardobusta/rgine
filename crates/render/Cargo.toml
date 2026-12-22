@@ -12,6 +12,7 @@ crate-type = ["rlib","cdylib"]
 physics-2d = ["rgine-runtime/physics-2d"]
 physics-3d = ["rgine-runtime/physics-3d"]
 desktop-player = ["dep:winit", "rgine-runtime/audio-device"]
+android-player = ["dep:winit", "rgine-runtime/audio-device"]
 scene-inspector = ["rgine-runtime/scene-inspector"]
 
 [[bin]]
@@ -25,6 +26,7 @@ wgpu = { version = "26", features = ["webgl"] }
 bytemuck = { version = "1", features = ["derive"] }
 glam.workspace = true
 serde.workspace = true
+blake3 = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 pollster = "0.4"
@@ -38,8 +40,11 @@ serde_json.workspace = true
 winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11"], optional = true }
 serde_json.workspace = true
 
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "android-native-activity"], optional = true }
+serde_json.workspace = true
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-blake3 = "1"
 wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"

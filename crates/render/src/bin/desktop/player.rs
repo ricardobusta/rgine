@@ -1,13 +1,17 @@
 use anyhow::{Context, Result, ensure};
-use rgine_render::DesktopSurface;
+use rgine_render::{
+    DesktopSurface, native_checkpoint::NativeCheckpoint, native_input::NativeBindings,
+};
 use rgine_runtime::{
-    AudioOutput, BundlePlayer, Input, Lifecycle, Pointer, PointerPhase, StreamIndex, Viewport,
+    AudioMixer, AudioOutput, BundlePlayer, Input, Lifecycle, Pointer, PointerPhase, StreamIndex,
+    Viewport,
 };
 use serde::Deserialize;
 use serde_json::json;
 use std::{
     collections::{BTreeSet, VecDeque},
     fs,
+    path::PathBuf,
     sync::Arc,
     task::Poll,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -26,6 +30,26 @@ use std::collections::BTreeMap;
 
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / rgine_runtime::TICK_RATE as u64);
 
+fn default_data_dir() -> Result<PathBuf> {
+    if cfg!(target_os = "windows") {
+        return Ok(PathBuf::from(
+            std::env::var_os("LOCALAPPDATA").context("missing local app data path")?,
+        )
+        .join("Rgine"));
+    }
+    let user_dir = PathBuf::from(std::env::var_os("HOME").context("missing home directory")?);
+    if cfg!(target_os = "macos") {
+        Ok(user_dir.join("Library/Application Support/Rgine"))
+    } else if cfg!(target_os = "ios") {
+        Ok(user_dir.join("Documents/Rgine"))
+    } else {
+        Ok(std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| user_dir.join(".local/share"))
+            .join("rgine"))
+    }
+}
+
 #[derive(Deserialize)]
 struct Package {
     name: String,
@@ -42,9 +66,36 @@ pub fn run() -> Result<()> {
     } else {
         0
     };
+    let mut data_dir = None;
+    let mut held_keys = None;
+    let mut probe_audio = false;
+    while let Some(option) = args.next() {
+        ensure!(
+            mode.as_deref() == Some("--probe-ticks"),
+            "probe options require --probe-ticks"
+        );
+        match option.as_str() {
+            "--data-dir" if data_dir.is_none() => {
+                data_dir = Some(PathBuf::from(
+                    args.next().context("expected data directory")?,
+                ))
+            }
+            "--held-keys" if held_keys.is_none() => {
+                let codes = args.next().context("expected held key codes")?;
+                ensure!(!codes.is_empty(), "expected held key codes");
+                held_keys = Some(codes.split(',').map(str::to_owned).collect::<BTreeSet<_>>());
+            }
+            "--probe-audio" if !probe_audio => probe_audio = true,
+            _ => anyhow::bail!("unknown or repeated player option {option}"),
+        }
+    }
+    let data_dir = match data_dir {
+        Some(path) => path,
+        None => default_data_dir()?,
+    };
     ensure!(
-        args.next().is_none() && (mode.is_none() || (1..=3600).contains(&count)),
-        "usage: rgine-player [--probe-ticks N | --window-frames N]"
+        mode.is_none() || (1..=3600).contains(&count),
+        "usage: rgine-player [--probe-ticks N [--data-dir PATH] [--held-keys CODES] [--probe-audio] | --window-frames N]"
     );
     let resources = std::env::current_exe()?
         .parent()
@@ -52,7 +103,7 @@ pub fn run() -> Result<()> {
         .join(if cfg!(target_os = "macos") {
             "../Resources"
         } else if cfg!(target_os = "ios") {
-            "Resources"
+            ""
         } else {
             "../share/rgine"
         });
@@ -66,7 +117,14 @@ pub fn run() -> Result<()> {
         Ok(fs::read(file)?.into())
     })?;
     if mode.as_deref() == Some("--probe-ticks") {
-        return probe(&package, game, count);
+        return probe(
+            &package,
+            game,
+            count,
+            &data_dir,
+            &held_keys.unwrap_or_default(),
+            probe_audio,
+        );
     }
     ensure!(
         mode.is_none() || mode.as_deref() == Some("--window-frames"),
@@ -76,10 +134,17 @@ pub fn run() -> Result<()> {
     let mut app = Player {
         package,
         game,
+        data_dir,
+        checkpoint: None,
+        checkpoint_opened: false,
+        saved: None,
+        restoring: false,
         surface: None,
         audio: None,
         next: Instant::now(),
         pending: false,
+        bindings: None,
+        legacy_actions: false,
         keys: BTreeSet::new(),
         actions: Vec::new(),
         pointers: VecDeque::new(),
@@ -119,29 +184,94 @@ fn wait(game: &mut BundlePlayer, mut state: Poll<()>) -> Result<()> {
     Ok(())
 }
 
-fn probe(package: &Package, mut game: BundlePlayer, count: u32) -> Result<()> {
+fn probe(
+    package: &Package,
+    mut game: BundlePlayer,
+    count: u32,
+    data_dir: &std::path::Path,
+    held_keys: &BTreeSet<String>,
+    probe_audio: bool,
+) -> Result<()> {
     let entry = game.poll()?;
     wait(&mut game, entry)?;
-    for _ in 0..count {
-        let state = game.step(&Input::default())?;
+    let save_id = game
+        .session()
+        .context("missing packaged session")?
+        .project
+        .manifest
+        .save_id
+        .as_deref();
+    let mut checkpoint = NativeCheckpoint::open(data_dir, save_id)?;
+    let mut saved = checkpoint.as_mut().and_then(NativeCheckpoint::take_loaded);
+    let session = game.session().context("missing packaged session")?;
+    let bindings = NativeBindings::new(
+        session.project.manifest.input.as_ref(),
+        &session.project.manifest.actions,
+    )?;
+    let mut audio = probe_audio
+        .then(|| AudioMixer::new(48_000, 32))
+        .transpose()?;
+    let mut peaks = [0.0f32; 2];
+    for tick in 0..count {
+        let actions = if tick == 0 {
+            held_keys
+                .iter()
+                .filter_map(|key| bindings.action(key).map(str::to_owned))
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let state = game.step(&Input {
+            saved: saved.take(),
+            actions,
+            movement: bindings.movement(held_keys),
+            ..Default::default()
+        })?;
         wait(&mut game, state)?;
+        if let Some(payload) = game
+            .session()
+            .and_then(|session| session.frame.checkpoint.as_ref())
+            && let Some(checkpoint) = &mut checkpoint
+        {
+            checkpoint.save(payload)?;
+        }
+        if let Some(audio) = &mut audio {
+            let session = game.session().context("missing packaged session")?;
+            rgine_render::native_audio::submit(audio, session)?;
+            let mut block = [[0.0; 2]; 48_000 / rgine_runtime::TICK_RATE as usize];
+            audio.render(&mut block);
+            for frame in block {
+                peaks[0] = peaks[0].max(frame[0].abs());
+                peaks[1] = peaks[1].max(frame[1].abs());
+            }
+        }
     }
     let session = game.session().context("missing packaged session")?;
-    println!(
-        "{}",
-        json!({"revision":package.revision,"snapshot":session.snapshot()})
-    );
+    let mut report = json!({"revision":package.revision,"snapshot":session.snapshot()});
+    if audio.is_some() {
+        report["audioProbe"] = json!({"peakLeft":peaks[0],"peakRight":peaks[1]});
+    }
+    println!("{}", report);
     Ok(())
 }
 
 struct Player {
     package: Package,
     game: BundlePlayer,
+    data_dir: PathBuf,
+    checkpoint: Option<NativeCheckpoint>,
+    checkpoint_opened: bool,
+    saved: Option<serde_json::Value>,
+    restoring: bool,
     surface: Option<DesktopSurface>,
     audio: Option<AudioOutput>,
     next: Instant,
     pending: bool,
-    keys: BTreeSet<KeyCode>,
+    bindings: Option<NativeBindings>,
+    legacy_actions: bool,
+    keys: BTreeSet<String>,
     actions: Vec<String>,
     pointers: VecDeque<Pointer>,
     #[cfg(target_os = "ios")]
@@ -266,26 +396,14 @@ impl Player {
         let insets = ios_insets(surface.window());
         #[cfg(not(target_os = "ios"))]
         let insets = [0; 4];
-        let axis = |positive, alternate, negative, opposite| {
-            f32::from(self.keys.contains(&positive) || self.keys.contains(&alternate))
-                - f32::from(self.keys.contains(&negative) || self.keys.contains(&opposite))
-        };
         Input {
+            saved: self.saved.take(),
             actions: std::mem::take(&mut self.actions),
-            movement: [
-                axis(
-                    KeyCode::KeyD,
-                    KeyCode::ArrowRight,
-                    KeyCode::KeyA,
-                    KeyCode::ArrowLeft,
-                ),
-                axis(
-                    KeyCode::KeyW,
-                    KeyCode::ArrowUp,
-                    KeyCode::KeyS,
-                    KeyCode::ArrowDown,
-                ),
-            ],
+            movement: self
+                .bindings
+                .as_ref()
+                .map(|bindings| bindings.movement(&self.keys))
+                .unwrap_or([0., 0.]),
             look: std::mem::take(&mut self.look),
             pointer: self.pointers.pop_front(),
             viewport: Some(Viewport {
@@ -323,20 +441,38 @@ impl Player {
         let Some(game) = self.game.session() else {
             return Ok(());
         };
+        if self.bindings.is_none() {
+            self.bindings = Some(NativeBindings::new(
+                game.project.manifest.input.as_ref(),
+                &game.project.manifest.actions,
+            )?);
+            self.legacy_actions = game.project.manifest.input.is_none();
+        }
+        if !self.checkpoint_opened {
+            self.checkpoint =
+                NativeCheckpoint::open(&self.data_dir, game.project.manifest.save_id.as_deref())?;
+            self.saved = self
+                .checkpoint
+                .as_mut()
+                .and_then(NativeCheckpoint::take_loaded);
+            self.restoring = self.saved.is_some();
+            self.checkpoint_opened = true;
+        }
+        if advanced && self.restoring && self.saved.is_none() {
+            self.restoring = false;
+        }
+        if self.restoring {
+            return Ok(());
+        }
         if advanced
-            && let Some(audio) = &self.audio
-            && let Some(bytes) = game
-                .frame
-                .sound
-                .as_deref()
-                .and_then(|id| game.assets.payload(id))
+            && self.saved.is_none()
+            && let Some(payload) = &game.frame.checkpoint
+            && let Some(checkpoint) = &mut self.checkpoint
         {
-            let result = if let Some(playback) = game.frame.sound_playback {
-                audio.play_wav_with_pitch(bytes, playback.gain, 0., playback.pitch)
-            } else {
-                audio.play_wav(bytes, 1., 0.)
-            };
-            if let Err(error) = result {
+            checkpoint.save(payload)?;
+        }
+        if advanced && let Some(audio) = &mut self.audio {
+            if let Err(error) = rgine_render::native_audio::submit(audio, game) {
                 eprintln!("Audio cue unavailable: {error}");
             }
         }
@@ -444,29 +580,35 @@ impl ApplicationHandler for Player {
             } => self.capture(!self.captured),
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
+                    let physical = format!("{code:?}");
                     if event.state.is_pressed() {
-                        self.keys.insert(code);
+                        self.keys.insert(physical.clone());
                     } else {
-                        self.keys.remove(&code);
+                        self.keys.remove(&physical);
                     }
                     if event.state.is_pressed() && !event.repeat {
-                        match code {
-                            KeyCode::Escape => self.capture(false),
-                            KeyCode::Enter => self.action("start"),
-                            KeyCode::Space => self.action("jump"),
-                            KeyCode::KeyE => {
-                                self.action("inspect");
-                                self.action("interact");
-                            }
-                            KeyCode::KeyR => {
-                                self.action("restart");
-                                self.action("retry");
-                            }
-                            KeyCode::ArrowLeft => self.action("ArrowLeft"),
-                            _ => {
-                                if let Key::Character(text) = event.logical_key {
-                                    self.action(text.as_str());
+                        if code == KeyCode::Escape {
+                            self.capture(false);
+                        }
+                        let mapped = self
+                            .bindings
+                            .as_ref()
+                            .and_then(|bindings| bindings.action(&physical))
+                            .map(str::to_owned);
+                        if let Some(action) = &mapped {
+                            self.action(action);
+                        }
+                        if self.legacy_actions {
+                            match code {
+                                KeyCode::KeyE => self.action("interact"),
+                                KeyCode::KeyR => self.action("retry"),
+                                KeyCode::ArrowLeft => self.action("ArrowLeft"),
+                                _ if mapped.is_none() => {
+                                    if let Key::Character(text) = event.logical_key {
+                                        self.action(text.as_str());
+                                    }
                                 }
+                                _ => {}
                             }
                         }
                     }
