@@ -328,13 +328,14 @@ impl Batch {
         batch.upload_bytes = 0;
         let view = [game.frame.viewport.width, game.frame.viewport.height];
         let tilemap = scene.tilemap.as_ref().zip(game.tilemap());
+        let particle_count = game.particle_stats().map_or(0, |stats| stats.active);
         if let (Some(lighting), Some(config)) = (&mut batch.lighting, &scene.lighting_2d) {
             let offset = game
                 .tilemap()
                 .map_or([0, 0], rgine_runtime::TilemapState::offset);
             lighting.update(&renderer.queue, config, view, offset);
         }
-        if let Some((_, tiles)) = tilemap {
+        if let Some((_, tiles)) = tilemap.filter(|_| particle_count == 0) {
             if batch.tile_frame.as_ref().is_some_and(|prior| {
                 prior.scene == scene.id
                     && prior.revision == game.project.revision
@@ -361,7 +362,7 @@ impl Batch {
         }
         batch.vertices.clear();
         batch.runs.clear();
-        let mut quad = |[u, v, tw, th]: [i32; 4], [x, y, w, h]: [i32; 4], lit: bool| {
+        let mut quad = |[u, v, tw, th]: [i32; 4], [x, y, w, h]: [f32; 4], lit: bool| {
             if batch.lighting.is_some() {
                 let start = batch.vertices.len() as u32;
                 if let Some(run) = batch.runs.last_mut().filter(|run| run.lit == lit) {
@@ -375,8 +376,8 @@ impl Batch {
             }
             for (s, t) in [(0., 0.), (1., 0.), (0., 1.), (0., 1.), (1., 0.), (1., 1.)] {
                 batch.vertices.push([
-                    2. * (x as f32 + s * w as f32) / view[0] as f32 - 1.,
-                    1. - 2. * (y as f32 + t * h as f32) / view[1] as f32,
+                    2. * (x + s * w) / view[0] as f32 - 1.,
+                    1. - 2. * (y + t * h) / view[1] as f32,
                     (u as f32 + s * tw as f32) / scene.atlas_size[0] as f32,
                     (v as f32 + t * th as f32) / scene.atlas_size[1] as f32,
                 ]);
@@ -388,7 +389,7 @@ impl Batch {
                 rgine_runtime::TilePhase::Background,
                 scene.atlas_size,
                 view,
-                &mut quad,
+                |sprite, rect, lit| quad(sprite, rect.map(|n| n as f32), lit),
             );
         }
         let light_sprites = scene
@@ -396,7 +397,12 @@ impl Batch {
             .as_ref()
             .is_some_and(|lighting| lighting.sprites);
         for &[u, v, w, h, x, y] in &game.frame.sprites {
-            quad([u, v, w, h], [x, y, w, h], light_sprites);
+            quad([u, v, w, h], [x, y, w, h].map(|n| n as f32), light_sprites);
+        }
+        for particle in game.particles() {
+            let [x, y] = particle.position;
+            let size = particle.size;
+            quad(particle.sprite, [x, y, size, size], particle.lit);
         }
         if let Some((map, tiles)) = tilemap {
             tiles.visible(
@@ -404,11 +410,11 @@ impl Batch {
                 rgine_runtime::TilePhase::Foreground,
                 scene.atlas_size,
                 view,
-                quad,
+                |sprite, rect, lit| quad(sprite, rect.map(|n| n as f32), lit),
             );
         }
         let count = batch.vertices.len() / 6;
-        batch.tiles = count - game.frame.sprites.len();
+        batch.tiles = count - game.frame.sprites.len() - particle_count;
         if count as u64 * 96 > batch.buffer.size() {
             batch.buffer = Self::allocate(&renderer.device, count);
         }
@@ -451,6 +457,19 @@ mod tests {
     use rgine_runtime::{Input, Project, Session, Viewport};
     use serde_json::json;
     use std::io::Cursor;
+
+    fn capture_pixels(game: &Session) -> Result<Vec<u8>> {
+        let image = capture(game)?;
+        let mut reader = png::Decoder::new(Cursor::new(image.png)).read_info()?;
+        let mut pixels = vec![0; reader.output_buffer_size().expect("fixture size")];
+        reader.next_frame(&mut pixels)?;
+        Ok(pixels)
+    }
+
+    fn pixel(image: &[u8], x: usize, y: usize) -> [u8; 4] {
+        let start = (y * 160 + x) * 4;
+        image[start..start + 4].try_into().expect("fixture pixel")
+    }
 
     #[test]
     #[ignore = "requires an offscreen graphics adapter"]
@@ -498,17 +517,6 @@ path="atlas.png"
             })?,
             1,
         )?;
-        let read = |game: &Session| -> Result<Vec<u8>> {
-            let image = capture(game)?;
-            let mut reader = png::Decoder::new(Cursor::new(image.png)).read_info()?;
-            let mut pixels = vec![0; reader.output_buffer_size().expect("fixture size")];
-            reader.next_frame(&mut pixels)?;
-            Ok(pixels)
-        };
-        let pixel = |image: &[u8], x: usize, y: usize| -> [u8; 4] {
-            let start = (y * 160 + x) * 4;
-            image[start..start + 4].try_into().expect("fixture pixel")
-        };
         game.step(&Input {
             viewport: Some(Viewport {
                 width: 160,
@@ -517,7 +525,7 @@ path="atlas.png"
             }),
             ..Default::default()
         })?;
-        let image = read(&game)?;
+        let image = capture_pixels(&game)?;
         let lit = pixel(&image, 12, 12);
         assert!(
             lit[0] > 240 && (65..=75).contains(&lit[1]) && lit[1] == lit[2],
@@ -530,10 +538,90 @@ path="atlas.png"
             actions: vec!["scroll".into()],
             ..Default::default()
         })?;
-        let moved = read(&game)?;
+        let moved = capture_pixels(&game)?;
         assert_eq!(pixel(&moved, 52, 12), lit);
         assert_eq!(pixel(&moved, 70, 12), [255; 4]);
         assert_eq!(pixel(&moved, 12, 12), [0, 0, 0, 255]);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires an offscreen graphics adapter"]
+    fn cpu_particles_draw_between_sprites_and_foreground_tiles() -> Result<()> {
+        let mut atlas = Vec::new();
+        {
+            let colors = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
+            let pixels: Vec<_> = (0..24 * 8).flat_map(|i| colors[(i % 24) / 8]).collect();
+            let mut encoder = png::Encoder::new(&mut atlas, 24, 8);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.write_header()?.write_image_data(&pixels)?;
+        }
+        let scene = json!({
+            "id":"room", "version":1, "script":"room.rhai", "atlas":"atlas", "fixed_camera":true,
+            "lighting_2d":{"ambient":[0.25,0.25,0.25]},
+            "tilemap":{"tile_size":[8,8],"cell_size":[8,8],"chunk_size":1,"layers":[
+                {"id":"front","phase":"foreground","chunks":[{"at":[2,1],"tiles":[3]}]}
+            ]},
+            "particles":{"capacity":2,"emitters":{
+                "lit":{"sprite":[8,0,8,8],"size":[8,8],"lifetime":[1,1],"lit":true},
+                "unlit":{"sprite":[8,0,8,8],"size":[8,8],"lifetime":[1,1]}
+            }}
+        });
+        let mut game = Session::start(
+            Project::read(|path| {
+                Ok(match path {
+                    "game.toml" => br#"version=1
+name="Particle rendering probe"
+description="Engine-owned sprite particle fixture"
+entry="room"
+actions=["burst"]
+[scenes]
+room="room.json"
+[assets.atlas]
+path="atlas.png"
+"#
+                    .to_vec(),
+                    "room.json" => serde_json::to_vec(&scene)?,
+                    "room.rhai" => br#"fn update(s,e) {
+                let bursts = if "burst" in e.input.actions {
+                    [#{emitter:"lit", position:[8,8], count:1},
+                     #{emitter:"unlit", position:[14.5,8], count:1}]
+                } else { [] };
+                #{state:s, sprites:[[0,0,8,8,8,8]], emit_particles:bursts}
+            }"#
+                    .to_vec(),
+                    "atlas.png" => atlas.clone(),
+                    _ => anyhow::bail!("unexpected fixture file"),
+                })
+            })?,
+            1,
+        )?;
+        game.step(&Input {
+            viewport: Some(Viewport {
+                width: 160,
+                height: 120,
+                insets: [0; 4],
+            }),
+            ..Default::default()
+        })?;
+        let initial = capture_pixels(&game)?;
+        assert_eq!(pixel(&initial, 12, 12), [255, 0, 0, 255]);
+        assert_eq!(pixel(&initial, 18, 12), [0, 0, 255, 255]);
+        game.step(&Input {
+            actions: vec!["burst".into()],
+            ..Default::default()
+        })?;
+        let emitted = capture_pixels(&game)?;
+        let lit = pixel(&emitted, 12, 12);
+        assert!(
+            lit[0] == 0 && (132..=142).contains(&lit[1]) && lit[2] == 0,
+            "{lit:?}"
+        );
+        assert_eq!(pixel(&emitted, 15, 12), [0, 255, 0, 255]);
+        assert_eq!(pixel(&emitted, 18, 12), [0, 0, 255, 255]);
+        game.step(&Input::default())?;
+        let expired = capture_pixels(&game)?;
+        assert_eq!(expired, initial);
         Ok(())
     }
 }

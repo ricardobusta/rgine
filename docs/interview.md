@@ -43,6 +43,11 @@ configuration and MCP. User-scriptable pipelines and dedicated graphical
 shader, pipeline and VFX graph editors are out of scope. Choose specific
 algorithms and quality tiers using the pilot and target devices.
 
+**CPU particle scope.** Use the fixed simulation tick and the scene's
+sprite atlas for [2D emitters](architecture.md#cpu-particle-emitters).
+Draw them between script sprites and foreground tiles. Choose particle
+profile limits after measuring representative scenes across target devices.
+
 **Feature priorities.** Runtime character IK, audio cue variation, physical
 gamepad and joystick coverage, keyboard and controller rebinding, and FBX
 import are required. Use configured local Blender for automatic GLB derivation

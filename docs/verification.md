@@ -211,6 +211,29 @@ WebGPU submitted three visible tiles and skipped the distant chunk. Erasing
 the foreground tile left two tiles and one sprite. The updated batch
 uploaded 288 bytes, and the next unchanged draw uploaded zero.
 
+## CPU particles
+
+The CPU replay checks bounded occupancy, overflow and reuse after expiration,
+suspension, seeded motion and invalid bursts. The replay uses both the source
+project and its web-cooked bundle. Run
+`python3 tools/test-next.py m2_12_cpu_particles`.
+
+The offscreen debug probe on arm64 macOS 27.2.1 used Metal at 160 by 120
+pixels. It verified lit and unlit particle colors over script sprites,
+foreground tiles over particles, and restoration of the original pixels
+after expiry. Run `tools/cargo test --locked -p rgine-render
+cpu_particles_draw_between_sprites_and_foreground_tiles -- --ignored`.
+
+The 160 by 120 packaged development probe used a release Wasm host, built
+from the tilemap and lighting baseline with the particle changes, and Chrome
+159.0.8154.113 on the
+same macOS host. It verified those pixels on WebGPU and WebGL2, four added
+triangles for two particles, a stable tile count and zero vertex upload on
+the unchanged idle frame. Run `tools/build-web` and
+`python3 tools/test-next.py m2_12_cpu_particle_rendering`. The probes check
+frame output and upload counters. Particle timings and other devices
+remain unmeasured.
+
 ## Screen-space mesh LOD
 
 The Metal acceptance case keeps the object at the same distance while
