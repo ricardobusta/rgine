@@ -60,6 +60,10 @@ The `m1_4_ios_safe_area_viewport` case installs an engine-owned development
 bundle on a booted iPhone Simulator, presents two frames and checks that the
 reported viewport has positive top and bottom insets within its dimensions.
 The simulator verifies the UIKit-to-runtime path; physical devices remain open.
+The native HUD geometry core covers a safe-area container beside a full-viewport
+sibling, percentage or pixel offsets, portrait and landscape reflow, hit
+regions and rejection of invalid or nested safe areas. It is not yet wired to
+authored HTML, drawing or native pointer routing.
 The iOS surface now converts screen-positioned window geometry through the
 same bounded content-rectangle rule as Android. Synthetic portrait and
 landscape cases cover offsets, negative origins and oversized content. The

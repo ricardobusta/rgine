@@ -80,6 +80,14 @@ geometry, use zero insets for that frame. The installed iOS Simulator app
 passed after this conversion change. Confirm rotation and system-bar updates
 on hardware.
 
+**Native HUD layout.** The first shared geometry stage treats a safe-area
+container as fixed to the platform's inset rectangle; siblings retain the
+full viewport and child offsets use their containing rectangle. The same
+placed rectangles serve pointer hit testing. HTML/CSS parsing, text and image
+compositing, and input routing must use this geometry before claiming native
+HUD support. Compare the native result with the browser HUD in portrait and
+landscape and keep a full-bleed sibling in the acceptance fixture.
+
 **Native checkpoints.** Use the existing `save_id` as the stable storage
 identity. The native player writes complete version-one checkpoints to SQLite
 in the platform app data directory and refuses unsupported records before a
