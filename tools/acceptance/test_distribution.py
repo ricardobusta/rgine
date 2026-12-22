@@ -779,7 +779,13 @@ max_uncompressed_bytes = 1
 
     def test_m1_4_ios_safe_area_viewport(self):
         self.manifest = f'save_id = "rgine.safe-area-{uuid.uuid4().hex}"\n' + self.manifest
+        self.manifest += '\n[assets.ui-stage]\npath = "hud.html"\n'
         self.write()
+        (self.root / "hud.html").write_text(
+            '<div class="bleed" style="position:absolute;inset:0;background:#123"></div>'
+            '<section data-safe-area><button data-action="begin" '
+            'style="position:absolute;right:24px;bottom:24px;width:80px;height:48px">'
+            'Begin</button></section>', encoding="utf8")
         app = self.root / ".rgine/builds/safe-area.app"
         self.invoke("export", "--development", "--target", "ios", "--output", app)
         bundle = plistlib.loads((app / "Info.plist").read_bytes())["CFBundleIdentifier"]
@@ -810,6 +816,15 @@ max_uncompressed_bytes = 1
             self.assertGreater(bottom, 0)
             self.assertLess(top + bottom, viewport["height"])
             self.assertLess(left + right, viewport["width"])
+            hud = reports[0]["hudLayout"]
+            self.assertEqual(hud["0"], [0, 0, viewport["width"], viewport["height"]])
+            self.assertEqual(hud["1"], [left, top,
+                                         viewport["width"] - left - right,
+                                         viewport["height"] - top - bottom])
+            button = hud["1.0"]
+            self.assertEqual(button, [hud["1"][0] + hud["1"][2] - 104,
+                                      hud["1"][1] + hud["1"][3] - 72, 80, 48])
+            self.assertEqual(reports[0]["hudActions"], {"1.0": "begin"})
         finally:
             subprocess.run([*simctl, "uninstall", device, bundle],
                            capture_output=True, text=True, timeout=45)

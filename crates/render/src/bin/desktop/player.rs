@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use rgine_render::{
     DesktopSurface, native_checkpoint::NativeCheckpoint, native_input::NativeBindings,
+    ui_html::HudDocument,
 };
 use rgine_runtime::{
     AudioMixer, AudioOutput, BundlePlayer, Input, Lifecycle, Pointer, PointerPhase, StreamIndex,
@@ -9,7 +10,7 @@ use rgine_runtime::{
 use serde::Deserialize;
 use serde_json::json;
 use std::{
-    collections::{BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     fs,
     path::PathBuf,
     sync::Arc,
@@ -24,9 +25,6 @@ use winit::{
     keyboard::{Key, KeyCode, PhysicalKey},
     window::{CursorGrabMode, Window, WindowId},
 };
-
-#[cfg(target_os = "ios")]
-use std::collections::BTreeMap;
 
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / rgine_runtime::TICK_RATE as u64);
 
@@ -144,6 +142,8 @@ pub fn run() -> Result<()> {
         next: Instant::now(),
         pending: false,
         bindings: None,
+        hud_scene: None,
+        hud: None,
         legacy_actions: false,
         keys: BTreeSet::new(),
         actions: Vec::new(),
@@ -270,6 +270,8 @@ struct Player {
     next: Instant,
     pending: bool,
     bindings: Option<NativeBindings>,
+    hud_scene: Option<String>,
+    hud: Option<HudDocument>,
     legacy_actions: bool,
     keys: BTreeSet<String>,
     actions: Vec<String>,
@@ -438,6 +440,15 @@ impl Player {
         let Some(game) = self.game.session() else {
             return Ok(());
         };
+        if self.hud_scene.as_deref() != Some(game.frame.scene.as_str()) {
+            let id = format!("ui-{}", game.frame.scene);
+            self.hud = game
+                .assets
+                .payload(&id)
+                .map(|bytes| HudDocument::parse(bytes, &game.project.manifest.actions))
+                .transpose()?;
+            self.hud_scene = Some(game.frame.scene.clone());
+        }
         if self.bindings.is_none() {
             self.bindings = Some(NativeBindings::new(
                 game.project.manifest.input.as_ref(),
@@ -478,11 +489,33 @@ impl Player {
             self.presented = self.presented.saturating_add(1);
         }
         if self.frame_limit != 0 && self.presented == self.frame_limit {
+            let placed = self
+                .hud
+                .as_ref()
+                .map(|hud| {
+                    let size = surface.size();
+                    hud.layout(Viewport {
+                        width: size.width.max(1),
+                        height: size.height.max(1),
+                        insets: surface.safe_insets(),
+                    })
+                })
+                .transpose()?;
+            let mut hud_layout = BTreeMap::new();
+            let mut hud_actions = BTreeMap::new();
+            if let Some(placed) = placed {
+                for node in placed.nodes {
+                    if let Some(action) = node.action {
+                        hud_actions.insert(node.id.clone(), action);
+                    }
+                    hud_layout.insert(node.id, node.rect.as_array());
+                }
+            }
             println!(
                 "{}",
                 json!({"revision":self.package.revision,"backend":surface.backend,"adapter":surface.adapter,
                 "presentedFrames":self.presented,"scene":game.frame.scene,"tick":game.frame.tick,
-                "viewport":game.frame.viewport})
+                "viewport":game.frame.viewport,"hudLayout":hud_layout,"hudActions":hud_actions})
             );
             if cfg!(target_os = "ios") {
                 // UIKit does not return from its main loop. Exit only for the explicit smoke probe.
