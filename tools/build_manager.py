@@ -19,9 +19,10 @@ MAX_INDEX = 8 * 1024 * 1024
 WEB_FILES = {"index.html", "project.json", "player.js", "rgine_render_bg.wasm"}
 TARGET_LABELS = {
     "web-static": "Web", "itch-html5-zip": "itch.io ZIP", "macos": "macOS",
-    "linux": "Linux", "windows": "Windows",
+    "linux": "Linux", "windows": "Windows", "android": "Android", "ios": "iOS Simulator",
 }
 NATIVE_LAYOUTS = {
+    "ios": ("Resources/project.json", "rgine-player"),
     "macos": ("Contents/Resources/project.json", "Contents/MacOS/rgine-player"),
     "linux": ("share/rgine/project.json", "bin/rgine-player"),
     "windows": ("share/rgine/project.json", "bin/rgine-player.exe"),
@@ -110,6 +111,8 @@ def mac_architectures(executable):
 def compatibility(target, index, entrypoint):
     if target in {"web-static", "itch-html5-zip"}:
         return True, ""
+    if target == "ios":
+        return False, "Install with xcrun simctl on macOS"
     current = {"Darwin": "macos", "Linux": "linux", "Windows": "windows"}.get(platform.system())
     if target != current:
         return False, "Different operating system"
@@ -175,7 +178,7 @@ def build_project(cli, project, profile, target, mode, harden, encrypt, override
     if profile:
         options = ("--target", target) if target else ()
         return invoke(cli, project, "build", "--profile", profile, *options, override=override)
-    extension = {"macos": ".app", "itch-html5-zip": ".zip"}.get(target, "")
+    extension = {"macos": ".app", "ios": ".app", "itch-html5-zip": ".zip"}.get(target, "")
     output = project / ".rgine/builds" / f"custom-{target}-{uuid4().hex[:12]}{extension}"
     web = target in {"web-static", "itch-html5-zip"}
     options = ["export", "--target", "web" if web else target, "--output", str(output)]

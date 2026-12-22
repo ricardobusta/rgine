@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 platform=${1:-}
 shift
 case "$(uname -s):$platform" in
-    Darwin:macos|Linux:linux) executable=rgine-player ;;
+    Darwin:ios|Darwin:macos|Linux:linux) executable=rgine-player ;;
     MINGW*:windows|MSYS*:windows) executable=rgine-player.exe ;;
     *) echo "build the $platform player on its target OS" >&2; exit 2 ;;
 esac
@@ -33,6 +33,15 @@ flags=${CARGO_ENCODED_RUSTFLAGS:-$(printf '%s' "${RUSTFLAGS:-}" | tr ' ' '\037')
 export CARGO_ENCODED_RUSTFLAGS="${flags:+$flags$separator}--remap-path-prefix=$PWD=/engine${separator}--remap-path-prefix=$registry=/cargo"
 player_features="desktop-player${features:+,$features}"
 triple=$(tools/cargo -vV | awk '/^host: / { print $2 }')
+if [ "$platform" = ios ]; then
+    case "$triple" in
+        aarch64-apple-darwin) triple=aarch64-apple-ios-sim ;;
+        x86_64-apple-darwin) triple=x86_64-apple-ios ;;
+        *) echo "unsupported iOS Simulator host architecture" >&2; exit 2 ;;
+    esac
+    export SDKROOT="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+    export IPHONEOS_DEPLOYMENT_TARGET=15.0
+fi
 case "$triple" in
     *-pc-windows-msvc)
         export CARGO_ENCODED_RUSTFLAGS="$CARGO_ENCODED_RUSTFLAGS${separator}-Ctarget-feature=+crt-static"
@@ -41,7 +50,7 @@ esac
 tools/cargo build --locked --release --target "$triple" -p rgine-render --bin rgine-player --features "$player_features"
 cp "target/$triple/release/$executable" "$host/$executable"
 python3 tools/licenses.py "$host/NOTICES.txt" "$player_features" "$triple"
-if [ -n "$before" ] && [ "$before" = "$(clean_commit || true)" ]; then
+if [ "$platform" != ios ] && [ -n "$before" ] && [ "$before" = "$(clean_commit || true)" ]; then
     hashes=$(git hash-object --no-filters -- "$host/$executable" "$host/NOTICES.txt")
     printf '%s\n%s\n%s\n' "$before" "$features" "$hashes" > "$receipt"
 fi

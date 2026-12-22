@@ -93,7 +93,9 @@ def exercise(server, root):
         return
     assert "project_read_source" in capabilities["operations"]
     assert capabilities["exportTargets"] == ["web-static", "itch-html5-zip"] + (
-        {"darwin": ["macos"], "linux": ["linux"], "win32": ["windows"]}.get(sys.platform, []))
+        {"darwin": ["macos", "ios"], "linux": ["linux"], "win32": ["windows"]}.get(sys.platform, []))
+    assert set(capabilities["pendingExportTargets"]) == {"android"}
+    assert set(capabilities["pendingExportTargets"]).isdisjoint(capabilities["exportTargets"])
     assert "asset_cook" in capabilities["operations"]
     assert "target" in tools["asset_cook"]["required"]
     assert "android_device" in capabilities["operations"]

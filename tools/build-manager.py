@@ -141,7 +141,10 @@ def desktop(cli, project, allow_override):
     def update_options(reset_target=False):
         nonlocal custom_mode
         profile = model["profiles"].get(profile_value.get())
-        target_ids = profile["targets"] if profile else manager.TARGET_LABELS
+        pending = set(model.get("pendingExportTargets", ()))
+        target_ids = (profile["targets"] if profile else
+                      [key for key in manager.TARGET_LABELS
+                       if key not in pending and (key != "ios" or sys.platform == "darwin")])
         labels = [manager.TARGET_LABELS[key] for key in target_ids]
         if profile:
             labels.insert(0, "All targets")
@@ -155,6 +158,14 @@ def desktop(cli, project, allow_override):
         else:
             custom_mode = mode_value.get()
         target = target_for_label.get(target_value.get())
+        pending_selection = pending.intersection([target] if target else target_ids)
+        includes_ios = target == "ios" or target is None and "ios" in target_ids
+        ios_problem = ""
+        if includes_ios:
+            if sys.platform != "darwin":
+                ios_problem = "iOS Simulator packaging requires macOS with Xcode."
+            elif mode_value.get() != "development":
+                ios_problem = "iOS Simulator packaging requires development mode."
         web = target in {"web-static", "itch-html5-zip"}
         for widget in (profiles, targets):
             widget.configure(state="disabled" if running else "readonly")
@@ -169,7 +180,7 @@ def desktop(cli, project, allow_override):
             harden_value.set(options.get("harden", False))
             encrypt_value.set(options.get("encrypt_assets", False))
             inspector_value.set(options.get("inspector", False))
-            flagged = []
+            flagged = [ios_problem] if ios_problem else []
             for key in target_ids:
                 if target and key != target:
                     continue
@@ -178,16 +189,19 @@ def desktop(cli, project, allow_override):
                           ("encrypt_assets", "encrypted media"), ("inspector", "scene inspector")) if flags.get(field)]
                 if active:
                     flagged.append(f"{manager.TARGET_LABELS[key]} · {', '.join(active)}")
+            if pending_selection:
+                names = ", ".join(manager.TARGET_LABELS[key] for key in target_ids if key in pending_selection)
+                flagged.append(f"Packaging pending for {names}.")
             protection_value.set("   ".join(flagged))
         else:
-            protection_value.set("")
+            protection_value.set(ios_problem)
             if not web or reset_target:
                 harden_value.set(False)
                 encrypt_value.set(False)
             if not debug or reset_target:
                 inspector_value.set(False)
-        for widget in (build_button, refresh_button):
-            widget.configure(state="normal" if project and not running else "disabled")
+        build_button.configure(state="normal" if project and not running and not pending_selection and not ios_problem else "disabled")
+        refresh_button.configure(state="normal" if project and not running else "disabled")
         open_button.configure(state="disabled" if running else "normal")
         update_run()
 

@@ -21,7 +21,7 @@ impl DesktopSurface {
                 ),
             };
         }
-        let backend = if cfg!(target_os = "macos") {
+        let backend = if cfg!(any(target_os = "macos", target_os = "ios")) {
             wgpu::Backends::METAL
         } else {
             wgpu::Backends::VULKAN
@@ -39,11 +39,11 @@ impl DesktopSurface {
             compatible_surface: Some(&surface),
             ..Default::default()
         }))?;
-        let extent = window.inner_size();
+        let extent = surface_size(window);
         let (width, height) = (extent.width.max(1), extent.height.max(1));
         let mut config = surface
             .get_default_config(&adapter, width, height)
-            .ok_or_else(|| anyhow::anyhow!("no compatible desktop surface format"))?;
+            .ok_or_else(|| anyhow::anyhow!("no compatible native surface format"))?;
         config.present_mode = wgpu::PresentMode::Fifo;
         let size = wgpu::Extent3d {
             width,
@@ -67,8 +67,12 @@ impl DesktopSurface {
         &self.window
     }
 
+    pub fn size(&self) -> winit::dpi::PhysicalSize<u32> {
+        surface_size(&self.window)
+    }
+
     pub fn draw(&mut self, game: &Session) -> Result<bool> {
-        let extent = self.window.inner_size();
+        let extent = self.size();
         if extent.width == 0 || extent.height == 0 {
             return Ok(false);
         }
@@ -102,5 +106,13 @@ impl DesktopSurface {
         };
         self.renderer.size = size;
         self.renderer.depth = Renderer::make_depth(&self.renderer.device, size);
+    }
+}
+
+fn surface_size(window: &Window) -> winit::dpi::PhysicalSize<u32> {
+    if cfg!(target_os = "ios") {
+        window.outer_size()
+    } else {
+        window.inner_size()
     }
 }

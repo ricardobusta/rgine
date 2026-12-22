@@ -12,6 +12,7 @@ use std::{
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum DesktopTarget {
     Macos,
+    Ios,
     Linux,
     Windows,
 }
@@ -20,6 +21,7 @@ impl DesktopTarget {
     pub fn name(self) -> &'static str {
         match self {
             Self::Macos => "macos",
+            Self::Ios => "ios",
             Self::Linux => "linux",
             Self::Windows => "windows",
         }
@@ -28,6 +30,7 @@ impl DesktopTarget {
     fn label(self) -> &'static str {
         match self {
             Self::Macos => "macOS",
+            Self::Ios => "iOS Simulator",
             Self::Linux => "Linux",
             Self::Windows => "Windows",
         }
@@ -51,12 +54,19 @@ impl DesktopTarget {
 
     fn layout(self, root: &Path, output: &Path) -> (PathBuf, PathBuf, Option<PathBuf>) {
         match self {
-            Self::Macos => {
+            Self::Macos | Self::Ios => {
                 let app = if output.extension().is_some_and(|ext| ext == "app") {
                     root.to_owned()
                 } else {
                     root.join("Game.app")
                 };
+                if self == Self::Ios {
+                    return (
+                        app.join(self.executable()),
+                        app.join("Resources"),
+                        Some(app.join("Info.plist")),
+                    );
+                }
                 let contents = app.join("Contents");
                 (
                     contents.join("MacOS/rgine-player"),
@@ -75,6 +85,7 @@ impl DesktopTarget {
     fn cook_target(self) -> CookTarget {
         match self {
             Self::Macos => CookTarget::Macos,
+            Self::Ios => CookTarget::Ios,
             Self::Linux => CookTarget::Linux,
             Self::Windows => CookTarget::Windows,
         }
@@ -136,15 +147,25 @@ impl DesktopBuild<'_> {
         if !development {
             export::verify_host_contents(&host, &[program.clone(), notices], engine, features)?;
         }
+        let ios = if target == DesktopTarget::Ios {
+            Some(ios_simulator_info(&program)?)
+        } else {
+            None
+        };
         let architecture = match target {
             DesktopTarget::Macos => None,
+            DesktopTarget::Ios => ios.as_ref().map(|(arch, _)| *arch),
             DesktopTarget::Linux => Some(linux_architecture(&program)?),
             DesktopTarget::Windows => Some(windows_architecture(&program)?),
         };
         if let Some(plist) = plist {
             fs::write(
                 plist,
-                info_plist(&bundle.manifest.name, bundle.manifest.save_id.as_deref()),
+                info_plist(
+                    &bundle.manifest.name,
+                    bundle.manifest.save_id.as_deref(),
+                    ios.as_ref().map(|(_, minimum)| minimum.as_str()),
+                ),
             )?;
         }
         let mut files = BTreeMap::new();
@@ -167,6 +188,10 @@ impl DesktopBuild<'_> {
         "name":bundle.manifest.name,"files":files,"grids":bundle.stream["grids"],
         "materialGrids":bundle.stream["materialGrids"],"buildProfile":profile,
         "engine":export::artifact_engine(engine)});
+        if let Some((_, minimum)) = &ios {
+            index["platform"] = json!("ios-simulator");
+            index["minimumOsVersion"] = json!(minimum);
+        }
         if let Some(name) = profile_name {
             index["buildProfileName"] = json!(name);
         }
@@ -198,6 +223,10 @@ impl DesktopBuild<'_> {
         let mut report = json!({"target":target.name(),"targetArch":architecture,"revision":project.revision,"path":output,
         "entrypoint":entry,"buildProfile":profile,"packageFiles":entries.len(),
         "uncompressedBytes":size,"engine":engine,"cook":bundle.report});
+        if let Some((_, minimum)) = ios {
+            report["platform"] = json!("ios-simulator");
+            report["minimumOsVersion"] = json!(minimum);
+        }
         if let Some(limit) = limit {
             report["maxUncompressedBytes"] = json!(limit);
         }
@@ -258,13 +287,70 @@ fn linux_architecture(path: &Path) -> Result<&'static str> {
     }
 }
 
-fn info_plist(name: &str, save_id: Option<&str>) -> String {
+fn ios_simulator_info(path: &Path) -> Result<(&'static str, String)> {
+    let mut header = [0; 16];
+    fs::File::open(path)?
+        .read_exact(&mut header)
+        .context("read iOS Simulator Mach-O header")?;
+    ensure!(
+        header[..4] == [0xcf, 0xfa, 0xed, 0xfe] && header[12..16] == [2, 0, 0, 0],
+        "iOS Simulator runtime must be a 64-bit Mach-O executable"
+    );
+    let architecture = match header[4..8] {
+        [12, 0, 0, 1] => "aarch64",
+        [7, 0, 0, 1] => "x86_64",
+        _ => anyhow::bail!("unsupported iOS Simulator Mach-O architecture"),
+    };
+    let build = std::process::Command::new("xcrun")
+        .args(["vtool", "-show-build"])
+        .arg(path)
+        .output()
+        .context("inspect iOS Simulator player with Xcode vtool")?;
+    ensure!(
+        build.status.success(),
+        "Xcode vtool could not inspect the iOS Simulator player: {}",
+        String::from_utf8_lossy(&build.stderr).trim()
+    );
+    let build = std::str::from_utf8(&build.stdout)?;
+    ensure!(
+        build
+            .lines()
+            .any(|line| line.trim() == "platform IOSSIMULATOR"),
+        "iOS export requires an executable linked for the iOS Simulator"
+    );
+    let minimum = build
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("minos "))
+        .filter(|version| {
+            version.contains('.') && version.split('.').all(|part| part.parse::<u16>().is_ok())
+        })
+        .context("iOS Simulator executable has no valid minimum OS version")?;
+    Ok((architecture, minimum.to_owned()))
+}
+
+fn info_plist(name: &str, save_id: Option<&str>, ios_minimum: Option<&str>) -> String {
     let display = name
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;");
     let identity = blake3::hash(save_id.unwrap_or(name).as_bytes()).to_hex();
     let version = env!("CARGO_PKG_VERSION");
+    let platform = if let Some(minimum) = ios_minimum {
+        format!(
+            r#"<key>CFBundleSupportedPlatforms</key><array><string>iPhoneSimulator</string></array>
+<key>DTPlatformName</key><string>iphonesimulator</string>
+<key>MinimumOSVersion</key><string>{minimum}</string>
+<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+<key>UILaunchScreen</key><dict/>
+<key>UISupportedInterfaceOrientations</key><array>
+<string>UIInterfaceOrientationPortrait</string>
+<string>UIInterfaceOrientationLandscapeLeft</string>
+<string>UIInterfaceOrientationLandscapeRight</string>
+</array>"#
+        )
+    } else {
+        "<key>NSHighResolutionCapable</key><true/>".to_owned()
+    };
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -275,7 +361,7 @@ fn info_plist(name: &str, save_id: Option<&str>) -> String {
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>{version}</string>
 <key>CFBundleShortVersionString</key><string>{version}</string>
-<key>NSHighResolutionCapable</key><true/>
+{platform}
 </dict></plist>
 "#
     )
