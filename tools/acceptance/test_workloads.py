@@ -1,11 +1,38 @@
 """Production sample acceptance, including lifecycle, data upgrades and scale."""
 import json
 import subprocess
+import struct
+import zlib
 
 from project import ProjectCase, ROOT
 
 
 class Workloads(ProjectCase):
+    def test_m1_4_native_capture_hud(self):
+        self.manifest += '\n[assets.ui-stage]\npath = "hud.html"\n'
+        self.scene["required"] = ["ui-stage"]
+        self.write()
+        (self.root / "hud.html").write_text(
+            '<div style="position:absolute;inset:0;background:#0000ff"></div>',
+            encoding="utf8",
+        )
+        output = self.root / ".rgine/captures/hud.png"
+        self.invoke("capture", "--output", output)
+        data = output.read_bytes()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        offset = 8
+        compressed = bytearray()
+        while offset < len(data):
+            length = struct.unpack_from(">I", data, offset)[0]
+            kind = data[offset + 4:offset + 8]
+            if kind == b"IDAT":
+                compressed.extend(data[offset + 8:offset + 8 + length])
+            offset += length + 12
+        self.assertTrue(compressed)
+        # The first pixel of the first PNG scanline has no left or upper
+        # predictor, regardless of which PNG row filter the encoder chose.
+        self.assertEqual(zlib.decompress(compressed)[1:5], bytes((0, 0, 255, 255)))
+
     def protect_save(self, failure):
         self.copy_project("samples/target-run")
         out = self.root / ".rgine/builds/recovery"

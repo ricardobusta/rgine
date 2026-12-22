@@ -100,6 +100,14 @@ text and image drawing, richer controls and physical touch confirmation are
 still needed. Keep unsupported layout explicit until the same authored HUD can
 be seen and activated on both native and browser hosts.
 
+The browser export should present the engine viewport through its canvas and
+draw UI through the engine's shared layout and compositor. HTML and CSS are
+authoring inputs, not a separately displayed browser overlay. Offscreen CLI
+and MCP captures should include that same HUD. The current capture milestone
+uses the native solid-color subset; the browser still uses DOM UI and further
+layout, text, image and interaction work is needed before the target views can
+be considered equivalent.
+
 **Native checkpoints.** Use the existing `save_id` as the stable storage
 identity. The native player writes complete version-one checkpoints to SQLite
 in the platform app data directory and refuses unsupported records before a

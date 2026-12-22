@@ -45,16 +45,7 @@ mod shadow;
 mod sprites;
 pub mod ui_html;
 pub mod ui_layout;
-#[cfg(all(
-    any(feature = "desktop-player", feature = "android-player"),
-    any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "linux",
-        target_os = "windows",
-        target_os = "android"
-    )
-))]
+#[cfg(not(target_arch = "wasm32"))]
 mod ui_overlay;
 use reflection::Reflection;
 use shadow::{Caster, ShadowMap};

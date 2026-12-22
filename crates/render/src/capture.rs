@@ -1,4 +1,6 @@
 use super::*;
+use crate::{ui_html::HudDocument, ui_overlay::UiOverlay};
+use anyhow::Context;
 use std::sync::mpsc;
 
 pub struct Capture {
@@ -41,7 +43,24 @@ pub fn capture(game: &Session) -> Result<Capture> {
         usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    let mut encoder = render.draw(game, &target.create_view(&Default::default()), None);
+    let view = target.create_view(&Default::default());
+    let mut encoder = render.draw(game, &view, None);
+    let hud_id = format!("ui-{}", game.frame.scene);
+    if game.project.manifest.assets.contains_key(&hud_id) {
+        let bytes = game
+            .assets
+            .payload(&hud_id)
+            .with_context(|| format!("HUD asset {hud_id} is not resident for capture"))?;
+        let hud = HudDocument::parse(bytes, &game.project.manifest.actions)?
+            .layout(game.frame.viewport)?;
+        UiOverlay::new(&render.device, format).draw(
+            &render.device,
+            &mut encoder,
+            &view,
+            &hud,
+            [width, height],
+        );
+    }
     encoder.copy_texture_to_buffer(
         target.as_image_copy(),
         wgpu::TexelCopyBufferInfo {
