@@ -640,7 +640,17 @@ mod tests {
             ],
         );
         git(&engine, &["add", "."]);
-        git(&engine, &["commit", "-qm", "engine fixture"]);
+        git(
+            &engine,
+            &[
+                "commit",
+                "-q",
+                "-m",
+                "engine fixture",
+                "-m",
+                "Co-authored-by: Rgine Fixture Generator <rgine-fixture@example.invalid>",
+            ],
+        );
         engine
     }
 
@@ -772,7 +782,17 @@ mod tests {
 
         fs::write(engine.join("README.md"), "new revision\n").unwrap();
         git(&engine, &["add", "README.md"]);
-        git(&engine, &["commit", "-qm", "second engine revision"]);
+        git(
+            &engine,
+            &[
+                "commit",
+                "-q",
+                "-m",
+                "second engine revision",
+                "-m",
+                "Co-authored-by: Rgine Fixture Generator <rgine-fixture@example.invalid>",
+            ],
+        );
         assert!(link_fixture(&project, &engine, &cli, false).is_err());
         link_fixture(&project, &engine, &cli, true).unwrap();
         assert_eq!(

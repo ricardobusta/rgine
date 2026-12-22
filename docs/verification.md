@@ -56,6 +56,11 @@ Android player builds with content rectangle forwarding, and synthetic
 portrait and landscape rectangles pass conversion checks. Physical device
 insets and native HUD layout remain open.
 
+The `m1_4_ios_safe_area_viewport` case installs an engine-owned development
+bundle on a booted iPhone Simulator, presents two frames and checks that the
+reported viewport has positive top and bottom insets within its dimensions.
+The simulator verifies the UIKit-to-runtime path; physical devices remain open.
+
 On 2026-12-22, an engine-owned sample exported for the iOS Simulator installed
 and launched on an iPhone 17 Pro simulator running iOS 26.5. A 1206 × 2622
 screen capture showed the scene presented. The initial export failed to install
@@ -441,7 +446,7 @@ The same probe checks actual worker messages, transfer sizes and digests. It can
 
 Run `python3 tools/test-native-stream.py` to compare every authored route across the six cook profiles. On 2026-12-16, all 19 routes matched authored assertion counts and gameplay state on every profile. The local macOS release CLI completed each replay. Media tests check worker affinity, stalled reads, cancellation, queue backpressure, corrupt sources, budget rejection, invalid vertices, recovery, and 100 load/release cycles against eager simulation. `tools/check` and `python3 tools/test-cook.py` exercise contracts and MCP/job reports. Native UI integration and other operating systems remain unverified.
 
-Run `node tools/test-decode.mjs EXTRACTED_MEADOW_DIRECTORY` to compare a worker, a missing worker API and a blocked worker constructor. The [browser sample report](../samples/verdant-walk/report.md#browser-decoding) records event-loop responsiveness and frame equality. Runtime contracts cover budget rejection before decode, stale and malformed results, partial cancellation, both mesh layouts and texture reload. The separate `profile-web.mjs` harness drives the Wasm player directly with synchronous decoding.
+Run `node tools/test-decode.mjs EXTRACTED_MEADOW_DIRECTORY` to compare a worker, a missing worker API and a blocked worker constructor. The [browser sample report](../samples/verdant-walk/report.md#browser-decoding) records event-loop responsiveness and frame equality. Runtime contracts cover budget rejection before decode, stale results, worker vertices with nonfinite values, negative RGB or out-of-range UV, legacy UV rejection, partial cancellation, both mesh layouts and texture reload. The separate `profile-web.mjs` harness drives the Wasm player directly with synchronous decoding.
 
 All nine arcade routes passed native cooked replay for each of the six profile names. For example, `target/release/rgine --project samples/arcade test --scenario kart --target web` read 299,352 bytes during the route. A profile selects data conversion. Device launch, native distribution and platform-specific graphics require separate checks.
 

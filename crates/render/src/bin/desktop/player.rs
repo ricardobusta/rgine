@@ -484,7 +484,8 @@ impl Player {
             println!(
                 "{}",
                 json!({"revision":self.package.revision,"backend":surface.backend,"adapter":surface.adapter,
-                "presentedFrames":self.presented,"scene":game.frame.scene,"tick":game.frame.tick})
+                "presentedFrames":self.presented,"scene":game.frame.scene,"tick":game.frame.tick,
+                "viewport":game.frame.viewport})
             );
             if cfg!(target_os = "ios") {
                 // UIKit does not return from its main loop. Exit only for the explicit smoke probe.
