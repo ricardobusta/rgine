@@ -67,9 +67,11 @@ local development key. Derive a stable application ID from `save_id` when set,
 or the project name otherwise. Add an explicit application ID and release
 credential selection before store export. The AAudio backend sets the current
 development APK floor at API 26. An older Android floor would require another
-audio backend or a separate optional player. Device graphics, audio, save
-paths, safe areas, suspend/resume and signing with project credentials need
-validation.
+audio backend or a separate optional player. The player currently assumes
+Android's window-local content rectangle shares the surface coordinate system;
+confirm the resulting viewport insets after rotation and system-bar changes on
+hardware. Device graphics, audio, save paths, suspend/resume and signing with
+project credentials need validation.
 
 **Native checkpoints.** Use the existing `save_id` as the stable storage
 identity. The native player writes complete version-one checkpoints to SQLite

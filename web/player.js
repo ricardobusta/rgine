@@ -6,6 +6,13 @@ import {openMedia, plaintextAddress, prepare, transfer} from "./stream.js";
 const canvas = document.querySelector("canvas");
 const hud = document.querySelector("main");
 const status = document.querySelector("#status");
+const safeProbe = document.createElement("div");
+safeProbe.setAttribute("aria-hidden", "true");
+safeProbe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;box-sizing:content-box;" +
+    "visibility:hidden;pointer-events:none;overflow:hidden;" +
+    "padding:var(--rgine-safe-top) var(--rgine-safe-right) " +
+    "var(--rgine-safe-bottom) var(--rgine-safe-left)";
+document.body.append(safeProbe);
 const allowedTags = new Set("div section span button strong em br p h1 h2 h3 small label output style".split(" "));
 const allowedAttributes = new Set("style class data-action data-bind data-capture data-release data-visible data-move data-stick data-deadzone data-button data-look data-l10n data-locale data-presentation data-fake-reward data-safe-area aria-label aria-live role".split(" "));
 const fakeRewardStatuses = new Set(["accepted", "confirmed", "cancelled", "closed", "failed", "unavailable"]);
@@ -218,12 +225,18 @@ async function start() {
         const ratio = devicePixelRatio || 1;
         const width = Math.max(1, Math.round(innerWidth * ratio));
         const height = Math.max(1, Math.round(innerHeight * ratio));
-        const layout = JSON.parse(game.presentation(width,height));
+        const style = getComputedStyle(safeProbe);
+        const safe = [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft]
+            .map(value => Math.max(0, Math.round(parseFloat(value) || 0)));
+        if (safe[0] + safe[2] >= innerHeight) safe[0] = safe[2] = 0;
+        if (safe[1] + safe[3] >= innerWidth) safe[1] = safe[3] = 0;
+        const physical = safe.map(value => Math.round(value * ratio));
+        const layout = JSON.parse(game.presentation_with_insets(width, height, ...physical));
         controls.clear();
         canvas.removeAttribute("style");
         pointerScale = layout ? ratio : 1;
         if (layout) {
-            viewport = {width,height};
+            viewport = {width,height,insets:physical};
             canvas.width = layout.viewport.width;
             canvas.height = layout.viewport.height;
             const css = n => (n / ratio) + "px";
@@ -236,7 +249,7 @@ async function start() {
             const scale = Math.min(ratio,2);
             canvas.width = Math.max(1, Math.round(canvas.clientWidth * scale));
             canvas.height = Math.max(1, Math.round(canvas.clientHeight * scale));
-            viewport = {width: canvas.clientWidth, height: canvas.clientHeight};
+            viewport = {width: canvas.clientWidth, height: canvas.clientHeight, insets:safe};
         }
     }
     resize();

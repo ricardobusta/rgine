@@ -422,10 +422,27 @@ harden = true
         original = hud.read_text(encoding="utf8")
         hud.write_text('<div class="bleed" style="position:absolute;inset:0;background:#123"></div>\n'
                        '<div data-safe-area><button data-button="press" data-action="ArrowLeft">Move</button>\n'
-                       + original + '</div>\n', encoding="utf8")
+                       + original + '<output data-bind="safeTop"></output>'
+                       '<output data-bind="safeRight"></output>'
+                       '<output data-bind="safeBottom"></output>'
+                       '<output data-bind="safeLeft"></output></div>\n', encoding="utf8")
+        script = self.root / "board.rhai"
+        script.write_text(script.read_text(encoding="utf8").replace(
+            "    state.centerX = left +",
+            "    state.safeTop = top; state.safeRight = view.insets[1];\n"
+            "    state.safeBottom = view.insets[2]; state.safeLeft = left;\n"
+            "    state.centerX = left +"), encoding="utf8")
         output = self.root / ".rgine/builds/safe-area-probe"
         self.invoke("export", "--development", "--output", output)
         subprocess.run(["node", "tools/test-safe-area.mjs", output], cwd=ROOT,
+                       check=True, timeout=90)
+        manifest = self.root / "game.toml"
+        manifest.write_text(manifest.read_text(encoding="utf8") +
+                            '\n[pixel]\nwidth = 256\nheight = 224\nlock = "expand"\n',
+                            encoding="utf8")
+        output = self.root / ".rgine/builds/safe-area-pixel-probe"
+        self.invoke("export", "--development", "--output", output)
+        subprocess.run(["node", "tools/test-safe-area.mjs", output, "--pixel"], cwd=ROOT,
                        check=True, timeout=90)
 
     def test_m1_3_gpu_texture_and_portable_fallback(self):

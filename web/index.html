@@ -8,9 +8,10 @@
   <style>
     body {margin:0; background:#101216; color:#fff; font:16px system-ui; overflow:hidden}
     canvas {display:block; width:100vw; height:100dvh; touch-action:none}
-    main {position:fixed; inset:0; pointer-events:none;
+    :root {
       --rgine-safe-top:env(safe-area-inset-top,0px);--rgine-safe-right:env(safe-area-inset-right,0px);
       --rgine-safe-bottom:env(safe-area-inset-bottom,0px);--rgine-safe-left:env(safe-area-inset-left,0px)}
+    main {position:fixed; inset:0; pointer-events:none}
     [data-safe-area]{position:fixed!important;box-sizing:border-box;
       top:var(--rgine-safe-top)!important;right:var(--rgine-safe-right)!important;
       bottom:var(--rgine-safe-bottom)!important;left:var(--rgine-safe-left)!important}
