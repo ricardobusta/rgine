@@ -484,23 +484,29 @@ impl Player {
                 eprintln!("Audio cue unavailable: {error}");
             }
         }
+        let placed = self
+            .hud
+            .as_ref()
+            .map(|hud| {
+                let surface = self.surface.as_ref().unwrap();
+                let size = surface.size();
+                hud.layout(Viewport {
+                    width: size.width.max(1),
+                    height: size.height.max(1),
+                    insets: surface.safe_insets(),
+                })
+            })
+            .transpose()?;
         let surface = self.surface.as_mut().unwrap();
-        if surface.draw(game)? {
+        if surface.draw_with_hud(game, placed.as_ref())? {
             self.presented = self.presented.saturating_add(1);
         }
         if self.frame_limit != 0 && self.presented == self.frame_limit {
-            let placed = self
-                .hud
+            let hud_pixels = placed
                 .as_ref()
-                .map(|hud| {
-                    let size = surface.size();
-                    hud.layout(Viewport {
-                        width: size.width.max(1),
-                        height: size.height.max(1),
-                        insets: surface.safe_insets(),
-                    })
-                })
-                .transpose()?;
+                .map(|hud| surface.hud_pixel_samples(game, hud))
+                .transpose()?
+                .unwrap_or_default();
             let mut hud_layout = BTreeMap::new();
             let mut hud_actions = BTreeMap::new();
             if let Some(placed) = placed {
@@ -515,7 +521,8 @@ impl Player {
                 "{}",
                 json!({"revision":self.package.revision,"backend":surface.backend,"adapter":surface.adapter,
                 "presentedFrames":self.presented,"scene":game.frame.scene,"tick":game.frame.tick,
-                "viewport":game.frame.viewport,"hudLayout":hud_layout,"hudActions":hud_actions})
+                "viewport":game.frame.viewport,"hudLayout":hud_layout,"hudActions":hud_actions,
+                "hudPixels":hud_pixels})
             );
             if cfg!(target_os = "ios") {
                 // UIKit does not return from its main loop. Exit only for the explicit smoke probe.

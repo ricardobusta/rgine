@@ -782,9 +782,10 @@ max_uncompressed_bytes = 1
         self.manifest += '\n[assets.ui-stage]\npath = "hud.html"\n'
         self.write()
         (self.root / "hud.html").write_text(
-            '<div class="bleed" style="position:absolute;inset:0;background:#123"></div>'
-            '<section data-safe-area><button data-action="begin" '
-            'style="position:absolute;right:24px;bottom:24px;width:80px;height:48px">'
+            '<div class="bleed" style="position:absolute;inset:0;background:#0000ff"></div>'
+            '<section data-safe-area style="background:#00ff00"><button data-action="begin" '
+            'style="position:absolute;right:24px;bottom:24px;width:80px;height:48px;'
+            'background:#ff0000">'
             'Begin</button></section>', encoding="utf8")
         app = self.root / ".rgine/builds/safe-area.app"
         self.invoke("export", "--development", "--target", "ios", "--output", app)
@@ -825,6 +826,9 @@ max_uncompressed_bytes = 1
             self.assertEqual(button, [hud["1"][0] + hud["1"][2] - 104,
                                       hud["1"][1] + hud["1"][3] - 72, 80, 48])
             self.assertEqual(reports[0]["hudActions"], {"1.0": "begin"})
+            self.assertEqual(reports[0]["hudPixels"]["origin"], [0, 0, 255, 255])
+            self.assertEqual(reports[0]["hudPixels"]["1"], [0, 255, 0, 255])
+            self.assertEqual(reports[0]["hudPixels"]["1.0"], [255, 0, 0, 255])
         finally:
             subprocess.run([*simctl, "uninstall", device, bundle],
                            capture_output=True, text=True, timeout=45)
