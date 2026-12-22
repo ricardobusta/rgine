@@ -297,6 +297,19 @@ The web export must also run from a self-contained directory and as an HTML5 gam
 
 The Android and iOS export adapters follow the platform packaging tools. Test installation and signing on reference devices with the project's credentials. [Android App Bundles](https://developer.android.com/guide/app-bundle), [Apple app distribution](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases/).
 
+Named build profiles accept `android` and `ios`. Both targets support cooking
+and replay in the native simulator. Android application packaging is pending
+and appears in `pendingExportTargets` in the CLI and MCP reports. Selecting a
+pending target for packaging fails before publication.
+
+On macOS with Xcode, run `tools/build-ios`, then use `rgine export --target ios
+--development`. The exporter checks that the Mach-O player was linked for iOS
+Simulator and stages an app bundle with an executable, `Info.plist`, cooked
+resources and notices. The package reports `ios-simulator`, and the build
+manager lists it as a Simulator app.
+Simulator installation and launch, signing, and physical-device distribution
+remain open.
+
 Use one renderer boundary with two build-time profiles. **Portable** starts with static 3D mesh rendering, depth, UV-mapped PNG material atlases (RGM2), legacy vertex-colour meshes (RGM1), basic forward lighting, and 2D UI compositing for the standalone sample. It uses a conservative shader feature set and small memory budgets. **Advanced** can add higher-quality lighting, shadows, compute passes, and larger streaming budgets as benchmarks justify them. A portable build can omit advanced passes, shaders, and related assets. The exporter validates required features, cooks textures and assets for the target, and reports declared substitutes or incompatibilities. The preview displays the actual backend and feature profile. Start web delivery with an HTTPS static host, single-threaded baseline and feature detection. Set concrete browser and device floors after running standalone workloads.
 
 The portable renderer batches movable entities that share a mesh and material into one instanced draw. It compacts visible instance transforms and uploads only changed contiguous ranges. Native and preview statistics report main-view mesh draw calls, visible instances, changed transform bytes, submitted triangles, and GPU payload sizes. [The generated instance-grid sample](../samples/instance-grid/README.md) exercises this path and records a [release Metal profile](../samples/instance-grid/report.md). The runtime also exposes a fixed-capacity `PresentationPool<T>` for short-lived, non-authoritative effects and feedback. Construction reserves slot and free-list storage; inserts reject on overflow, generation-checked handles prevent stale access, and stats report occupancy, high-water use, and rejected inserts. Pool operations do not grow their buffers. Gameplay outcomes stay in the simulation. Build portable 2D projects with the sprite/atlas and UI modules they use. [Standalone samples](design.md#standalone-test-portfolio).

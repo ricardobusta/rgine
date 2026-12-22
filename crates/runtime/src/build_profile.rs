@@ -13,6 +13,8 @@ pub enum ExportTarget {
     Macos,
     Linux,
     Windows,
+    Android,
+    Ios,
 }
 
 impl ExportTarget {

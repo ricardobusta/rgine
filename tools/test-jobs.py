@@ -60,6 +60,9 @@ mode = "development"
 targets = ["itch-html5-zip"]
 [build_profiles.playtest.options.itch-html5-zip]
 harden = true
+[build_profiles.mobile]
+mode = "development"
+targets = ["android", "ios"]
 """)
     profile = tool("project_inspect", view="build-profiles")["content"]["playtest"]
     assert profile["targets"] == ["itch-html5-zip"] and profile["mode"] == "development"
@@ -69,6 +72,11 @@ harden = true
     build = dict(revision=revision, target="itch-html5-zip", profile="development")
     tool("build_export", failure="unknown field", operation="unsafe", path="../a.zip", **build)
     tool("build_export", failure="unknown variant", operation="other", **dict(build, target="mobile"))
+    pending = until(tool("build_export", revision=revision, operation="pending-android",
+                         target="android", profile="development"))
+    assert pending["status"] == "failed", pending
+    assert "Android application packaging is not implemented" in pending["error"], pending
+    assert not pending.get("result"), pending
     long = dict(revision=revision, operation="many",
                 task=dict(kind="profile", scenario="offline", frames=100000))
     started = until(tool("job_start", **long), "profile")

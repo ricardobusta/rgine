@@ -21,6 +21,9 @@ use winit::{
     window::{CursorGrabMode, Window, WindowId},
 };
 
+#[cfg(target_os = "ios")]
+use std::collections::BTreeMap;
+
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / rgine_runtime::TICK_RATE as u64);
 
 #[derive(Deserialize)]
@@ -48,6 +51,8 @@ pub fn run() -> Result<()> {
         .context("missing bundle executable directory")?
         .join(if cfg!(target_os = "macos") {
             "../Resources"
+        } else if cfg!(target_os = "ios") {
+            "Resources"
         } else {
             "../share/rgine"
         });
@@ -78,6 +83,10 @@ pub fn run() -> Result<()> {
         keys: BTreeSet::new(),
         actions: Vec::new(),
         pointers: VecDeque::new(),
+        #[cfg(target_os = "ios")]
+        touches: BTreeMap::new(),
+        #[cfg(target_os = "ios")]
+        next_touch: 2,
         cursor: PhysicalPosition::new(0., 0.),
         look: [0., 0.],
         captured: false,
@@ -135,6 +144,10 @@ struct Player {
     keys: BTreeSet<KeyCode>,
     actions: Vec<String>,
     pointers: VecDeque<Pointer>,
+    #[cfg(target_os = "ios")]
+    touches: BTreeMap<u64, u32>,
+    #[cfg(target_os = "ios")]
+    next_touch: u32,
     cursor: PhysicalPosition<f64>,
     look: [f32; 2],
     captured: bool,
@@ -146,18 +159,46 @@ struct Player {
 
 impl Player {
     fn queue_pointer(&mut self, phase: PointerPhase) {
-        if matches!(phase, PointerPhase::Move)
+        self.queue_positioned_pointer(Pointer {
+            id: 1,
+            phase,
+            x: self.cursor.x as f32,
+            y: self.cursor.y as f32,
+        });
+    }
+
+    fn queue_positioned_pointer(&mut self, pointer: Pointer) {
+        if matches!(pointer.phase, PointerPhase::Move)
             && let Some(last) = self.pointers.back_mut()
+            && last.id == pointer.id
             && matches!(last.phase, PointerPhase::Move)
         {
-            last.x = self.cursor.x as f32;
-            last.y = self.cursor.y as f32;
+            *last = pointer;
         } else if self.pointers.len() < 64 {
-            self.pointers.push_back(Pointer {
-                id: 1,
+            self.pointers.push_back(pointer);
+        }
+    }
+
+    #[cfg(target_os = "ios")]
+    fn touch(&mut self, touch: winit::event::Touch) {
+        use winit::event::TouchPhase;
+        let (id, phase) = match touch.phase {
+            TouchPhase::Started => {
+                let id = self.next_touch;
+                self.next_touch = self.next_touch.checked_add(1).unwrap_or(2);
+                self.touches.insert(touch.id, id);
+                (Some(id), PointerPhase::Down)
+            }
+            TouchPhase::Moved => (self.touches.get(&touch.id).copied(), PointerPhase::Move),
+            TouchPhase::Ended => (self.touches.remove(&touch.id), PointerPhase::Up),
+            TouchPhase::Cancelled => (self.touches.remove(&touch.id), PointerPhase::Cancel),
+        };
+        if let Some(id) = id {
+            self.queue_positioned_pointer(Pointer {
+                id,
                 phase,
-                x: self.cursor.x as f32,
-                y: self.cursor.y as f32,
+                x: touch.location.x as f32,
+                y: touch.location.y as f32,
             });
         }
     }
@@ -197,6 +238,15 @@ impl Player {
             self.actions.clear();
             self.pointers.clear();
             self.queue_pointer(PointerPhase::Cancel);
+            #[cfg(target_os = "ios")]
+            for (_, id) in std::mem::take(&mut self.touches) {
+                self.queue_positioned_pointer(Pointer {
+                    id,
+                    phase: PointerPhase::Cancel,
+                    x: 0.,
+                    y: 0.,
+                });
+            }
             self.look = [0.; 2];
             self.capture(false);
         }
@@ -210,7 +260,12 @@ impl Player {
     }
 
     fn input(&mut self) -> Input {
-        let size = self.surface.as_ref().unwrap().window().inner_size();
+        let surface = self.surface.as_ref().unwrap();
+        let size = surface.size();
+        #[cfg(target_os = "ios")]
+        let insets = ios_insets(surface.window());
+        #[cfg(not(target_os = "ios"))]
+        let insets = [0; 4];
         let axis = |positive, alternate, negative, opposite| {
             f32::from(self.keys.contains(&positive) || self.keys.contains(&alternate))
                 - f32::from(self.keys.contains(&negative) || self.keys.contains(&opposite))
@@ -236,7 +291,7 @@ impl Player {
             viewport: Some(Viewport {
                 width: size.width.max(1),
                 height: size.height.max(1),
-                insets: [0; 4],
+                insets,
             }),
             calendar: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -295,12 +350,20 @@ impl Player {
                 json!({"revision":self.package.revision,"backend":surface.backend,"adapter":surface.adapter,
                 "presentedFrames":self.presented,"scene":game.frame.scene,"tick":game.frame.tick})
             );
+            if cfg!(target_os = "ios") {
+                // UIKit does not return from its main loop. Exit only for the explicit smoke probe.
+                std::process::exit(0);
+            }
             event_loop.exit();
         }
         Ok(())
     }
 
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: anyhow::Error) {
+        if cfg!(target_os = "ios") {
+            eprintln!("iOS player failed: {error:#}");
+            event_loop.set_control_flow(ControlFlow::Wait);
+        }
         self.failure = Some(error);
         event_loop.exit();
     }
@@ -309,9 +372,12 @@ impl Player {
 impl ApplicationHandler for Player {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.surface.is_none() {
-            let attributes = Window::default_attributes()
-                .with_title(&self.package.name)
-                .with_inner_size(LogicalSize::new(1280, 720));
+            let attributes = Window::default_attributes().with_title(&self.package.name);
+            let attributes = if cfg!(target_os = "ios") {
+                attributes
+            } else {
+                attributes.with_inner_size(LogicalSize::new(1280, 720))
+            };
             let created = event_loop
                 .create_window(attributes)
                 .map_err(anyhow::Error::from)
@@ -346,6 +412,8 @@ impl ApplicationHandler for Player {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Focused(on) => self.focus(on),
+            #[cfg(target_os = "ios")]
+            WindowEvent::Touch(touch) => self.touch(touch),
             WindowEvent::RedrawRequested => {
                 if let Err(error) = self.frame(event_loop) {
                     self.fail(event_loop, error);
@@ -418,6 +486,9 @@ impl ApplicationHandler for Player {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.failure.is_some() {
+            return;
+        }
         let now = Instant::now();
         if now >= self.next
             && let Some(surface) = &self.surface
@@ -428,4 +499,24 @@ impl ApplicationHandler for Player {
             self.next.max(now + Duration::from_millis(1)),
         ));
     }
+}
+
+#[cfg(target_os = "ios")]
+fn ios_insets(window: &Window) -> [u32; 4] {
+    let (Ok(inner), Ok(outer)) = (window.inner_position(), window.outer_position()) else {
+        return [0; 4];
+    };
+    let safe = window.inner_size();
+    let full = window.outer_size();
+    let left = inner.x.saturating_sub(outer.x).max(0) as u32;
+    let top = inner.y.saturating_sub(outer.y).max(0) as u32;
+    if left >= full.width || top >= full.height || safe.width == 0 || safe.height == 0 {
+        return [0; 4];
+    }
+    [
+        top,
+        full.width.saturating_sub(left + safe.width),
+        full.height.saturating_sub(top + safe.height),
+        left,
+    ]
 }

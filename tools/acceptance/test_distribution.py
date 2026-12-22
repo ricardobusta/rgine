@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
+import sys
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import zipfile
@@ -599,7 +600,71 @@ harden = true
         self.assertIn(b"click.wav", rejected.stderr)
 
     def test_m2_1_ios(self):
-        self.check_native("ios", bytes.fromhex("cffaedfe"))
+        report, executable = self.check_native("ios", bytes.fromhex("cffaedfe"))
+        app = executable.parent
+        self.assertEqual(app.suffix, ".app")
+        self.assertTrue(executable.stat().st_mode & 0o100)
+        self.assertIn(report["targetArch"], {"aarch64", "x86_64"})
+        self.assertEqual(report["platform"], "ios-simulator")
+        plist = plistlib.loads((app / "Info.plist").read_bytes())
+        self.assertEqual(plist["CFBundlePackageType"], "APPL")
+        self.assertEqual(plist["CFBundleExecutable"], executable.name)
+        self.assertEqual(plist["CFBundleSupportedPlatforms"], ["iPhoneSimulator"])
+        self.assertEqual(plist["MinimumOSVersion"], report["minimumOsVersion"])
+        resources = app / "Resources"
+        index = json.loads((resources / "project.json").read_text())
+        self.assertEqual(index["revision"], report["revision"])
+        self.assertEqual(index["platform"], "ios-simulator")
+        self.assertNotIn("reflow.json", index["files"])
+        self.assertTrue(index["files"])
+        self.assertTrue(all((resources / blob).is_file() for blob in index["files"].values()))
+        manifest = self.root / "game.toml"
+        manifest.write_text(manifest.read_text() + """
+[build_profiles.ios-simulator]
+mode = "development"
+targets = ["ios"]
+""")
+        profile = self.invoke("build", "--profile", "ios-simulator")
+        built = profile["artifacts"][0]
+        self.assertEqual(built["platform"], "ios-simulator")
+        self.assertEqual(built["buildProfileName"], "ios-simulator")
+        self.assertTrue((Path(built["path"]) / "Resources/project.json").is_file())
+        manager = [sys.executable, ROOT / "tools/build-manager.py", self.root, "--cli", CLI]
+        catalog = json.loads(subprocess.check_output([*manager, "--list"], text=True))
+        simulator_apps = [item for item in catalog["artifacts"] if item["target"] == "ios"]
+        self.assertEqual(len(simulator_apps), 2)
+        self.assertTrue(all(not item["compatible"] and "simctl" in item["reason"]
+                            for item in simulator_apps))
+        manifest.write_text(manifest.read_text() + """
+[budgets.ios]
+max_uncompressed_bytes = 1
+""")
+        oversized = self.root / ".rgine/builds/oversized.app"
+        self.invoke("export", "--development", "--target", "ios", "--output", oversized,
+                    reject="export size budget exceeded")
+        self.assertFalse(oversized.exists())
 
     def test_m2_1_android(self):
         self.check_native("android", None)
+
+    def test_m2_1_mobile_export_interfaces(self):
+        self.manifest += '''
+[build_profiles.mobile]
+mode = "development"
+targets = ["android", "ios"]
+'''
+        self.write()
+        discovery = self.invoke("build-profiles")
+        self.assertEqual(discovery["profiles"]["mobile"]["targets"], ["android", "ios"])
+        self.assertEqual(discovery["pendingExportTargets"], ["android"])
+        rejected = {"android": "Android application packaging is not implemented"}
+        if sys.platform != "darwin":
+            rejected["ios"] = "iOS Simulator packaging requires macOS with Xcode"
+        for target, failure in rejected.items():
+            output = self.root / ".rgine/builds" / target
+            self.invoke("export", "--development", "--target", target, "--output", output,
+                        reject=failure)
+            self.invoke("build", "--profile", "mobile", "--target", target, reject=failure)
+            self.assertFalse(output.exists())
+        builds = self.root / ".rgine/builds"
+        self.assertEqual(list(builds.glob("*")), [])

@@ -3,12 +3,22 @@
 mod capture;
 #[cfg(all(
     feature = "desktop-player",
-    any(target_os = "macos", target_os = "linux", target_os = "windows")
+    any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "linux",
+        target_os = "windows"
+    )
 ))]
 mod desktop;
 #[cfg(all(
     feature = "desktop-player",
-    any(target_os = "macos", target_os = "linux", target_os = "windows")
+    any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "linux",
+        target_os = "windows"
+    )
 ))]
 pub use desktop::DesktopSurface;
 mod local_lights;

@@ -85,6 +85,10 @@ List game-defined content schemas and fixture parameters in the project guide. A
 | `job_start`, `job_status`, `job_cancel` | Queue revision-pinned `test`, `profile`, or `cook` operations. Poll by the returned job ID. Duplicate operation IDs are idempotent for identical input in the current MCP session. |
 
 `build_export_profile` queues one target from a named project build profile.
+Check `exportTargets` and `pendingExportTargets` in the capabilities resource
+before queuing a build. An unfinished packaging target can appear in a named
+profile and supports `asset_cook`. An export job for that target fails before
+publishing an artifact.
 Supply `profileName`, `target`, `revision` and `operation`. Use
 `project_inspect` with `view: "build-profiles"` to discover valid selections.
 The job applies the profile's mode and target options and returns the same

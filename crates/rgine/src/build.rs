@@ -13,6 +13,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(crate) const PENDING_EXPORT_TARGETS: [ExportTarget; 1] = [ExportTarget::Android];
+
 pub fn parse_target(value: &str) -> std::result::Result<ExportTarget, String> {
     serde_json::from_value(json!(value)).map_err(|error| error.to_string())
 }
@@ -29,7 +31,8 @@ fn desktop(target: ExportTarget) -> Option<DesktopTarget> {
         ExportTarget::Macos => Some(DesktopTarget::Macos),
         ExportTarget::Linux => Some(DesktopTarget::Linux),
         ExportTarget::Windows => Some(DesktopTarget::Windows),
-        ExportTarget::WebStatic | ExportTarget::ItchHtml5Zip => None,
+        ExportTarget::Ios => Some(DesktopTarget::Ios),
+        ExportTarget::WebStatic | ExportTarget::ItchHtml5Zip | ExportTarget::Android => None,
     }
 }
 
@@ -75,7 +78,7 @@ impl<'a> Selection<'a> {
     pub fn suffix(&self) -> &'static str {
         match self.target {
             ExportTarget::ItchHtml5Zip => ".zip",
-            ExportTarget::Macos => ".app",
+            ExportTarget::Macos | ExportTarget::Ios => ".app",
             _ => "",
         }
     }
@@ -87,6 +90,8 @@ impl<'a> Selection<'a> {
             ExportTarget::Macos => "Game.app",
             ExportTarget::Linux => "linux",
             ExportTarget::Windows => "windows",
+            ExportTarget::Android => "android",
+            ExportTarget::Ios => "Game-ios.app",
         }
     }
 
@@ -99,6 +104,22 @@ impl<'a> Selection<'a> {
         output: &Path,
         progress: &Progress,
     ) -> Result<Value> {
+        match self.target {
+            ExportTarget::Android => anyhow::bail!(
+                "Android application packaging is not implemented; use `rgine cook --target android` for a content bundle"
+            ),
+            ExportTarget::Ios => {
+                ensure!(
+                    self.mode == BuildMode::Development,
+                    "iOS export supports development builds for the iOS Simulator"
+                );
+                ensure!(
+                    cfg!(target_os = "macos"),
+                    "iOS Simulator packaging requires macOS with Xcode"
+                );
+            }
+            _ => {}
+        }
         let development = self.mode == BuildMode::Development;
         ensure!(
             !self.options.inspector || (self.target.is_web() && development),

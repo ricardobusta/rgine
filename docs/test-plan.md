@@ -177,7 +177,7 @@ work that requires source fixtures, a product decision or physical hardware.
 | M1.7 | Browser input, touch, audio, pixels and replay paths | More browsers and real devices |
 | M1.8 | Sunwake playthrough, reports and repeat ZIP equality | Retain the original content provenance |
 | M1.9 | Live scene, script and HUD reload latency, rejected edits and retry tests | Measure on a warmed host for performance comparisons |
-| M2.1 | Web, macOS, Linux and Windows packaging, six native-simulator cook profiles, macOS startup and Metal presentation | Verify Linux and Windows startup and presentation. Add Android and iOS artifacts and verify installation, saves and target floors on real devices |
+| M2.1 | Web, macOS, Linux and Windows packaging, six native-simulator cook profiles, macOS startup and Metal presentation. Quick `m2_1_mobile_export_interfaces` covers mobile target discovery and the Android diagnostic. `native-ios` verifies the development bundle with `tools/build-ios` and Xcode | Verify Simulator installation and launch, Linux and Windows presentation, Android packaging, signing, saves, and physical-device floors |
 | M2.2 | Static triangle meshes, physics checkpoints, PCM block equivalence, spatial audio, pool reuse, rendering and asset lifetime | Long-running checkpoints, device playback and accessibility need separate coverage |
 | M2.3 | Correlated fake reward outcomes, rejected-tick rollback and browser save recovery | Add review, diagnostics and platform SDK cases as providers are selected |
 | M2.4 | Unity, Godot and Unreal plan, apply and stable re-import. Godot transaction recovery, Unity sidecar identity, and Unreal GLB and reordering checks | Extend resource conversion and test additional versions and representative ports |

@@ -81,7 +81,7 @@ enum Command {
         #[arg(long)]
         web_host: Option<PathBuf>,
     },
-    /// Cook and package a new web, macOS, Linux or Windows build.
+    /// Cook and package a game build. The iOS target exports a development simulator app.
     Export {
         #[arg(long, default_value = "web", value_parser = cook::parse_target)]
         target: rgine_runtime::CookTarget,
@@ -307,7 +307,8 @@ fn main() -> Result<()> {
         Command::Build { .. } => unreachable!("handled before ordinary project verification"),
         Command::BuildProfiles => {
             let project = workspace.load()?;
-            json!({"revision":project.revision,"profiles":project.manifest.build_profiles})
+            json!({"revision":project.revision,"profiles":project.manifest.build_profiles,
+                "pendingExportTargets":build::PENDING_EXPORT_TARGETS})
         }
         Command::Verify { .. } => unreachable!(),
         Command::Export {
@@ -327,7 +328,8 @@ fn main() -> Result<()> {
                 CookTarget::Macos => ExportTarget::Macos,
                 CookTarget::Linux => ExportTarget::Linux,
                 CookTarget::Windows => ExportTarget::Windows,
-                _ => anyhow::bail!("no executable exporter for {target:?}"),
+                CookTarget::Android => ExportTarget::Android,
+                CookTarget::Ios => ExportTarget::Ios,
             };
             ensure!(
                 target.is_web() || !(itch || harden || encrypt_assets),
