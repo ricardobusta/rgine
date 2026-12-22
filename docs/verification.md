@@ -63,8 +63,9 @@ The simulator verifies the UIKit-to-runtime path; physical devices remain open.
 The iOS surface now converts screen-positioned window geometry through the
 same bounded content-rectangle rule as Android. Synthetic portrait and
 landscape cases cover offsets, negative origins and oversized content. The
-iOS target builds with this conversion; rerun the installed simulator case
-after this change when simulator access is available.
+iOS target builds with this conversion, and the installed simulator safe-area
+and checkpoint cases passed after the change. Physical-device rotation and
+system-bar changes remain unverified.
 
 On 2026-12-22, an engine-owned sample exported for the iOS Simulator installed
 and launched on an iPhone 17 Pro simulator running iOS 26.5. A 1206 × 2622
