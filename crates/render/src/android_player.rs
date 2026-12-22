@@ -1,4 +1,7 @@
-use crate::{DesktopSurface, native_checkpoint::NativeCheckpoint};
+use crate::{
+    DesktopSurface, native_checkpoint::NativeCheckpoint, ui_html::HudDocument,
+    ui_layout::HudPointerRouter,
+};
 use anyhow::{Context, Result};
 use rgine_runtime::{
     AudioOutput, BundlePlayer, Input, Lifecycle, Pointer, PointerPhase, StreamIndex, Viewport,
@@ -40,6 +43,23 @@ fn asset(app: &AndroidApp, name: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+fn viewport(surface: &DesktopSurface, activity: &AndroidApp) -> Viewport {
+    let size = surface.size();
+    let rect = activity.content_rect();
+    Viewport {
+        width: size.width.max(1),
+        height: size.height.max(1),
+        insets: crate::safe_area::content_insets(
+            size.width,
+            size.height,
+            rect.left,
+            rect.top,
+            rect.right,
+            rect.bottom,
+        ),
+    }
+}
+
 #[unsafe(no_mangle)]
 fn android_main(app: AndroidApp) {
     if let Err(error) = run(app) {
@@ -72,6 +92,9 @@ fn run(app: AndroidApp) -> Result<()> {
         audio: None,
         next: Instant::now(),
         pending: false,
+        hud_scene: None,
+        hud: None,
+        hud_router: HudPointerRouter::default(),
         pointers: VecDeque::new(),
         touches: BTreeMap::new(),
         next_touch: 2,
@@ -94,6 +117,9 @@ struct Player {
     audio: Option<AudioOutput>,
     next: Instant,
     pending: bool,
+    hud_scene: Option<String>,
+    hud: Option<HudDocument>,
+    hud_router: HudPointerRouter,
     pointers: VecDeque<Pointer>,
     touches: BTreeMap<u64, u32>,
     next_touch: u32,
@@ -114,23 +140,31 @@ impl Player {
             self.pending = self.game.poll()?.is_pending();
             !self.pending
         } else {
-            let size = self.surface.as_ref().context("missing surface")?.size();
-            let rect = self.activity.content_rect();
+            let viewport = viewport(
+                self.surface.as_ref().context("missing surface")?,
+                &self.activity,
+            );
+            let routed = self
+                .pointers
+                .pop_front()
+                .map(|pointer| {
+                    let layout = self
+                        .hud
+                        .as_ref()
+                        .map(|hud| hud.layout(viewport))
+                        .transpose();
+                    layout.map(|layout| self.hud_router.route(layout.as_ref(), pointer))
+                })
+                .transpose()?;
             let input = Input {
                 saved: self.saved.take(),
-                pointer: self.pointers.pop_front(),
-                viewport: Some(Viewport {
-                    width: size.width.max(1),
-                    height: size.height.max(1),
-                    insets: crate::safe_area::content_insets(
-                        size.width,
-                        size.height,
-                        rect.left,
-                        rect.top,
-                        rect.right,
-                        rect.bottom,
-                    ),
-                }),
+                actions: routed
+                    .as_ref()
+                    .and_then(|route| route.action.clone())
+                    .into_iter()
+                    .collect(),
+                pointer: routed.and_then(|route| route.pointer),
+                viewport: Some(viewport),
                 lifecycle: self.lifecycle.pop_front(),
                 calendar: SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -142,6 +176,16 @@ impl Player {
             !self.pending
         };
         if let Some(session) = self.game.session() {
+            if self.hud_scene.as_deref() != Some(session.frame.scene.as_str()) {
+                self.hud_router.clear();
+                let id = format!("ui-{}", session.frame.scene);
+                self.hud = session
+                    .assets
+                    .payload(&id)
+                    .map(|bytes| HudDocument::parse(bytes, &session.project.manifest.actions))
+                    .transpose()?;
+                self.hud_scene = Some(session.frame.scene.clone());
+            }
             if !self.checkpoint_opened {
                 self.checkpoint = NativeCheckpoint::open(
                     &self.data_dir,
@@ -172,10 +216,20 @@ impl Player {
                     eprintln!("Android audio cue unavailable: {error}");
                 }
             }
+            let layout = self
+                .hud
+                .as_ref()
+                .map(|hud| {
+                    hud.layout(viewport(
+                        self.surface.as_ref().expect("surface active"),
+                        &self.activity,
+                    ))
+                })
+                .transpose()?;
             self.surface
                 .as_mut()
                 .context("missing surface")?
-                .draw(session)?;
+                .draw_with_hud(session, layout.as_ref())?;
         }
         Ok(())
     }
@@ -236,6 +290,7 @@ impl ApplicationHandler for Player {
         self.lifecycle.push_back(Lifecycle::Suspend);
         self.touches.clear();
         self.pointers.clear();
+        self.hud_router.clear();
     }
 
     fn window_event(&mut self, loop_: &ActiveEventLoop, id: WindowId, event: WindowEvent) {

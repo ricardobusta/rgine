@@ -88,13 +88,15 @@ compositing, and input routing must use this geometry before claiming native
 HUD support. Compare the native result with the browser HUD in portrait and
 landscape and keep a full-bleed sibling in the acceptance fixture.
 
-The desktop/iOS player parses the bounded authored HTML subset on scene entry.
-It retains text and stylesheet source, resolves inline pixel and percentage
-offsets, and composites inline solid backgrounds for positioned nodes and
+The desktop/iOS and Android players parse the bounded authored HTML subset on scene entry.
+They retain text and stylesheet source, resolve inline pixel and percentage
+offsets, and composite inline solid backgrounds for positioned nodes and
 safe-area containers. An installed iOS Simulator probe samples the resulting
-GPU regions. CSS rule matching, flow and flex layout, text and image drawing,
-Android HUD drawing and input routing are still needed. Keep unsupported layout explicit until the
-same authored HUD can be seen and activated on both native and browser hosts.
+GPU regions and injects a button tap through the normal pointer queue; its
+declared action reaches the script. CSS rule matching, flow and flex layout,
+text and image drawing, richer controls and physical touch confirmation are
+still needed. Keep unsupported layout explicit until the same authored HUD can
+be seen and activated on both native and browser hosts.
 
 **Native checkpoints.** Use the existing `save_id` as the stable storage
 identity. The native player writes complete version-one checkpoints to SQLite
