@@ -780,6 +780,11 @@ max_uncompressed_bytes = 1
     def test_m1_4_ios_safe_area_viewport(self):
         self.manifest = f'save_id = "rgine.safe-area-{uuid.uuid4().hex}"\n' + self.manifest
         self.manifest += '\n[assets.ui-stage]\npath = "hud.html"\n'
+        self.script = '''fn update(state, event) {
+    if state.pressed == () { state.pressed = 0; }
+    if "begin" in event.input.actions { state.pressed += 1; }
+    #{state: state}
+}'''
         self.write()
         (self.root / "hud.html").write_text(
             '<div class="bleed" style="position:absolute;inset:0;background:#0000ff"></div>'
@@ -797,7 +802,7 @@ max_uncompressed_bytes = 1
         self.assertEqual(installed.returncode, 0, installed.stderr)
         try:
             launched = subprocess.run([*simctl, "launch", "--console", device, bundle,
-                                       "--window-frames", "2"],
+                                       "--window-frames", "4", "--hud-tap"],
                                       capture_output=True, text=True, timeout=60)
             self.assertEqual(launched.returncode, 0, launched.stdout + launched.stderr)
             reports = []
@@ -829,6 +834,7 @@ max_uncompressed_bytes = 1
             self.assertEqual(reports[0]["hudPixels"]["origin"], [0, 0, 255, 255])
             self.assertEqual(reports[0]["hudPixels"]["1"], [0, 255, 0, 255])
             self.assertEqual(reports[0]["hudPixels"]["1.0"], [255, 0, 0, 255])
+            self.assertEqual(reports[0]["state"]["pressed"], 1)
         finally:
             subprocess.run([*simctl, "uninstall", device, bundle],
                            capture_output=True, text=True, timeout=45)

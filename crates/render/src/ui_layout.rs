@@ -3,8 +3,8 @@
 //! the full viewport and its children use the safe rectangle as their base.
 
 use anyhow::{Result, ensure};
-use rgine_runtime::Viewport;
-use std::collections::BTreeSet;
+use rgine_runtime::{Pointer, PointerPhase, Viewport};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Length {
@@ -112,6 +112,62 @@ impl HudLayout {
                 .then_some(node.action.as_deref())
                 .flatten()
         })
+    }
+}
+
+#[derive(Default)]
+pub struct HudPointerRouter {
+    pressed: BTreeMap<u32, String>,
+}
+
+pub struct HudPointerRoute {
+    pub pointer: Option<Pointer>,
+    pub action: Option<String>,
+}
+
+impl HudPointerRouter {
+    pub fn clear(&mut self) {
+        self.pressed.clear();
+    }
+
+    /// Keep a HUD press out of world input and activate only its original node
+    /// when the same pointer is released inside it.
+    pub fn route(&mut self, layout: Option<&HudLayout>, pointer: Pointer) -> HudPointerRoute {
+        let mut action = None;
+        let consumed = match pointer.phase {
+            PointerPhase::Down => {
+                self.pressed.remove(&pointer.id);
+                let target = layout.and_then(|layout| {
+                    layout.nodes.iter().rev().find(|node| {
+                        node.action.is_some() && node.rect.contains(pointer.x, pointer.y)
+                    })
+                });
+                if let Some(node) = target.filter(|_| self.pressed.len() < 64) {
+                    self.pressed.insert(pointer.id, node.id.clone());
+                    true
+                } else {
+                    false
+                }
+            }
+            PointerPhase::Move => self.pressed.contains_key(&pointer.id),
+            PointerPhase::Up | PointerPhase::Cancel => {
+                if let Some(id) = self.pressed.remove(&pointer.id) {
+                    if matches!(pointer.phase, PointerPhase::Up) {
+                        action = layout
+                            .and_then(|layout| layout.nodes.iter().find(|node| node.id == id))
+                            .filter(|node| node.rect.contains(pointer.x, pointer.y))
+                            .and_then(|node| node.action.clone());
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+        };
+        HudPointerRoute {
+            pointer: (!consumed).then_some(pointer),
+            action,
+        }
     }
 }
 
@@ -227,8 +283,8 @@ pub fn layout_hud(nodes: &[HudNode], viewport: Viewport) -> Result<HudLayout> {
 
 #[cfg(test)]
 mod tests {
-    use super::{HudNode, HudStyle, Length, layout_hud};
-    use rgine_runtime::Viewport;
+    use super::{HudNode, HudPointerRouter, HudStyle, Length, layout_hud};
+    use rgine_runtime::{Pointer, PointerPhase, Viewport};
 
     fn hud() -> Vec<HudNode> {
         vec![
@@ -302,6 +358,55 @@ mod tests {
         assert_eq!(
             landscape.rect("jump").unwrap().as_array(),
             [720., 318., 80., 48.]
+        );
+    }
+
+    #[test]
+    fn hud_tap_activates_on_release_and_consumes_only_its_pointer() {
+        let layout = layout_hud(
+            &hud(),
+            Viewport {
+                width: 390,
+                height: 844,
+                insets: [47, 0, 34, 0],
+            },
+        )
+        .unwrap();
+        let mut router = HudPointerRouter::default();
+        let event = |id, phase, x, y| Pointer { id, phase, x, y };
+        assert!(
+            router
+                .route(Some(&layout), event(2, PointerPhase::Down, 320., 760.))
+                .pointer
+                .is_none()
+        );
+        assert!(
+            router
+                .route(Some(&layout), event(3, PointerPhase::Down, 20., 30.))
+                .pointer
+                .is_some()
+        );
+        assert!(
+            router
+                .route(Some(&layout), event(2, PointerPhase::Move, 320., 830.))
+                .pointer
+                .is_none()
+        );
+        let outside = router.route(Some(&layout), event(2, PointerPhase::Up, 320., 830.));
+        assert!(outside.pointer.is_none());
+        assert!(outside.action.is_none());
+        router.route(Some(&layout), event(2, PointerPhase::Down, 320., 760.));
+        let inside = router.route(Some(&layout), event(2, PointerPhase::Up, 320., 760.));
+        assert!(inside.pointer.is_none());
+        assert_eq!(inside.action.as_deref(), Some("jump"));
+        router.route(Some(&layout), event(2, PointerPhase::Down, 320., 760.));
+        let cancelled = router.route(Some(&layout), event(2, PointerPhase::Cancel, 320., 760.));
+        assert!(cancelled.action.is_none());
+        assert!(
+            router
+                .route(Some(&layout), event(2, PointerPhase::Up, 320., 760.))
+                .pointer
+                .is_some()
         );
     }
 

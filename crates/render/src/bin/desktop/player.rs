@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use rgine_render::{
     DesktopSurface, native_checkpoint::NativeCheckpoint, native_input::NativeBindings,
-    ui_html::HudDocument,
+    ui_html::HudDocument, ui_layout::HudPointerRouter,
 };
 use rgine_runtime::{
     AudioMixer, AudioOutput, BundlePlayer, Input, Lifecycle, Pointer, PointerPhase, StreamIndex,
@@ -67,23 +67,23 @@ pub fn run() -> Result<()> {
     let mut data_dir = None;
     let mut held_keys = None;
     let mut probe_audio = false;
+    let mut hud_tap = false;
     while let Some(option) = args.next() {
-        ensure!(
-            mode.as_deref() == Some("--probe-ticks"),
-            "probe options require --probe-ticks"
-        );
         match option.as_str() {
-            "--data-dir" if data_dir.is_none() => {
+            "--data-dir" if mode.as_deref() == Some("--probe-ticks") && data_dir.is_none() => {
                 data_dir = Some(PathBuf::from(
                     args.next().context("expected data directory")?,
                 ))
             }
-            "--held-keys" if held_keys.is_none() => {
+            "--held-keys" if mode.as_deref() == Some("--probe-ticks") && held_keys.is_none() => {
                 let codes = args.next().context("expected held key codes")?;
                 ensure!(!codes.is_empty(), "expected held key codes");
                 held_keys = Some(codes.split(',').map(str::to_owned).collect::<BTreeSet<_>>());
             }
-            "--probe-audio" if !probe_audio => probe_audio = true,
+            "--probe-audio" if mode.as_deref() == Some("--probe-ticks") && !probe_audio => {
+                probe_audio = true
+            }
+            "--hud-tap" if mode.as_deref() == Some("--window-frames") && !hud_tap => hud_tap = true,
             _ => anyhow::bail!("unknown or repeated player option {option}"),
         }
     }
@@ -93,7 +93,11 @@ pub fn run() -> Result<()> {
     };
     ensure!(
         mode.is_none() || (1..=3600).contains(&count),
-        "usage: rgine-player [--probe-ticks N [--data-dir PATH] [--held-keys CODES] [--probe-audio] | --window-frames N]"
+        "usage: rgine-player [--probe-ticks N [--data-dir PATH] [--held-keys CODES] [--probe-audio] | --window-frames N [--hud-tap]]"
+    );
+    ensure!(
+        !hud_tap || count >= 4,
+        "HUD tap probe needs at least four frames"
     );
     let resources = std::env::current_exe()?
         .parent()
@@ -144,6 +148,8 @@ pub fn run() -> Result<()> {
         bindings: None,
         hud_scene: None,
         hud: None,
+        hud_router: HudPointerRouter::default(),
+        hud_tap,
         legacy_actions: false,
         keys: BTreeSet::new(),
         actions: Vec::new(),
@@ -272,6 +278,8 @@ struct Player {
     bindings: Option<NativeBindings>,
     hud_scene: Option<String>,
     hud: Option<HudDocument>,
+    hud_router: HudPointerRouter,
+    hud_tap: bool,
     legacy_actions: bool,
     keys: BTreeSet<String>,
     actions: Vec<String>,
@@ -380,6 +388,7 @@ impl Player {
                 });
             }
             self.look = [0.; 2];
+            self.hud_router.clear();
             self.capture(false);
         }
         if self.lifecycle.len() < 32 {
@@ -391,11 +400,29 @@ impl Player {
         }
     }
 
-    fn input(&mut self) -> Input {
+    fn input(&mut self) -> Result<Input> {
         let surface = self.surface.as_ref().unwrap();
         let size = surface.size();
-        let insets = surface.safe_insets();
-        Input {
+        let viewport = Viewport {
+            width: size.width.max(1),
+            height: size.height.max(1),
+            insets: surface.safe_insets(),
+        };
+        let pointer = if let Some(pointer) = self.pointers.pop_front() {
+            let layout = self
+                .hud
+                .as_ref()
+                .map(|hud| hud.layout(viewport))
+                .transpose()?;
+            let routed = self.hud_router.route(layout.as_ref(), pointer);
+            if let Some(action) = routed.action {
+                self.action(&action);
+            }
+            routed.pointer
+        } else {
+            None
+        };
+        Ok(Input {
             saved: self.saved.take(),
             actions: std::mem::take(&mut self.actions),
             movement: self
@@ -404,19 +431,15 @@ impl Player {
                 .map(|bindings| bindings.movement(&self.keys))
                 .unwrap_or([0., 0.]),
             look: std::mem::take(&mut self.look),
-            pointer: self.pointers.pop_front(),
-            viewport: Some(Viewport {
-                width: size.width.max(1),
-                height: size.height.max(1),
-                insets,
-            }),
+            pointer,
+            viewport: Some(viewport),
             calendar: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .ok()
                 .map(|elapsed| elapsed.as_secs() as i64),
             lifecycle: self.lifecycle.pop_front(),
             ..Default::default()
-        }
+        })
     }
 
     fn frame(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
@@ -433,7 +456,7 @@ impl Player {
             self.pending = result.is_pending();
             result.is_ready()
         } else {
-            let input = self.input();
+            let input = self.input()?;
             self.pending = self.game.step(&input)?.is_pending();
             !self.pending
         };
@@ -441,6 +464,7 @@ impl Player {
             return Ok(());
         };
         if self.hud_scene.as_deref() != Some(game.frame.scene.as_str()) {
+            self.hud_router.clear();
             let id = format!("ui-{}", game.frame.scene);
             self.hud = game
                 .assets
@@ -501,6 +525,17 @@ impl Player {
         if surface.draw_with_hud(game, placed.as_ref())? {
             self.presented = self.presented.saturating_add(1);
         }
+        if self.hud_tap && self.presented == 1 {
+            let button = placed
+                .as_ref()
+                .and_then(|layout| layout.nodes.iter().find(|node| node.action.is_some()))
+                .context("HUD tap probe needs an action node")?;
+            let x = button.rect.x + button.rect.width / 2.;
+            let y = button.rect.y + button.rect.height / 2.;
+            for phase in [PointerPhase::Down, PointerPhase::Up] {
+                self.pointers.push_back(Pointer { id: 2, phase, x, y });
+            }
+        }
         if self.frame_limit != 0 && self.presented == self.frame_limit {
             let hud_pixels = placed
                 .as_ref()
@@ -521,7 +556,7 @@ impl Player {
                 "{}",
                 json!({"revision":self.package.revision,"backend":surface.backend,"adapter":surface.adapter,
                 "presentedFrames":self.presented,"scene":game.frame.scene,"tick":game.frame.tick,
-                "viewport":game.frame.viewport,"hudLayout":hud_layout,"hudActions":hud_actions,
+                "viewport":game.frame.viewport,"state":game.frame.state,"hudLayout":hud_layout,"hudActions":hud_actions,
                 "hudPixels":hud_pixels})
             );
             if cfg!(target_os = "ios") {
