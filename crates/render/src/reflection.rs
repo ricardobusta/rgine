@@ -11,7 +11,7 @@ pub(super) struct Reflection {
 }
 
 impl Reflection {
-    pub fn new(renderer: &Renderer, size: wgpu::Extent3d) -> Self {
+    pub fn new(renderer: &Renderer, viewer: &wgpu::Buffer, size: wgpu::Extent3d) -> Self {
         let device = &renderer.device;
         let color = device
             .create_texture(&wgpu::TextureDescriptor {
@@ -28,7 +28,7 @@ impl Reflection {
             .create_view(&Default::default());
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("mirrored camera"),
-            size: renderer.camera.size(),
+            size: viewer.size(),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -44,17 +44,12 @@ impl Reflection {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let water = MaterialTexture::bindings(
-            device,
-            &renderer.water_pipeline,
-            &renderer.camera,
-            &color,
-            &sampler,
-        );
+        let water =
+            MaterialTexture::bindings(device, &renderer.water_pipeline, viewer, &color, &sampler);
         Self {
             size,
             color,
-            depth: Renderer::make_depth(device, size),
+            depth: view::depth(device, size),
             camera,
             geometry,
             water,

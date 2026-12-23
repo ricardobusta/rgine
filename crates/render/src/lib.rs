@@ -1,6 +1,7 @@
 //! Portable Rgine render passes.
 #[cfg(not(target_arch = "wasm32"))]
 mod capture;
+mod compositor;
 #[cfg(all(
     any(feature = "desktop-player", feature = "android-player"),
     any(
@@ -35,7 +36,6 @@ pub mod native_gamepads;
     not(target_arch = "wasm32")
 ))]
 pub mod native_system;
-mod pixel_presenter;
 mod reflection;
 #[cfg(any(
     test,
@@ -49,15 +49,18 @@ mod sprites;
 mod ui_image;
 mod ui_overlay;
 mod ui_text;
+use compositor::Compositor;
 use reflection::Reflection;
 pub use rgine_host::{ui_html, ui_layout};
 use shadow::{Caster, ShadowMap};
+use view::View;
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(not(target_arch = "wasm32"))]
 pub use capture::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod timings;
+mod view;
 mod view_effect;
 mod water_pattern;
 #[cfg(not(target_arch = "wasm32"))]
@@ -101,14 +104,12 @@ fn surface(components: &rgine_runtime::Components, has_uv: bool) -> [u8; 4] {
 struct MaterialTexture {
     view: wgpu::TextureView,
     sampler: wgpu::Sampler,
-    bind_group: wgpu::BindGroup,
     bytes: u64,
 }
 
 struct ActorBatch {
     vertices: std::ops::Range<u32>,
     skin_entity: Option<usize>,
-    instances: std::ops::Range<u32>,
     skin_tick: Option<u64>,
 }
 
@@ -117,7 +118,6 @@ struct ActorPlan {
     base_batch: usize,
     alternatives: Vec<(f32, usize)>,
     screen_bounds: Option<lod::Bounds>,
-    screen_level: usize,
 }
 
 #[derive(Default)]
@@ -131,8 +131,6 @@ impl MaterialTexture {
     fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        pipeline: &wgpu::RenderPipeline,
-        camera: &wgpu::Buffer,
         atlas: Option<&Image>,
         extra_mips: u8,
         filter: MaterialFilter,
@@ -181,11 +179,9 @@ impl MaterialTexture {
             mipmap_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let bind_group = Self::bindings(device, pipeline, camera, &view, &sampler);
         Self {
             view,
             sampler,
-            bind_group,
             // The white binding placeholder belongs to the renderer, not the game.
             bytes: if atlas.is_some() {
                 pixels.len() as u64
@@ -282,33 +278,26 @@ struct Renderer {
     sky_pipeline: wgpu::RenderPipeline,
     sky_image: Option<sky_image::SkyImage>,
     water_pipeline: wgpu::RenderPipeline,
-    camera: wgpu::Buffer,
-    sky_bind_group: wgpu::BindGroup,
-    water_bind_group: wgpu::BindGroup,
-    reflection: Option<Reflection>,
+    /// One per camera of the scene, in drawing order.
+    views: Vec<View>,
+    compositor: Option<Compositor>,
     shadows: ShadowMap,
     shadow_pipeline: wgpu::RenderPipeline,
     caster: Option<Caster>,
-    depth: wgpu::TextureView,
     vertices: Option<wgpu::Buffer>,
     water_vertices: Option<wgpu::Buffer>,
     water_count: u32,
     patterned_water: water_pattern::PatternedWater,
-    view_effect: Option<view_effect::ViewEffect>,
     static_count: u32,
-    poses: Option<wgpu::Buffer>,
-    transforms: Vec<[f32; 5]>,
-    next_transforms: Vec<[f32; 5]>,
     actors: Vec<ActorBatch>,
     actor_plans: Vec<ActorPlan>,
-    selected_instances: Vec<(usize, [f32; 5])>,
     skin_vertices: Vec<Vertex>,
     skin_upload_bytes: u64,
     mesh_draw_calls: u32,
     mesh_instances: u32,
     instance_upload_bytes: u64,
-    count: u32,
-    size: wgpu::Extent3d,
+    /// Mesh and water vertices in all passes of the last frame.
+    submitted_vertices: u32,
     scene: String,
     revision: String,
     srgb_attachment: bool,
@@ -320,9 +309,7 @@ const FAR: f32 = 500.;
 
 impl Renderer {
     fn submitted_triangles(&self) -> u32 {
-        let passes = 1 + u32::from(self.reflection.is_some()) + u32::from(self.caster.is_some());
-        (passes * self.count + self.water_count + self.patterned_water.count()) / 3
-            + self.sprites.as_ref().map_or(0, sprites::Batch::triangles)
+        self.submitted_vertices / 3 + self.sprites.as_ref().map_or(0, sprites::Batch::triangles)
     }
 
     fn gpu_assets(&self) -> GpuAssets {
@@ -332,10 +319,19 @@ impl Renderer {
             geometry_bytes: self.vertices.as_ref().map_or(0, wgpu::Buffer::size)
                 + self.water_vertices.as_ref().map_or(0, wgpu::Buffer::size)
                 + self.patterned_water.bytes(),
-            pose_bytes: self.poses.as_ref().map_or(0, wgpu::Buffer::size),
+            pose_bytes: self.views.iter().map(View::pose_bytes).sum(),
             sprite_bytes,
             atlas_bytes: atlas_bytes + self.material.bytes,
         }
+    }
+
+    /// Color and depth images that the cameras and the shadow map draw to.
+    #[cfg_attr(
+        all(not(target_arch = "wasm32"), not(test)),
+        allow(dead_code, reason = "only the browser reports it")
+    )]
+    fn target_bytes(&self) -> u64 {
+        self.shadows.bytes() + self.views.iter().map(View::target_bytes).sum::<u64>()
     }
 
     /// A lost device cannot draw again. Report it once per attempt.
@@ -350,7 +346,6 @@ impl Renderer {
     async fn new(
         adapter: &wgpu::Adapter,
         format: wgpu::TextureFormat,
-        size: wgpu::Extent3d,
         profile: bool,
     ) -> Result<Self> {
         let (device, queue) = adapter
@@ -440,22 +435,7 @@ impl Renderer {
         let pipeline = make_geometry(false);
         let local_lights = local_lights::LocalLights::new(&device, &pipeline);
         let shadow_pipeline = make_geometry(true);
-        let camera = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("camera"),
-            size: 192,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let material = MaterialTexture::new(
-            &device,
-            &queue,
-            &pipeline,
-            &camera,
-            None,
-            0,
-            MaterialFilter::Linear,
-        );
-        let depth = Self::make_depth(&device, size);
+        let material = MaterialTexture::new(&device, &queue, None, 0, MaterialFilter::Linear);
         let water_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("water"),
             source: wgpu::ShaderSource::Wgsl(
@@ -502,15 +482,8 @@ impl Renderer {
             cache: None,
             multiview: None,
         });
-        let patterned_water = water_pattern::PatternedWater::new(&device, format, &camera);
+        let patterned_water = water_pattern::PatternedWater::new(&device, format);
         let shadows = ShadowMap::new(&device, &pipeline, &water_pipeline, 1);
-        let water_bind_group = MaterialTexture::bindings(
-            &device,
-            &water_pipeline,
-            &camera,
-            &material.view,
-            &material.sampler,
-        );
         let sky_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("sky"),
             source: wgpu::ShaderSource::Wgsl(
@@ -542,14 +515,6 @@ impl Renderer {
             cache: None,
             multiview: None,
         });
-        let sky_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("sky uniforms"),
-            layout: &sky_pipeline.get_bind_group_layout(0),
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: camera.as_entire_binding(),
-            }],
-        });
         Ok(Self {
             lost,
             format,
@@ -564,33 +529,24 @@ impl Renderer {
             sky_pipeline,
             sky_image: None,
             water_pipeline,
-            camera,
-            sky_bind_group,
-            water_bind_group,
-            reflection: None,
+            views: Vec::new(),
+            compositor: None,
             shadows,
             shadow_pipeline,
             caster: None,
-            depth,
             vertices: None,
             water_vertices: None,
             water_count: 0,
             patterned_water,
-            view_effect: None,
             static_count: 0,
-            poses: None,
-            transforms: Vec::new(),
-            next_transforms: Vec::new(),
             actors: Vec::new(),
             actor_plans: Vec::new(),
-            selected_instances: Vec::new(),
             skin_vertices: Vec::new(),
             skin_upload_bytes: 0,
             mesh_draw_calls: 0,
             mesh_instances: 0,
             instance_upload_bytes: 0,
-            count: 0,
-            size,
+            submitted_vertices: 0,
             scene: String::new(),
             revision: String::new(),
             srgb_attachment: format.is_srgb(),
@@ -599,28 +555,14 @@ impl Renderer {
         })
     }
 
-    fn make_depth(device: &wgpu::Device, size: wgpu::Extent3d) -> wgpu::TextureView {
-        device
-            .create_texture(&wgpu::TextureDescriptor {
-                label: Some("depth"),
-                size,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Depth24Plus,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            })
-            .create_view(&Default::default())
-    }
-
     fn geometry(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
+        view: &View,
         bindings: &wgpu::BindGroup,
     ) -> GeometryStats {
         let mut stats = GeometryStats::default();
-        if let (Some(vertices), Some(poses)) = (&self.vertices, &self.poses) {
+        if let (Some(vertices), Some(poses)) = (&self.vertices, &view.poses) {
             pass.set_bind_group(0, bindings, &[]);
             pass.set_vertex_buffer(0, vertices.slice(..));
             pass.set_vertex_buffer(1, poses.slice(..));
@@ -631,96 +573,28 @@ impl Renderer {
                 stats.draws += 1;
             }
             pass.set_vertex_buffer(1, poses.slice(..));
-            for batch in &self.actors {
-                if batch.instances.is_empty() {
+            for (batch, instances) in self.actors.iter().zip(&view.instances) {
+                if instances.is_empty() {
                     continue;
                 }
-                pass.draw(batch.vertices.clone(), batch.instances.clone());
-                stats.vertices += (batch.vertices.end - batch.vertices.start)
-                    * (batch.instances.end - batch.instances.start);
-                stats.instances += batch.instances.end - batch.instances.start;
+                pass.draw(batch.vertices.clone(), instances.clone());
+                let count = instances.end - instances.start;
+                stats.vertices += (batch.vertices.end - batch.vertices.start) * count;
+                stats.instances += count;
                 stats.draws += 1;
             }
         }
         stats
     }
 
-    fn prepare_actor_instances(&mut self, game: &Session, view: Mat4, projection_y: f32) {
-        self.next_transforms.clear();
-        self.next_transforms.push([0., 0., 0., 0., 1.]);
-        let scene = &game.project.scenes[&game.frame.scene];
-        let eye = game.frame.view().0;
-        self.selected_instances.clear();
-        for batch in &mut self.actors {
-            batch.instances = 0..0;
-        }
-        for plan in &mut self.actor_plans {
-            let entity = &scene.entities[plan.entity];
-            if !game.frame.entity_active(&entity.id) {
-                continue;
-            }
-            let ([x, y, z], yaw) = game.frame.actor_pose(entity);
-            let (sin, cos) = yaw.to_radians().sin_cos();
-            let position = Vec3::new(x, y, z);
-            let level = if let Some(bounds) = &plan.screen_bounds {
-                let height = bounds.projected_height(view, projection_y, position, sin, cos);
-                plan.screen_level =
-                    lod::screen_level(&plan.alternatives, height, plan.screen_level);
-                plan.screen_level
-            } else if !plan.alternatives.is_empty() {
-                let distance_sq = Vec3::new(x, y, z).distance_squared(eye);
-                plan.alternatives
-                    .partition_point(|(threshold, _)| distance_sq >= *threshold)
-            } else {
-                0
-            };
-            let batch = level
-                .checked_sub(1)
-                .map_or(plan.base_batch, |i| plan.alternatives[i].1);
-            self.actors[batch].instances.end += 1;
-            self.selected_instances.push((batch, [x, y, z, sin, cos]));
-        }
-        let mut offset = 1;
-        for batch in &mut self.actors {
-            let count = batch.instances.end;
-            batch.instances = offset..offset;
-            offset += count;
-        }
-        self.next_transforms.resize(offset as usize, [0.; 5]);
-        for &(batch, transform) in &self.selected_instances {
-            let range = &mut self.actors[batch].instances;
-            self.next_transforms[range.end as usize] = transform;
-            range.end += 1;
-        }
-        let mut dirty_start = None;
-        let mut uploaded = 0_u64;
-        for index in 1..=self.next_transforms.len() {
-            let dirty = index < self.next_transforms.len()
-                && self.transforms.get(index) != Some(&self.next_transforms[index]);
-            if dirty {
-                dirty_start.get_or_insert(index);
-            } else if let Some(start) = dirty_start.take()
-                && let Some(buffer) = &self.poses
-            {
-                self.queue.write_buffer(
-                    buffer,
-                    (start * 20) as u64,
-                    bytemuck::cast_slice(&self.next_transforms[start..index]),
-                );
-                uploaded += ((index - start) * 20) as u64;
-            }
-        }
-        self.instance_upload_bytes = uploaded;
-        std::mem::swap(&mut self.transforms, &mut self.next_transforms);
-    }
-
-    fn prepare_skinned_vertices(&mut self, game: &Session) {
+    fn prepare_skinned_vertices(&mut self, game: &Session, views: &[View]) {
         self.skin_upload_bytes = 0;
         let Some(buffer) = &self.vertices else { return };
         let scene = &game.project.scenes[&game.frame.scene];
         let vertices = &mut self.skin_vertices;
-        for batch in &mut self.actors {
-            if batch.instances.is_empty() {
+        for (index, batch) in self.actors.iter_mut().enumerate() {
+            let shown = |view: &View| view.instances.get(index).is_some_and(|i| !i.is_empty());
+            if !views.iter().any(shown) {
                 continue;
             }
             let Some(index) = batch.skin_entity else {
@@ -755,12 +629,197 @@ impl Renderer {
         }
     }
 
+    /// Upload the geometry of the active scene and its view of each camera.
+    fn rebuild(&mut self, game: &Session, hidden: &[String]) {
+        let frame = &game.frame;
+        let scene = &game.project.scenes[&frame.scene];
+        let changed = scene.id != self.scene || self.revision != game.project.revision;
+        // A visibility change rebuilds geometry. Filtering and uploading the
+        // atlas again would stall the frame without changing a texel.
+        if changed {
+            let image = scene
+                .material_atlas
+                .as_ref()
+                .and_then(|id| game.assets.image(id));
+            self.material = MaterialTexture::new(
+                &self.device,
+                &self.queue,
+                image,
+                scene.material_mips,
+                scene.material_filter,
+            );
+            let limit = self.device.limits().max_texture_dimension_2d;
+            let panorama = scene.sky_image.as_ref();
+            self.sky_image = panorama
+                .and_then(|id| game.assets.image(id))
+                .filter(|image| image.width.max(image.height) <= limit)
+                .map(|image| {
+                    sky_image::SkyImage::new(&self.device, &self.queue, self.format, image)
+                });
+        }
+        let mut vertices = Vec::new();
+        let mut water_vertices = Vec::new();
+        self.patterned_water
+            .rebuild(&self.device, &self.queue, game, hidden);
+        for entity in &scene.entities {
+            if entity.movable || entity.components.water.is_some() || hidden.contains(&entity.id) {
+                continue;
+            }
+            if let Some(mesh) = entity
+                .components
+                .asset
+                .as_deref()
+                .and_then(|id| game.assets.mesh(id))
+            {
+                let offset = Vec3::from_array(frame.scene_position(entity));
+                let destination = if entity.components.material == Material::Water {
+                    &mut water_vertices
+                } else {
+                    &mut vertices
+                };
+                let material = surface(&entity.components, mesh.has_uv);
+                destination.extend(
+                    mesh.vertices
+                        .iter()
+                        .map(|&[x, y, z, r, g, b, u, v]| Vertex {
+                            position: (Vec3::new(x, y, z) + offset).to_array(),
+                            color: [r, g, b],
+                            uv: [u, v],
+                            material,
+                        }),
+                );
+            } else if let (Some(size), Some(rgb)) =
+                (entity.components.bounds, entity.components.color)
+            {
+                box_mesh(
+                    &mut vertices,
+                    frame.scene_position(entity).into(),
+                    size.into(),
+                    Vec3::from_array(rgb.map(|v| {
+                        let c = v as f32 / 255.;
+                        if c <= 0.04045 {
+                            c / 12.92
+                        } else {
+                            ((c + 0.055) / 1.055).powf(2.4)
+                        }
+                    })),
+                    surface(&entity.components, false),
+                );
+            }
+        }
+        self.static_count = vertices.len() as u32;
+        self.actors.clear();
+        self.actor_plans.clear();
+        self.skin_vertices = Vec::new();
+        let mut actor_lookup = HashMap::new();
+        let mut lod_bounds = HashMap::new();
+        for (index, entity) in scene.entities.iter().enumerate().filter(|(_, e)| e.movable) {
+            let skin_entity = entity.skin.as_ref().map(|_| index);
+            let mut mesh_batch = |asset: &str| {
+                let mesh = game.assets.mesh(asset).expect("resident scene mesh");
+                let material = surface(&entity.components, mesh.has_uv);
+                *actor_lookup
+                    .entry((asset.to_owned(), material, skin_entity))
+                    .or_insert_with(|| {
+                        let start = vertices.len() as u32;
+                        vertices.extend(mesh.vertices.iter().map(|&[x, y, z, r, g, b, u, v]| {
+                            Vertex {
+                                position: [x, y, z],
+                                color: [r, g, b],
+                                uv: [u, v],
+                                material,
+                            }
+                        }));
+                        let batch_index = self.actors.len();
+                        self.actors.push(ActorBatch {
+                            vertices: start..vertices.len() as u32,
+                            skin_entity,
+                            skin_tick: None,
+                        });
+                        batch_index
+                    })
+            };
+            let base_asset = entity
+                .components
+                .asset
+                .as_deref()
+                .expect("validated mesh ID");
+            let base_batch = mesh_batch(base_asset);
+            let alternatives = entity
+                .components
+                .lod
+                .iter()
+                .map(|level| {
+                    let threshold = level.screen_height.unwrap_or_else(|| {
+                        let distance = level.distance.expect("validated LOD distance");
+                        distance * distance
+                    });
+                    (threshold, mesh_batch(&level.asset))
+                })
+                .collect();
+            let screen_bounds = entity
+                .components
+                .lod
+                .first()
+                .filter(|level| level.screen_height.is_some())
+                .map(|_| {
+                    *lod_bounds.entry(base_asset).or_insert_with(|| {
+                        lod::Bounds::from_mesh(game.assets.mesh(base_asset).expect("resident mesh"))
+                    })
+                });
+            self.actor_plans.push(ActorPlan {
+                entity: index,
+                base_batch,
+                alternatives,
+                screen_bounds,
+            });
+        }
+        self.vertices = None;
+        self.water_vertices = None;
+        self.water_count = water_vertices.len() as u32;
+        if !vertices.is_empty() {
+            self.vertices = Some(self.device.create_buffer_init(
+                &wgpu::util::BufferInitDescriptor {
+                    label: Some("scene"),
+                    contents: bytemuck::cast_slice(&vertices),
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                },
+            ));
+        }
+        if !water_vertices.is_empty() {
+            self.water_vertices = Some(self.device.create_buffer_init(
+                &wgpu::util::BufferInitDescriptor {
+                    label: Some("water surface"),
+                    contents: bytemuck::cast_slice(&water_vertices),
+                    usage: wgpu::BufferUsages::VERTEX,
+                },
+            ));
+        }
+        self.local_lights
+            .update(&self.queue, &scene.lighting.local_lights, hidden);
+        self.prepare_shadows(&scene.lighting);
+        if changed {
+            self.views = scene.views.iter().map(|_| View::new(self)).collect();
+            self.compositor = None;
+        }
+        let mut views = std::mem::take(&mut self.views);
+        for view in &mut views {
+            view.reset(self);
+        }
+        self.views = views;
+        self.scene = scene.id.clone();
+        self.revision.clone_from(&game.project.revision);
+        self.hidden = hidden.to_vec();
+    }
+
+    /// Draw every camera of the scene over the whole output.
     fn draw(
         &mut self,
         game: &Session,
-        view: &wgpu::TextureView,
+        output: &wgpu::TextureView,
+        [width, height]: [u32; 2],
         timestamp_range: Option<std::ops::Range<u32>>,
-    ) -> wgpu::CommandEncoder {
+    ) -> Result<wgpu::CommandEncoder> {
         sprites::Batch::prepare(self, game);
         let frame = &game.frame;
         let scene = &game.project.scenes[&frame.scene];
@@ -778,442 +837,16 @@ impl Renderer {
             .collect();
         if scene.id != self.scene || self.hidden != hidden || self.revision != game.project.revision
         {
-            // A visibility change rebuilds geometry. Filtering and uploading the
-            // atlas again would stall the frame without changing a texel.
-            if scene.id != self.scene || self.revision != game.project.revision {
-                let image = scene
-                    .material_atlas
-                    .as_ref()
-                    .and_then(|id| game.assets.image(id));
-                self.material = MaterialTexture::new(
-                    &self.device,
-                    &self.queue,
-                    &self.pipeline,
-                    &self.camera,
-                    image,
-                    scene.material_mips,
-                    scene.material_filter,
-                );
-                self.reflection = None;
-                let limit = self.device.limits().max_texture_dimension_2d;
-                let panorama = scene.sky_image.as_ref();
-                self.sky_image = panorama
-                    .and_then(|id| game.assets.image(id))
-                    .filter(|image| image.width.max(image.height) <= limit)
-                    .map(|image| {
-                        sky_image::SkyImage::new(
-                            &self.device,
-                            &self.queue,
-                            self.format,
-                            &self.camera,
-                            image,
-                        )
-                    });
-            }
-            let mut vertices = Vec::new();
-            let mut water_vertices = Vec::new();
-            self.patterned_water
-                .rebuild(&self.device, &self.queue, game, &hidden);
-            for entity in &scene.entities {
-                if entity.movable
-                    || entity.components.water.is_some()
-                    || hidden.contains(&entity.id)
-                {
-                    continue;
-                }
-                if let Some(mesh) = entity
-                    .components
-                    .asset
-                    .as_deref()
-                    .and_then(|id| game.assets.mesh(id))
-                {
-                    let offset = Vec3::from_array(frame.scene_position(entity));
-                    let destination = if entity.components.material == Material::Water {
-                        &mut water_vertices
-                    } else {
-                        &mut vertices
-                    };
-                    let material = surface(&entity.components, mesh.has_uv);
-                    destination.extend(mesh.vertices.iter().map(|&[x, y, z, r, g, b, u, v]| {
-                        Vertex {
-                            position: (Vec3::new(x, y, z) + offset).to_array(),
-                            color: [r, g, b],
-                            uv: [u, v],
-                            material,
-                        }
-                    }));
-                } else if let (Some(size), Some(rgb)) =
-                    (entity.components.bounds, entity.components.color)
-                {
-                    box_mesh(
-                        &mut vertices,
-                        frame.scene_position(entity).into(),
-                        size.into(),
-                        Vec3::from_array(rgb.map(|v| {
-                            let c = v as f32 / 255.;
-                            if c <= 0.04045 {
-                                c / 12.92
-                            } else {
-                                ((c + 0.055) / 1.055).powf(2.4)
-                            }
-                        })),
-                        surface(&entity.components, false),
-                    );
-                }
-            }
-            self.static_count = vertices.len() as u32;
-            self.actors.clear();
-            self.actor_plans.clear();
-            self.skin_vertices = Vec::new();
-            let mut actor_lookup = HashMap::new();
-            let mut lod_bounds = HashMap::new();
-            for (index, entity) in scene.entities.iter().enumerate().filter(|(_, e)| e.movable) {
-                let skin_entity = entity.skin.as_ref().map(|_| index);
-                let mut mesh_batch = |asset: &str| {
-                    let mesh = game.assets.mesh(asset).expect("resident scene mesh");
-                    let material = surface(&entity.components, mesh.has_uv);
-                    *actor_lookup
-                        .entry((asset.to_owned(), material, skin_entity))
-                        .or_insert_with(|| {
-                            let start = vertices.len() as u32;
-                            vertices.extend(mesh.vertices.iter().map(
-                                |&[x, y, z, r, g, b, u, v]| Vertex {
-                                    position: [x, y, z],
-                                    color: [r, g, b],
-                                    uv: [u, v],
-                                    material,
-                                },
-                            ));
-                            let batch_index = self.actors.len();
-                            self.actors.push(ActorBatch {
-                                vertices: start..vertices.len() as u32,
-                                skin_entity,
-                                instances: 1..1,
-                                skin_tick: None,
-                            });
-                            batch_index
-                        })
-                };
-                let base_asset = entity
-                    .components
-                    .asset
-                    .as_deref()
-                    .expect("validated mesh ID");
-                let base_batch = mesh_batch(base_asset);
-                let alternatives = entity
-                    .components
-                    .lod
-                    .iter()
-                    .map(|level| {
-                        let threshold = level.screen_height.unwrap_or_else(|| {
-                            let distance = level.distance.expect("validated LOD distance");
-                            distance * distance
-                        });
-                        (threshold, mesh_batch(&level.asset))
-                    })
-                    .collect();
-                let screen_bounds = entity
-                    .components
-                    .lod
-                    .first()
-                    .filter(|level| level.screen_height.is_some())
-                    .map(|_| {
-                        *lod_bounds.entry(base_asset).or_insert_with(|| {
-                            lod::Bounds::from_mesh(
-                                game.assets.mesh(base_asset).expect("resident mesh"),
-                            )
-                        })
-                    });
-                self.actor_plans.push(ActorPlan {
-                    entity: index,
-                    base_batch,
-                    alternatives,
-                    screen_bounds,
-                    screen_level: 0,
-                });
-            }
-            let actor_count = self.actor_plans.len();
-            self.selected_instances = Vec::with_capacity(actor_count);
-            let identity = [0., 0., 0., 0., 1.];
-            self.transforms = vec![identity; actor_count + 1];
-            self.next_transforms = Vec::with_capacity(actor_count + 1);
-            self.vertices = None;
-            self.water_vertices = None;
-            self.water_count = water_vertices.len() as u32;
-            if self.water_count == 0 {
-                self.reflection = None;
-            }
-            self.poses = None;
-            if !vertices.is_empty() {
-                self.poses = Some(self.device.create_buffer_init(
-                    &wgpu::util::BufferInitDescriptor {
-                        label: Some("poses"),
-                        contents: bytemuck::cast_slice(&self.transforms),
-                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    },
-                ));
-                self.vertices = Some(self.device.create_buffer_init(
-                    &wgpu::util::BufferInitDescriptor {
-                        label: Some("scene"),
-                        contents: bytemuck::cast_slice(&vertices),
-                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    },
-                ));
-            }
-            if !water_vertices.is_empty() {
-                self.water_vertices = Some(self.device.create_buffer_init(
-                    &wgpu::util::BufferInitDescriptor {
-                        label: Some("water surface"),
-                        contents: bytemuck::cast_slice(&water_vertices),
-                        usage: wgpu::BufferUsages::VERTEX,
-                    },
-                ));
-            }
-            self.local_lights
-                .update(&self.queue, &scene.lighting.local_lights, &hidden);
-            self.prepare_shadows(&scene.lighting);
-            self.scene = scene.id.clone();
-            self.revision.clone_from(&game.project.revision);
-            self.hidden = hidden;
+            self.rebuild(game, &hidden);
         }
-        let (eye, direction) = frame.view();
-        let aspect = self.size.width as f32 / self.size.height as f32;
-        let required = 2. * ((scene.min_horizontal_fov.to_radians() * 0.5).tan() / aspect).atan();
-        let baseline = scene.vertical_fov.unwrap_or(65.).to_radians();
-        let desired = match game.project.manifest.pixel {
-            Some(grid) if matches!(grid.lock, rgine_runtime::PixelLock::Width) => {
-                let base_aspect = grid.width as f32 / grid.height as f32;
-                2. * ((baseline * 0.5).tan() * base_aspect / aspect).atan()
-            }
-            _ => baseline,
+        let surface = rgine_runtime::Viewport {
+            width,
+            height,
+            insets: [0; 4],
         };
-        let vertical_fov = desired.max(required).min(150_f32.to_radians());
-        let projection = Mat4::perspective_rh(vertical_fov, aspect, lod::NEAR, FAR);
-        let view_matrix = Mat4::look_to_rh(eye, direction, Vec3::Y);
-        self.prepare_actor_instances(game, view_matrix, projection.y_axis.y);
-        self.prepare_skinned_vertices(game);
-        let matrix = projection * view_matrix;
-        let light = &scene.lighting;
-        let mut uniforms = [[0_f32; 4]; 12];
-        uniforms[..4].copy_from_slice(&matrix.to_cols_array_2d());
-        uniforms[4] = eye.extend(1.).to_array();
-        uniforms[5][..3].copy_from_slice(&light.ambient);
-        uniforms[6][..3].copy_from_slice(&light.sunlight);
-        uniforms[7] = Vec3::from_array(light.direction)
-            .normalize()
-            .extend(f32::from(scene.sky.is_some()))
-            .to_array();
-        let sky = scene.sky.unwrap_or([scene.ambient; 2]);
-        uniforms[8][..3].copy_from_slice(&sky[0]);
-        uniforms[9][..3].copy_from_slice(&sky[1]);
-        if let Some(atmosphere) = scene.atmosphere {
-            uniforms[8][3] = atmosphere.scattering;
-            uniforms[9][3] = atmosphere.clouds;
-        }
-        let fog = scene.fog.unwrap_or([1.0e6, 1.0e6 + 1.]);
-        uniforms[10] = [
-            fog[0],
-            fog[1],
-            frame.tick as f32 / rgine_runtime::TICK_RATE as f32,
-            0.,
-        ];
-        let plane = scene.water_reflection_y.filter(|_| self.water_count > 0);
-        uniforms[11] = [
-            scene.foliage_wind,
-            plane.unwrap_or_default(),
-            f32::from(plane.is_some()),
-            self.size.height as f32,
-        ];
-        uniforms[10][3] = f32::from(!self.srgb_attachment);
-
-        self.queue
-            .write_buffer(&self.camera, 0, bytemuck::cast_slice(&uniforms));
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        let timestamp = |first: bool, last: bool| {
-            self.timestamps
-                .as_ref()
-                .zip(timestamp_range.as_ref())
-                .map(|(set, range)| wgpu::RenderPassTimestampWrites {
-                    query_set: set,
-                    beginning_of_pass_write_index: first.then_some(range.start),
-                    end_of_pass_write_index: last.then_some(range.end - 1),
-                })
-        };
-        self.cast_shadows(&mut encoder, uniforms, timestamp(true, false));
-        let volume = scene
-            .view_volumes
-            .iter()
-            .find(|volume| volume.contains(eye.to_array()));
-        if let Some(volume) = volume {
-            if self
-                .view_effect
-                .as_ref()
-                .is_none_or(|effect| effect.size != self.size)
-            {
-                self.view_effect = Some(view_effect::ViewEffect::new(
-                    &self.device,
-                    self.format,
-                    self.size,
-                ));
-            }
-            self.view_effect
-                .as_ref()
-                .unwrap()
-                .prepare(&self.queue, volume, !self.srgb_attachment);
-        } else {
-            self.view_effect = None;
-        }
-        let effect = self.view_effect.as_ref();
-        let output = view;
-        let view = effect.map_or(output, |effect| &effect.color);
-        let depth = effect.map_or(&self.depth, |effect| &effect.depth);
-        let start_view = || {
-            if self.caster.is_none() {
-                timestamp(true, false)
-            } else {
-                None
-            }
-        };
-        if let Some(y) = plane {
-            let size = wgpu::Extent3d {
-                width: self.size.width.div_ceil(2),
-                height: self.size.height.div_ceil(2),
-                depth_or_array_layers: 1,
-            };
-            if self.reflection.as_ref().is_none_or(|r| r.size != size) {
-                self.reflection = Some(Reflection::new(self, size));
-            }
-            let r = self.reflection.as_ref().unwrap();
-            let mirror = Mat4::from_translation(Vec3::Y * (2. * y))
-                * Mat4::from_scale(Vec3::new(1., -1., 1.));
-            uniforms[..4].copy_from_slice(&(matrix * mirror).to_cols_array_2d());
-            uniforms[4] = mirror.transform_point3(eye).extend(1.).to_array();
-            uniforms[11][2] = -1.;
-            self.queue
-                .write_buffer(&r.camera, 0, bytemuck::cast_slice(&uniforms));
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("planar reflection"),
-                timestamp_writes: start_view(),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &r.color,
-                    resolve_target: None,
-                    depth_slice: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &r.depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.),
-                        store: wgpu::StoreOp::Discard,
-                    }),
-                    stencil_ops: None,
-                }),
-                ..Default::default()
-            });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(1, &self.shadows.solid, &[]);
-            pass.set_bind_group(2, &self.local_lights.bindings, &[]);
-            self.geometry(&mut pass, &r.geometry);
-        }
-        let [r, g, b] = scene.ambient.map(|linear| {
-            let c = f64::from(linear);
-            if self.srgb_attachment {
-                c
-            } else if c <= 0.0031308 {
-                12.92 * c
-            } else {
-                1.055 * c.powf(1. / 2.4) - 0.055
-            }
-        });
-        let background = wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1. });
-        if scene.sky.is_some() {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("sky gradient"),
-                timestamp_writes: if plane.is_none() { start_view() } else { None },
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    resolve_target: None,
-                    depth_slice: None,
-                    ops: wgpu::Operations {
-                        load: background,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                ..Default::default()
-            });
-            if let Some(panorama) = &self.sky_image {
-                panorama.bind(&mut pass);
-            } else {
-                pass.set_pipeline(&self.sky_pipeline);
-                pass.set_bind_group(0, &self.sky_bind_group, &[]);
-            }
-            pass.draw(0..3, 0..1);
-        }
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                timestamp_writes: timestamp(
-                    self.caster.is_none() && plane.is_none() && scene.sky.is_none(),
-                    effect.is_none(),
-                ),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    resolve_target: None,
-                    depth_slice: None,
-                    ops: wgpu::Operations {
-                        load: if scene.sky.is_some() {
-                            wgpu::LoadOp::Load
-                        } else {
-                            background
-                        },
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.),
-                        store: if effect.is_some() {
-                            wgpu::StoreOp::Store
-                        } else {
-                            wgpu::StoreOp::Discard
-                        },
-                    }),
-                    stencil_ops: None,
-                }),
-                ..Default::default()
-            });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(1, &self.shadows.solid, &[]);
-            pass.set_bind_group(2, &self.local_lights.bindings, &[]);
-            let stats = self.geometry(&mut pass, &self.material.bind_group);
-            self.count = stats.vertices;
-            self.mesh_draw_calls = stats.draws;
-            self.mesh_instances = stats.instances;
-            if let Some(water) = &self.water_vertices {
-                pass.set_pipeline(&self.water_pipeline);
-                pass.set_bind_group(1, &self.shadows.water, &[]);
-                pass.set_bind_group(
-                    0,
-                    self.reflection
-                        .as_ref()
-                        .map_or(&self.water_bind_group, |r| &r.water),
-                    &[],
-                );
-                pass.set_vertex_buffer(0, water.slice(..));
-                pass.draw(0..self.water_count, 0..1);
-            }
-            self.patterned_water.draw(&mut pass, eye);
-            if let Some(batch) = &self.sprites {
-                batch.draw(&mut pass);
-            }
-        }
-        if let Some(effect) = effect {
-            effect.apply(&mut encoder, output, timestamp(false, true));
-        }
-        encoder
+        let mut views = std::mem::take(&mut self.views);
+        let result = self.draw_views(game, output, surface, &mut views, timestamp_range);
+        self.views = views;
+        result
     }
 }

@@ -10,6 +10,10 @@ pub(super) struct ShadowMap {
 }
 
 impl ShadowMap {
+    pub fn bytes(&self) -> u64 {
+        4 * u64::from(self.resolution) * u64::from(self.resolution)
+    }
+
     pub fn new(
         device: &wgpu::Device,
         solid: &wgpu::RenderPipeline,
@@ -113,7 +117,7 @@ impl Renderer {
                 .write_buffer(&self.shadows.params, 0, bytemuck::cast_slice(&params));
             let camera = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("sun camera"),
-                size: self.camera.size(),
+                size: view::CAMERA_BYTES,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
@@ -132,13 +136,17 @@ impl Renderer {
         });
     }
 
+    /// The view decides the level of detail of what casts shadows.
     pub(super) fn cast_shadows(
         &self,
         encoder: &mut wgpu::CommandEncoder,
+        view: &View,
         mut uniforms: [[f32; 4]; 12],
         timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
-    ) {
-        let Some(caster) = &self.caster else { return };
+    ) -> GeometryStats {
+        let Some(caster) = &self.caster else {
+            return GeometryStats::default();
+        };
         uniforms[..4].copy_from_slice(&caster.projection.to_cols_array_2d());
         self.queue
             .write_buffer(&caster.camera, 0, bytemuck::cast_slice(&uniforms));
@@ -157,6 +165,6 @@ impl Renderer {
             ..Default::default()
         });
         pass.set_pipeline(&self.shadow_pipeline);
-        self.geometry(&mut pass, &caster.bindings);
+        self.geometry(&mut pass, view, &caster.bindings)
     }
 }

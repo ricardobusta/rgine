@@ -1,6 +1,218 @@
 use crate::Viewport;
+use anyhow::{Result, ensure};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+/// Cameras that one scene can draw.
+pub const MAX_CAMERAS: usize = 8;
+
+/// How a camera draws. A camera without one uses the style of its scene.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub enum ViewStyle {
+    /// Low resolution, enlarged by whole numbers without filtering.
+    Pixel {
+        width: u32,
+        height: u32,
+        lock: PixelLock,
+    },
+    /// The full resolution of the display.
+    Realistic {},
+}
+
+impl ViewStyle {
+    fn grid(self) -> Option<PixelGrid> {
+        match self {
+            Self::Pixel {
+                width,
+                height,
+                lock,
+            } => Some(PixelGrid {
+                width,
+                height,
+                lock,
+            }),
+            Self::Realistic {} => None,
+        }
+    }
+}
+
+/// One view of a scene. Cameras draw in list order, each over the ones before.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Camera {
+    pub id: String,
+    /// The main camera follows the player or the script's `camera`, and sets
+    /// `event.viewport`. It draws sprites, tiles and particles. The first
+    /// camera is the main one if none is marked.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub main: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view_style: Option<ViewStyle>,
+    /// Left, top, width and height as fractions of the display.
+    #[serde(default = "whole")]
+    pub area: [f32; 4],
+    /// World x, y, z, yaw and pitch in degrees. The script can replace it in
+    /// `cameras`. A camera without a pose looks where the main camera does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pose: Option<[f64; 5]>,
+    /// Vertical field of view in degrees. Defaults to that of the scene.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vertical_fov: Option<f32>,
+    /// Whether it draws the 3D world. Without it, the main camera shows the
+    /// cameras behind it wherever it has no sprite.
+    #[serde(default = "yes")]
+    pub world: bool,
+}
+
+fn whole() -> [f32; 4] {
+    [0., 0., 1., 1.]
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// A camera with its style resolved from the scene and the project.
+#[derive(Clone, Debug)]
+pub struct SceneView {
+    pub id: String,
+    pub main: bool,
+    pub grid: Option<PixelGrid>,
+    pub area: [f32; 4],
+    pub pose: Option<[f64; 5]>,
+    pub vertical_fov: Option<f32>,
+    pub world: bool,
+}
+
+impl SceneView {
+    pub(crate) fn resolve(
+        project: Option<PixelGrid>,
+        scene: Option<ViewStyle>,
+        cameras: &[Camera],
+    ) -> Result<Vec<Self>> {
+        let default = scene.map_or(project, ViewStyle::grid);
+        let positive = |grid: Option<PixelGrid>| {
+            ensure!(
+                grid.is_none_or(|grid| grid.width > 0 && grid.height > 0),
+                "pixel dimensions must be positive"
+            );
+            Ok(())
+        };
+        positive(default)?;
+        if cameras.is_empty() {
+            return Ok(vec![Self {
+                id: "main".into(),
+                main: true,
+                grid: default,
+                area: whole(),
+                pose: None,
+                vertical_fov: None,
+                world: true,
+            }]);
+        }
+        ensure!(
+            cameras.len() <= MAX_CAMERAS,
+            "a scene can have at most {MAX_CAMERAS} cameras"
+        );
+        let mut ids = BTreeSet::new();
+        ensure!(
+            cameras.iter().filter(|camera| camera.main).count() <= 1,
+            "only one camera can be the main camera"
+        );
+        let main = cameras.iter().position(|camera| camera.main).unwrap_or(0);
+        let mut views = Vec::with_capacity(cameras.len());
+        for (index, camera) in cameras.iter().enumerate() {
+            let id = &camera.id;
+            ensure!(
+                crate::project::valid_id(id) && ids.insert(id),
+                "camera {id} needs a valid and unique ID"
+            );
+            let [x, y, width, height] = camera.area;
+            ensure!(
+                x >= 0.
+                    && y >= 0.
+                    && width > 0.
+                    && height > 0.
+                    && x + width <= 1.0001
+                    && y + height <= 1.0001,
+                "camera {id}: area must be inside the display, with fractions from 0 to 1"
+            );
+            let main = index == main;
+            ensure!(
+                camera.pose.is_none_or(|pose| valid_pose(&pose))
+                    && !(main && camera.pose.is_some()),
+                "camera {id}: a pose needs five finite numbers with a pitch within 90 degrees, and the main camera takes its pose from the player or script"
+            );
+            ensure!(
+                camera
+                    .vertical_fov
+                    .is_none_or(|fov| (1.0..=150.0).contains(&fov)),
+                "camera {id}: vertical_fov must be in [1,150] degrees"
+            );
+            ensure!(
+                main || camera.world,
+                "camera {id}: only the main camera can leave out the world"
+            );
+            let grid = camera.view_style.map_or(default, ViewStyle::grid);
+            positive(grid)?;
+            views.push(Self {
+                id: id.clone(),
+                main,
+                grid,
+                area: camera.area,
+                pose: camera.pose,
+                vertical_fov: camera.vertical_fov,
+                world: camera.world,
+            });
+        }
+        Ok(views)
+    }
+
+    /// Where this camera draws on a surface, and at which resolution.
+    pub fn layout(&self, surface: Viewport) -> Presentation {
+        let span = |size: u32, start: f32, length: f32| {
+            let at = |v: f64| (f64::from(size) * v).round().clamp(0., f64::from(size)) as u32;
+            let (start, length) = (f64::from(start), f64::from(length));
+            let first = at(start).min(size.saturating_sub(1));
+            (first, at(start + length).saturating_sub(first).max(1))
+        };
+        let [x, y, w, h] = self.area;
+        let (left, width) = span(surface.width, x, w);
+        let (top, height) = span(surface.height, y, h);
+        let [t, r, b, l] = surface.insets;
+        let region = Viewport {
+            width,
+            height,
+            // The part of each unsafe edge that reaches into this area.
+            insets: [
+                t.saturating_sub(top).min(height),
+                (left + width + r).saturating_sub(surface.width).min(width),
+                (top + height + b)
+                    .saturating_sub(surface.height)
+                    .min(height),
+                l.saturating_sub(left).min(width),
+            ],
+        };
+        let mut layout = self.grid.map_or(
+            Presentation {
+                viewport: region,
+                scale: 1.,
+                left: 0,
+                top: 0,
+            },
+            |grid| grid.layout(region),
+        );
+        layout.left += left;
+        layout.top += top;
+        layout
+    }
+}
+
+pub(crate) fn valid_pose(pose: &[f64; 5]) -> bool {
+    pose.iter().all(|&n| (n as f32).is_finite()) && pose[4].abs() < 90.
+}
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

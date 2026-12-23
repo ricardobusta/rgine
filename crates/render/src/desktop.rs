@@ -1,5 +1,5 @@
 use super::*;
-use crate::{pixel_presenter::PixelPresenter, ui_layout::HudLayout, ui_overlay::UiOverlay};
+use crate::{ui_layout::HudLayout, ui_overlay::UiOverlay};
 use rgine_host::{
     native_failure::catch,
     platform::{Graphics, Touch},
@@ -17,7 +17,6 @@ pub struct DesktopSurface {
     config: wgpu::SurfaceConfiguration,
     renderer: Renderer,
     ui: UiOverlay,
-    pixel_presenter: Option<PixelPresenter>,
     pub adapter: String,
     pub backend: String,
 }
@@ -56,12 +55,7 @@ impl DesktopSurface {
             .get_default_config(&adapter, width, height)
             .ok_or_else(|| anyhow::anyhow!("no compatible native surface format"))?;
         config.present_mode = wgpu::PresentMode::Fifo;
-        let size = wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        };
-        let renderer = pollster::block_on(Renderer::new(&adapter, config.format, size, false))?;
+        let renderer = pollster::block_on(Renderer::new(&adapter, config.format, false))?;
         let ui = UiOverlay::new(&renderer.device, config.format)?;
         surface.configure(&renderer.device, &config);
         let info = adapter.get_info();
@@ -71,7 +65,6 @@ impl DesktopSurface {
             config,
             renderer,
             ui,
-            pixel_presenter: None,
             adapter: info.name,
             backend: format!("{:?}", info.backend),
         })
@@ -246,38 +239,8 @@ impl DesktopSurface {
         view: &wgpu::TextureView,
         hud: Option<&HudLayout>,
     ) -> Result<wgpu::CommandEncoder> {
-        let mut surface = game.surface_viewport();
-        surface.width = self.config.width;
-        surface.height = self.config.height;
-        let presentation = game.project.manifest.pixel.map(|grid| grid.layout(surface));
-        let render_size = presentation.map_or([surface.width, surface.height], |layout| {
-            [layout.viewport.width, layout.viewport.height]
-        });
-        if self.renderer.size.width != render_size[0] || self.renderer.size.height != render_size[1]
-        {
-            let size = wgpu::Extent3d {
-                width: render_size[0],
-                height: render_size[1],
-                depth_or_array_layers: 1,
-            };
-            self.renderer.size = size;
-            self.renderer.depth = Renderer::make_depth(&self.renderer.device, size);
-        }
-        let mut commands = if presentation.is_some() {
-            let presenter = self.pixel_presenter.get_or_insert_with(|| {
-                PixelPresenter::new(&self.renderer.device, self.config.format)
-            });
-            let target = presenter.target(&self.renderer.device, self.config.format, render_size);
-            self.renderer.draw(game, target, None)
-        } else {
-            self.renderer.draw(game, view, None)
-        };
-        if let Some(layout) = presentation {
-            self.pixel_presenter
-                .as_ref()
-                .unwrap()
-                .composite(&mut commands, view, layout);
-        }
+        let size = [self.config.width, self.config.height];
+        let mut commands = self.renderer.draw(game, view, size, None)?;
         if let Some(hud) = hud {
             self.ui.draw(
                 &self.renderer.device,
@@ -285,7 +248,7 @@ impl DesktopSurface {
                 &mut commands,
                 view,
                 hud,
-                [surface.width, surface.height],
+                size,
                 Some(game),
             )?;
         }
@@ -294,13 +257,6 @@ impl DesktopSurface {
 
     fn reconfigure(&mut self) {
         self.surface.configure(&self.renderer.device, &self.config);
-        let size = wgpu::Extent3d {
-            width: self.config.width,
-            height: self.config.height,
-            depth_or_array_layers: 1,
-        };
-        self.renderer.size = size;
-        self.renderer.depth = Renderer::make_depth(&self.renderer.device, size);
     }
 }
 

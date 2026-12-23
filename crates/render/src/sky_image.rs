@@ -5,7 +5,7 @@ use wgpu::util::DeviceExt;
 
 pub(crate) struct SkyImage {
     pipeline: wgpu::RenderPipeline,
-    groups: [wgpu::BindGroup; 2],
+    image: wgpu::BindGroup,
 }
 
 impl SkyImage {
@@ -13,7 +13,6 @@ impl SkyImage {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
-        camera: &wgpu::Buffer,
         image: &Image,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -72,40 +71,41 @@ impl SkyImage {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let groups = [
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("sky image camera"),
-                layout: &pipeline.get_bind_group_layout(0),
-                entries: &[wgpu::BindGroupEntry {
+        let image = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("sky image"),
+            layout: &pipeline.get_bind_group_layout(1),
+            entries: &[
+                wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: camera.as_entire_binding(),
-                }],
-            }),
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("sky image"),
-                layout: &pipeline.get_bind_group_layout(1),
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(
-                            &texture.create_view(&Default::default()),
-                        ),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&sampler),
-                    },
-                ],
-            }),
-        ];
-        Self { pipeline, groups }
+                    resource: wgpu::BindingResource::TextureView(
+                        &texture.create_view(&Default::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+        Self { pipeline, image }
     }
 
-    pub(crate) fn bind(&self, pass: &mut wgpu::RenderPass<'_>) {
+    /// The panorama seen through one camera.
+    pub(crate) fn bindings(&self, device: &wgpu::Device, camera: &wgpu::Buffer) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("sky image camera"),
+            layout: &self.pipeline.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: camera.as_entire_binding(),
+            }],
+        })
+    }
+
+    pub(crate) fn bind(&self, pass: &mut wgpu::RenderPass<'_>, camera: &wgpu::BindGroup) {
         pass.set_pipeline(&self.pipeline);
-        for (index, group) in (0u32..).zip(&self.groups) {
-            pass.set_bind_group(index, group, &[]);
-        }
+        pass.set_bind_group(0, camera, &[]);
+        pass.set_bind_group(1, &self.image, &[]);
     }
 }
 

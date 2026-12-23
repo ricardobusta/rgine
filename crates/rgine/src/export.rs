@@ -396,8 +396,8 @@ fn inspector_player(player: &str) -> Result<String> {
             "    status.hidden = true;\n    const inspector = createInspector(game, () => !!pending || reloading, clearInput);\n\n    const held",
         ),
         (
-            "Math.round(innerWidth * surfaceScale)",
-            "Math.round(inspector.width() * surfaceScale)",
+            "            const width = innerWidth;",
+            "            const width = inspector.width();",
         ),
         (
             "            game.draw(canvas.width, canvas.height);",

@@ -198,6 +198,16 @@ pub struct Scene {
     pub yaw: f32,
     #[serde(default)]
     pub fixed_camera: bool,
+    /// Style of the cameras that do not set their own. Defaults to the
+    /// `[pixel]` grid of `game.toml`, or to the full display resolution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view_style: Option<crate::ViewStyle>,
+    /// Views from back to front. A scene without any has one main camera.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cameras: Vec<crate::Camera>,
+    /// The cameras with their styles resolved.
+    #[serde(skip)]
+    pub views: Vec<crate::SceneView>,
     #[serde(default)]
     pub min_horizontal_fov: f32,
     /// Vertical field of view in degrees. Defaults to 65.
@@ -240,6 +250,16 @@ pub struct Scene {
     pub skeletons: BTreeMap<String, crate::Skeleton>,
     #[serde(skip)]
     pub(crate) rigs: BTreeMap<String, crate::animation::Rig>,
+}
+
+impl Scene {
+    /// The camera that follows the player and receives the pointers.
+    pub fn main_view(&self) -> &crate::SceneView {
+        self.views
+            .iter()
+            .find(|view| view.main)
+            .expect("resolved scene cameras")
+    }
 }
 
 fn is_zero(value: &usize) -> bool {
@@ -1063,6 +1083,9 @@ impl Project {
                 scene.presentation_capacity <= crate::presentation_pool::MAX_SCENE_CUES,
                 "{path}: presentation_capacity must be in [0,64]"
             );
+            scene.views =
+                crate::SceneView::resolve(manifest.pixel, scene.view_style, &scene.cameras)
+                    .with_context(|| path.clone())?;
             #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
             if let Some(physics) = &scene.physics {
                 physics

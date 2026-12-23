@@ -44,6 +44,10 @@ pub struct Input {
     /// The latest press came from a touch screen, on the HUD or the scene.
     pub touch: bool,
     pub viewport: Option<Viewport>,
+    /// Device pixels for each unit of `viewport` and `pointers`. A pixel grid
+    /// needs it to scale by whole device pixels. Defaults to 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pixel_ratio: Option<f64>,
     pub calendar: Option<i64>,
     /// Language of this screen, recorded when it changes. Only `view` reads it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -130,6 +134,11 @@ impl Input {
             self.pointers.len() <= MAX_POINTERS,
             "more than {MAX_POINTERS} pointer events in one tick"
         );
+        ensure!(
+            self.pixel_ratio
+                .is_none_or(|ratio| self.viewport.is_some() && (0.1..=16.).contains(&ratio)),
+            "pixel_ratio needs a viewport and a value from 0.1 to 16"
+        );
         if let Some(tag) = &self.locale {
             ensure!(
                 manifest
@@ -189,6 +198,8 @@ pub struct Snapshot {
     inspector: crate::inspector::Overrides,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub camera: Option<[f64; 5]>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub cameras: BTreeMap<String, [f64; 5]>,
     pub sound: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sound_playback: Option<crate::SoundPlayback>,
@@ -223,13 +234,37 @@ impl SceneSimulation {
     }
 }
 
+/// The display that the main camera draws to.
+#[derive(Clone, Copy)]
+struct Surface {
+    viewport: Viewport,
+    pixel_ratio: f64,
+}
+
+impl Surface {
+    /// The main camera's layout, and the layout pixels in a unit of `viewport`.
+    fn layout(self, scene: &Scene) -> (crate::Presentation, f64) {
+        let view = scene.main_view();
+        if view.grid.is_none() {
+            return (view.layout(self.viewport), 1.);
+        }
+        let physical = |n: u32| (f64::from(n) * self.pixel_ratio).round() as u32;
+        let layout = view.layout(Viewport {
+            width: physical(self.viewport.width).max(1),
+            height: physical(self.viewport.height).max(1),
+            insets: self.viewport.insets.map(physical),
+        });
+        (layout, self.pixel_ratio)
+    }
+}
+
 pub struct Session {
     simulation: SceneSimulation,
     pub project: Project,
     pub frame: Snapshot,
     pub assets: Residency,
     controls: Controls,
-    surface: Viewport,
+    surface: Surface,
     services: crate::services::Services,
     presentation_overflows: u64,
     particle_overflows: u64,
@@ -301,7 +336,7 @@ impl Session {
     }
 
     pub fn surface_viewport(&self) -> Viewport {
-        self.surface
+        self.surface.viewport
     }
 
     pub(crate) fn initial(project: Project, seed: u32) -> Self {
@@ -332,15 +367,17 @@ impl Session {
             #[cfg(feature = "scene-inspector")]
             inspector: Default::default(),
             camera: None,
+            cameras: BTreeMap::new(),
             sound: None,
             sound_playback: None,
             audio: None,
             checkpoint: None,
         };
-        let surface = frame.viewport;
-        if let Some(grid) = project.manifest.pixel {
-            frame.viewport = grid.layout(surface).viewport;
-        }
+        let surface = Surface {
+            viewport: frame.viewport,
+            pixel_ratio: 1.,
+        };
+        frame.viewport = surface.layout(scene).0.viewport;
         Self {
             simulation: SceneSimulation::default(),
             controls: Controls::new(&project.manifest),
@@ -448,10 +485,7 @@ impl Session {
         {
             frame.locale = default_locale(&candidate.manifest);
         }
-        frame.viewport = candidate
-            .manifest
-            .pixel
-            .map_or(self.surface, |grid| grid.layout(self.surface).viewport);
+        frame.viewport = self.surface.layout(scene).0.viewport;
         frame
             .inactive_entities
             .retain(|id| scene.entities.iter().any(|entity| &entity.id == id));
@@ -527,6 +561,7 @@ impl Session {
         frame.sprites = update.sprites;
         frame.poses = update.poses;
         frame.camera = update.camera;
+        frame.cameras = update.cameras;
         frame.apply_activity(scene, update.active);
         frame.sound = None;
         frame.sound_playback = None;
@@ -567,8 +602,9 @@ impl Session {
             let scene = &self.project.scenes[&self.frame.scene];
             frame["tilemap"] = tiles.report(scene.tilemap.as_ref().expect("active tilemap"));
         }
-        if let Some(grid) = self.project.manifest.pixel {
-            frame["presentation"] = json!(grid.layout(self.surface));
+        let scene = &self.project.scenes[&self.frame.scene];
+        if scene.main_view().grid.is_some() {
+            frame["presentation"] = json!(self.surface.layout(scene).0);
         }
         if let Some(music) = &self.project.scenes[&self.frame.scene].music {
             frame["music"] = json!(music);
@@ -787,26 +823,32 @@ impl Session {
 
     fn try_step(&mut self, input: &Input) -> Result<()> {
         input.validate(&self.project.manifest)?;
-        let surface = input.viewport.unwrap_or(self.surface);
+        let surface = input.viewport.map_or(self.surface, |viewport| Surface {
+            viewport,
+            pixel_ratio: input.pixel_ratio.unwrap_or(1.),
+        });
+        let (layout, unit) = surface.layout(&self.project.scenes[&self.frame.scene]);
         let mut mapped;
-        let input = if let Some(grid) = self.project.manifest.pixel {
-            let layout = grid.layout(surface);
+        let size = |viewport: Viewport| [viewport.width, viewport.height];
+        let moved = layout.scale != unit || layout.left != 0 || layout.top != 0;
+        let input = if moved || size(layout.viewport) != size(surface.viewport) {
             mapped = input.clone();
+            for pointer in &mut mapped.pointers {
+                let logical = |at: f32, start: u32| {
+                    ((f64::from(at) * unit - f64::from(start)) / layout.scale) as f32
+                };
+                pointer.x = logical(pointer.x, layout.left);
+                pointer.y = logical(pointer.y, layout.top);
+            }
             if mapped.viewport.is_some() {
                 mapped.viewport = Some(layout.viewport);
-            }
-            for pointer in &mut mapped.pointers {
-                pointer.x = ((f64::from(pointer.x) - f64::from(layout.left)) / layout.scale) as f32;
-                pointer.y = ((f64::from(pointer.y) - f64::from(layout.top)) / layout.scale) as f32;
             }
             &mapped
         } else {
             input
         };
         let mut next = self.frame.clone();
-        if let Some(v) = input.viewport {
-            next.viewport = v;
-        }
+        next.viewport = layout.viewport;
         if let Some(t) = input.calendar {
             next.calendar = t;
         }
@@ -901,6 +943,7 @@ impl Session {
             next.sprites = update.sprites;
             next.poses = update.poses;
             next.camera = update.camera;
+            next.cameras = update.cameras;
             next.sound = clip;
             next.sound_playback = playback;
             next.checkpoint = update.checkpoint;
@@ -923,6 +966,9 @@ impl Session {
             }
             if let Some(id) = update.scene {
                 next.scene = id;
+                if let Some(scene) = self.project.scenes.get(&next.scene) {
+                    next.viewport = surface.layout(scene).0.viewport;
+                }
                 self.simulation = activate(
                     &self.project,
                     &mut next,
@@ -1015,6 +1061,7 @@ fn activate(
     frame.yaw = scene.yaw;
     frame.pitch = 0.;
     frame.camera = None;
+    frame.cameras.clear();
     if let Some(audio) = &mut frame.audio {
         audio.clear();
     }
@@ -1078,6 +1125,7 @@ fn activate(
     frame.sprites = change.sprites;
     frame.poses = change.poses;
     frame.camera = change.camera;
+    frame.cameras = change.cameras;
     frame.apply_activity(scene, change.active);
     frame.sound = clip;
     frame.sound_playback = playback;
@@ -1267,8 +1315,20 @@ fn dispatch(
     }
     if let Some(camera) = changes.camera {
         ensure!(
-            camera.iter().all(|&n| (n as f32).is_finite()) && camera[4].abs() < 90.,
+            crate::display::valid_pose(&camera),
             "{}: invalid camera",
+            scene.script
+        );
+    }
+    for (id, pose) in &changes.cameras {
+        ensure!(
+            scene.views.iter().any(|view| view.id == *id && !view.main),
+            "{}: cameras has no camera {id}. Set the pose of the main camera in camera",
+            scene.script
+        );
+        ensure!(
+            crate::display::valid_pose(pose),
+            "{}: invalid pose for camera {id}",
             scene.script
         );
     }
@@ -1461,18 +1521,31 @@ impl Snapshot {
         }
     }
 
+    /// Position and direction of the main camera.
     pub fn view(&self) -> (Vec3, Vec3) {
-        match self.camera {
-            Some([x, y, z, yaw, pitch]) => (
-                Vec3::new(x as f32, y as f32, z as f32),
-                view_direction(yaw as f32, pitch as f32),
-            ),
-            None => (
-                Vec3::from_array(self.position) + Vec3::Y * 0.55,
-                view_direction(self.yaw, self.pitch),
-            ),
-        }
+        self.camera.map_or_else(
+            || {
+                (
+                    Vec3::from_array(self.position) + Vec3::Y * 0.55,
+                    view_direction(self.yaw, self.pitch),
+                )
+            },
+            look,
+        )
     }
+
+    /// Position and direction of any camera of the scene.
+    pub fn camera_view(&self, camera: &crate::SceneView) -> (Vec3, Vec3) {
+        let pose = self.cameras.get(&camera.id).copied().or(camera.pose);
+        pose.map_or_else(|| self.view(), look)
+    }
+}
+
+fn look([x, y, z, yaw, pitch]: [f64; 5]) -> (Vec3, Vec3) {
+    (
+        Vec3::new(x as f32, y as f32, z as f32),
+        view_direction(yaw as f32, pitch as f32),
+    )
 }
 
 fn pick(scene: &Scene, frame: &Snapshot) -> Option<String> {

@@ -318,6 +318,162 @@ fn pixel_grid_preserves_locked_axes_and_maps_pointers() -> Result<()> {
     Ok(())
 }
 
+/// Two scenes, one drawn at full resolution and one on a pixel grid.
+fn styled(pixel_scene: &str, script: &str) -> Result<Session> {
+    let project = Project::read(|path| {
+        Ok(match path {
+            "game.toml" => br#"version=1
+name="Styles"
+description="Change the view style with the scene"
+entry="full"
+actions=["swap"]
+[scenes]
+full="full.json"
+grid="grid.json"
+"#
+            .to_vec(),
+            "full.json" => br#"{"id":"full","version":1,"script":"full.rhai"}"#.to_vec(),
+            "grid.json" => pixel_scene.as_bytes().to_vec(),
+            "full.rhai" | "grid.rhai" => script.as_bytes().to_vec(),
+            _ => anyhow::bail!("unexpected fixture file {path}"),
+        })
+    })?;
+    Session::start(project, 1)
+}
+
+const RECORD: &str = r#"fn update(s,e) {
+    if e.phase == "enter" { s.entered = [e.viewport.width, e.viewport.height]; }
+    for p in e.input.pointers { s.at = [p.x, p.y]; }
+    if "swap" in e.input.actions { return #{state:s, scene:"grid"}; }
+    #{state:s}
+}"#;
+
+#[test]
+fn each_scene_applies_its_own_view_style() -> Result<()> {
+    use rgine_runtime::{Pointer, PointerPhase, Viewport};
+    let grid = r#"{"id":"grid","version":1,"script":"grid.rhai",
+        "view_style":{"kind":"pixel","width":160,"height":144,"lock":"fit"}}"#;
+    let mut game = styled(grid, RECORD)?;
+    let tap = |actions: &[&str]| Input {
+        viewport: Some(Viewport {
+            width: 400,
+            height: 288,
+            insets: [0; 4],
+        }),
+        pixel_ratio: Some(2.),
+        actions: actions.iter().map(|action| action.to_string()).collect(),
+        pointers: vec![Pointer {
+            id: 1,
+            phase: PointerPhase::Down,
+            x: 200.,
+            y: 20.,
+        }],
+        ..Default::default()
+    };
+    game.step(&tap(&[]))?;
+    assert_eq!(game.frame.viewport.width, 400);
+    assert_eq!(game.frame.state["at"], serde_json::json!([200., 20.]));
+    assert!(game.snapshot().get("presentation").is_none());
+    game.step(&tap(&["swap"]))?;
+    // The new scene already sees its grid when it is entered.
+    assert_eq!(game.frame.state["entered"], serde_json::json!([160, 144]));
+    // 800 by 576 device pixels hold the grid at 4x, with 80 on each side.
+    assert_eq!(game.snapshot()["presentation"]["scale"], 4.);
+    game.step(&tap(&[]))?;
+    assert_eq!(game.frame.state["at"], serde_json::json!([80., 10.]));
+    Ok(())
+}
+
+#[test]
+fn main_camera_area_places_the_viewport_and_pointers() -> Result<()> {
+    use rgine_runtime::{Pointer, PointerPhase, Viewport};
+    let scene = r#"{"id":"grid","version":1,"script":"grid.rhai","cameras":[
+        {"id":"back"},
+        {"id":"board","main":true,"area":[0.5,0,0.5,1],
+         "view_style":{"kind":"pixel","width":50,"height":100,"lock":"fit"}}]}"#;
+    let mut game = styled(scene, RECORD)?;
+    game.step(&Input {
+        actions: vec!["swap".into()],
+        viewport: Some(Viewport {
+            width: 200,
+            height: 200,
+            insets: [10, 20, 0, 30],
+        }),
+        ..Default::default()
+    })?;
+    let view = game.frame.viewport;
+    // The left edge of the display does not reach this camera.
+    assert_eq!(
+        (view.width, view.height, view.insets),
+        (50, 100, [5, 10, 0, 0])
+    );
+    game.step(&Input {
+        pointers: vec![Pointer {
+            id: 1,
+            phase: PointerPhase::Down,
+            x: 120.,
+            y: 40.,
+        }],
+        ..Default::default()
+    })?;
+    assert_eq!(game.frame.state["at"], serde_json::json!([10., 20.]));
+    Ok(())
+}
+
+#[test]
+fn cameras_reject_invalid_settings_and_poses() -> Result<()> {
+    let scene = |cameras: &str| {
+        format!(r#"{{"id":"grid","version":1,"script":"grid.rhai","cameras":[{cameras}]}}"#)
+    };
+    for invalid in [
+        r#"{"id":"a"},{"id":"a"}"#,
+        r#"{"id":"a","main":true},{"id":"b","main":true}"#,
+        r#"{"id":"a","area":[0.5,0,0.6,1]}"#,
+        r#"{"id":"a","area":[0,0,0,1]}"#,
+        r#"{"id":"a","pose":[0,0,0,0,0]}"#,
+        r#"{"id":"a"},{"id":"b","pose":[0,0,0,0,90]}"#,
+        r#"{"id":"a"},{"id":"b","world":false}"#,
+        r#"{"id":"a","vertical_fov":0}"#,
+        r#"{"id":"a","view_style":{"kind":"pixel","width":0,"height":1,"lock":"fit"}}"#,
+        r#"{"id":"a","view_style":{"kind":"pixel","width":8}}"#,
+        r#"{"id":"a","view_style":{"kind":"realistic","width":8}}"#,
+    ] {
+        assert!(styled(&scene(invalid), RECORD).is_err(), "{invalid}");
+    }
+    let nine: Vec<_> = (0..9).map(|n| format!(r#"{{"id":"c{n}"}}"#)).collect();
+    assert!(styled(&scene(&nine.join(",")), RECORD).is_err());
+
+    let two = scene(r#"{"id":"a"},{"id":"b"}"#);
+    let enter = |poses: &str| {
+        let script = format!(
+            r#"fn update(s,e) {{
+                if "swap" in e.input.actions {{ return #{{state:s, scene:"grid"}}; }}
+                if e.phase == "step" && e.tick > 1 {{ return #{{state:s, cameras:#{{{poses}}}}}; }}
+                #{{state:s}}
+            }}"#
+        );
+        let mut game = styled(&two, &script)?;
+        game.step(&Input {
+            actions: vec!["swap".into()],
+            ..Default::default()
+        })?;
+        game.step(&Input::default())?;
+        Ok::<_, anyhow::Error>(game)
+    };
+    let game = enter("b:[1.0,2.0,3.0,0.0,0.0]")?;
+    let views = &game.project.scenes["grid"].views;
+    assert_eq!(game.frame.camera_view(&views[1]).0.to_array(), [1., 2., 3.]);
+    assert_eq!(game.frame.camera_view(&views[0]), game.frame.view());
+    for invalid in [
+        "a:[0.0,0.0,0.0,0.0,0.0]",
+        "c:[0.0,0.0,0.0,0.0,0.0]",
+        "b:[0.0,0.0,0.0,0.0,90.0]",
+    ] {
+        assert!(enter(invalid).is_err(), "{invalid}");
+    }
+    Ok(())
+}
+
 #[test]
 fn invalid_draw_commands_cannot_mutate_the_scene() -> Result<()> {
     let mut game = Session::start(fixture()?, 5)?;

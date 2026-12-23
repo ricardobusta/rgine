@@ -16,8 +16,9 @@ impl std::error::Error for AdapterUnavailable {}
 const BATCH_FRAMES: u32 = wgpu::QUERY_SET_MAX_QUERIES / 2;
 
 pub struct Offscreen {
-    renderer: Renderer,
+    pub(super) renderer: Renderer,
     view: wgpu::TextureView,
+    size: [u32; 2],
     resolve: Option<wgpu::Buffer>,
     readback: Option<wgpu::Buffer>,
     pending: Option<std::ops::Range<u32>>,
@@ -75,7 +76,7 @@ impl Offscreen {
             depth_or_array_layers: 1,
         };
         let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-        let mut renderer = pollster::block_on(Renderer::new(&adapter, format, size, true))?;
+        let mut renderer = pollster::block_on(Renderer::new(&adapter, format, true))?;
         let device = &renderer.device;
         let view = device
             .create_texture(&wgpu::TextureDescriptor {
@@ -113,6 +114,7 @@ impl Offscreen {
         Ok(Self {
             renderer,
             view,
+            size: [width, height],
             resolve,
             readback,
             pending: None,
@@ -132,7 +134,7 @@ impl Offscreen {
             let first = index % BATCH_FRAMES * 2;
             first..first + 2
         });
-        let encoder = r.draw(session, &self.view, query_range);
+        let encoder = r.draw(session, &self.view, self.size, query_range)?;
         r.queue.submit([encoder.finish()]);
         let elapsed = start.elapsed();
         let triangles = r.submitted_triangles();

@@ -32,11 +32,6 @@ try {
             const files = await fetchBatch(project, Object.keys(project.files), undefined, ()=>{});
             const canvas = document.querySelector("canvas");
             const player = await Player.start(canvas, files, replay.seed, gl, indexFor(project), true);
-            const grid = JSON.parse(player.presentation(canvas.width,canvas.height));
-            if (grid) {
-                canvas.width = grid.viewport.width;
-                canvas.height = grid.viewport.height;
-            }
             const frame = ()=>new Promise(requestAnimationFrame);
             const draw = ()=>player.draw(canvas.width,canvas.height);
             const warmup = 30;

@@ -1,6 +1,5 @@
 use super::*;
 use crate::{
-    pixel_presenter::PixelPresenter,
     ui_html::{HudDocument, HudStateCheck},
     ui_layout::HudPointerRouter,
     ui_overlay::UiOverlay,
@@ -34,7 +33,6 @@ pub struct Player {
     hud_locale: String,
     /// The next tick tells the scene's `view` function about the new locale.
     locale_changed: bool,
-    pixel_presenter: Option<PixelPresenter>,
     hud_check: HudStateCheck,
     build: BuildIdentity,
     log_cursor: u64,
@@ -194,7 +192,6 @@ impl Player {
         let renderer = Renderer::new(
             &adapter,
             config.format,
-            size,
             profile && backend == wgpu::Backend::BrowserWebGpu,
         )
         .await
@@ -232,7 +229,6 @@ impl Player {
             canvas_ui,
             hud_locale,
             locale_changed: false,
-            pixel_presenter: None,
             hud_check: HudStateCheck::default(),
             build: BuildIdentity::default(),
             log_cursor: 0,
@@ -379,37 +375,11 @@ impl Player {
         self.timer.as_mut().map(GpuTimer::take)
     }
 
-    pub fn presentation(&self, width: u32, height: u32) -> Result<String, JsError> {
-        self.presentation_with_insets(width, height, 0, 0, 0, 0)
-    }
-
-    pub fn presentation_with_insets(
-        &self,
-        width: u32,
-        height: u32,
-        top: u32,
-        right: u32,
-        bottom: u32,
-        left: u32,
-    ) -> Result<String, JsError> {
-        let surface = rgine_runtime::Viewport {
-            width: width.max(1),
-            height: height.max(1),
-            insets: [top, right, bottom, left],
-        };
-        let layout = self
-            .game
-            .project
-            .manifest
-            .pixel
-            .map(|grid| grid.layout(surface));
-        if let Some(layout) = layout {
-            let max = self.renderer.device.limits().max_texture_dimension_2d;
-            if layout.viewport.width > max || layout.viewport.height > max {
-                return Err(JsError::new("Pixel grid exceeds the GPU texture limit"));
-            }
-        }
-        Ok(serde_json::to_string(&layout)?)
+    /// Whether a camera of the active scene draws on a pixel grid. The canvas
+    /// then needs one texel per device pixel.
+    pub fn has_pixel_views(&self) -> bool {
+        let scene = &self.game.project.scenes[&self.game.frame.scene];
+        scene.views.iter().any(|view| view.grid.is_some())
     }
 
     pub fn snapshot(&self) -> String {
@@ -450,6 +420,7 @@ impl Player {
         serde_json::json!({
             "gpuAssets":assets,
             "gpuAssetBytes":assets.bytes(),
+            "gpuTargetBytes":self.renderer.target_bytes(),
             "spriteTextureFormat":if self.renderer.compressed_sprite.is_some() {"bc3-srgb"} else {"rgba8-srgb"},
             "residentBytes":self.game.assets.resident_bytes(),
             "transferBytes":self.game.project.transfer_bytes(),
@@ -712,51 +683,15 @@ impl Player {
             self.surface.configure(&self.renderer.device, &self.config);
         }
         self.sync_hud()?;
-        let presentation = if self.canvas_ui {
-            self.game.project.manifest.pixel.map(|grid| {
-                grid.layout(Viewport {
-                    width,
-                    height,
-                    insets: self.hud_insets,
-                })
-            })
-        } else {
-            None
-        };
-        let render_size = presentation.map_or([width, height], |layout| {
-            [layout.viewport.width, layout.viewport.height]
-        });
-        if self.renderer.size.width != render_size[0] || self.renderer.size.height != render_size[1]
-        {
-            let size = wgpu::Extent3d {
-                width: render_size[0],
-                height: render_size[1],
-                depth_or_array_layers: 1,
-            };
-            self.renderer.size = size;
-            self.renderer.depth = Renderer::make_depth(&self.renderer.device, size);
-        }
         let image = self
             .surface
             .get_current_texture()
             .map_err(|error| Defect::new(Defect::GRAPHICS, error.to_string()))?;
         let slot = self.timer.as_mut().and_then(GpuTimer::reserve);
         let view = image.texture.create_view(&Default::default());
-        let mut encoder = if presentation.is_some() {
-            let presenter = self.pixel_presenter.get_or_insert_with(|| {
-                PixelPresenter::new(&self.renderer.device, self.config.format)
-            });
-            let target = presenter.target(&self.renderer.device, self.config.format, render_size);
-            self.renderer.draw(&self.game, target, slot.map(|_| 0..2))
-        } else {
-            self.renderer.draw(&self.game, &view, slot.map(|_| 0..2))
-        };
-        if let Some(layout) = presentation {
-            self.pixel_presenter
-                .as_ref()
-                .unwrap()
-                .composite(&mut encoder, &view, layout);
-        }
+        let mut encoder =
+            self.renderer
+                .draw(&self.game, &view, [width, height], slot.map(|_| 0..2))?;
         if self.canvas_ui {
             let hud = self.hud.as_ref().unwrap().layout_localized(
                 Viewport {

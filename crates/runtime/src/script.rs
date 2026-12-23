@@ -24,6 +24,8 @@ struct ViewChanges {
     view: Value,
     camera: Option<[f64; 5]>,
     #[serde(default)]
+    cameras: std::collections::BTreeMap<String, [f64; 5]>,
+    #[serde(default)]
     sprites: Vec<[i32; 6]>,
     tilemap_offset: Option<[i32; 2]>,
     #[serde(default)]
@@ -72,6 +74,9 @@ pub struct Changes {
     #[serde(default)]
     pub active: std::collections::BTreeMap<String, bool>,
     pub camera: Option<[f64; 5]>,
+    /// Poses of the other cameras by ID.
+    #[serde(default)]
+    pub cameras: std::collections::BTreeMap<String, [f64; 5]>,
     pub checkpoint: Option<Value>,
     pub scene: Option<String>,
     pub sound: Option<String>,
@@ -90,6 +95,7 @@ impl Changes {
     fn local_field(&self) -> Option<&'static str> {
         [
             ("camera", self.camera.is_some()),
+            ("cameras", !self.cameras.is_empty()),
             ("sprites", !self.sprites.is_empty()),
             ("tilemap_offset", self.tilemap_offset.is_some()),
             ("emit_particles", !self.emit_particles.is_empty()),
@@ -359,6 +365,7 @@ impl Script {
         );
         changes.view_state = Some(result.view);
         changes.camera = result.camera;
+        changes.cameras = result.cameras;
         changes.sprites = result.sprites;
         changes.tilemap_offset = result.tilemap_offset;
         changes.emit_particles = result.emit_particles;

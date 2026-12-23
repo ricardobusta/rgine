@@ -11,7 +11,6 @@ struct Surface {
 pub struct PatternedWater {
     pipeline: wgpu::RenderPipeline,
     patterns: wgpu::Buffer,
-    bindings: wgpu::BindGroup,
     vertices: Option<wgpu::Buffer>,
     surfaces: Vec<Surface>,
 }
@@ -20,7 +19,7 @@ pub struct PatternedWater {
 type Pattern = [[f32; 4]; 5];
 
 impl PatternedWater {
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, camera: &wgpu::Buffer) -> Self {
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("water pattern"),
             source: wgpu::ShaderSource::Wgsl(include_str!("water_pattern.wgsl").into()),
@@ -70,9 +69,19 @@ impl PatternedWater {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        Self {
+            pipeline,
+            patterns,
+            vertices: None,
+            surfaces: Vec::new(),
+        }
+    }
+
+    /// The patterns seen through one camera.
+    pub fn bindings(&self, device: &wgpu::Device, camera: &wgpu::Buffer) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("water pattern bindings"),
-            layout: &pipeline.get_bind_group_layout(0),
+            layout: &self.pipeline.get_bind_group_layout(0),
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -80,17 +89,10 @@ impl PatternedWater {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: patterns.as_entire_binding(),
+                    resource: self.patterns.as_entire_binding(),
                 },
             ],
-        });
-        Self {
-            pipeline,
-            patterns,
-            bindings,
-            vertices: None,
-            surfaces: Vec::new(),
-        }
+        })
     }
 
     pub fn count(&self) -> u32 {
@@ -180,7 +182,7 @@ impl PatternedWater {
     }
 
     /// Blend the surfaces from the farthest to the nearest.
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, eye: Vec3) {
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, bindings: &wgpu::BindGroup, eye: Vec3) {
         let Some(vertices) = &self.vertices else {
             return;
         };
@@ -190,7 +192,7 @@ impl PatternedWater {
             distance(b).total_cmp(&distance(a))
         });
         pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.bindings, &[]);
+        pass.set_bind_group(0, bindings, &[]);
         pass.set_vertex_buffer(0, vertices.slice(..));
         for surface in order {
             pass.draw(surface.vertices.clone(), 0..1);
