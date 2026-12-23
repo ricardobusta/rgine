@@ -1011,7 +1011,7 @@ impl Project {
         );
         check_names(manifest.actions.iter())?;
         if let Some(input) = &manifest.input {
-            input.resolve(&manifest.actions)?;
+            input.resolve_players(&manifest.actions)?;
         }
         check_names(manifest.tests.keys())?;
         check_names(manifest.scenes.keys())?;

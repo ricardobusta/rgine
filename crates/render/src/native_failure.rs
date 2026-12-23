@@ -543,14 +543,14 @@ fn font() -> &'static fontdue::Font {
     })
 }
 
-fn width(text: &str, size: f32) -> f32 {
+pub(crate) fn width(text: &str, size: f32) -> f32 {
     text.chars()
         .map(|c| font().metrics(c, size).advance_width)
         .sum()
 }
 
 /// Break at spaces where possible. Long paths and hashes break anywhere.
-fn wrap(text: &str, size: f32, limit: f32) -> Vec<String> {
+pub(crate) fn wrap(text: &str, size: f32, limit: f32) -> Vec<String> {
     let mut lines = Vec::new();
     for source in text.lines() {
         let mut line = String::new();

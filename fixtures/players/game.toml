@@ -1,0 +1,44 @@
+version = 1
+name = "Rgine player probes"
+description = "Two players move separate boxes on one screen, and either one uses the menu."
+entry = "court"
+save_id = "rgine.players"
+actions = ["pause", "confirm", "fire"]
+
+[input]
+max_players = 2
+menu = ["pause", "confirm"]
+
+[input.controls]
+turn = { kind = "axis" }
+
+[input.bindings]
+pause = { keyboard = ["Enter"], gamepad = [{ mapping = "standard", button = 9 }] }
+confirm = { keyboard = ["Space"], gamepad = [{ mapping = "standard", button = 0 }] }
+fire = { keyboard = ["KeyF"], gamepad = [{ mapping = "standard", button = 2 }] }
+"turn.axis" = { gamepad = [{ mapping = "standard", axis = 2 }] }
+"look.stick" = { gamepad = [] }
+"move.left" = { keyboard = ["KeyA"] }
+"move.right" = { keyboard = ["KeyD"] }
+"move.forward" = { keyboard = ["KeyW"] }
+"move.back" = { keyboard = ["KeyS"] }
+
+[input.players.2.bindings]
+fire = { keyboard = ["KeyM"] }
+"move.left" = { keyboard = ["ArrowLeft"] }
+"move.right" = { keyboard = ["ArrowRight"] }
+"move.forward" = { keyboard = ["ArrowUp"] }
+"move.back" = { keyboard = ["ArrowDown"] }
+
+[scenes]
+court = "court.json"
+
+[assets.box]
+path = "box.rgm"
+
+[assets.ui-court]
+path = "court.html"
+
+[tests]
+versus = "versus.json"
+contacts = "contacts.json"

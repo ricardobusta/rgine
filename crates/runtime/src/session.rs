@@ -1,5 +1,9 @@
 use crate::{
-    Manifest, Project, Residency, Scene, SpatialSound, script::Changes, spatial_audio::SpatialAudio,
+    ActionSource, AxisValue, Manifest, PlayerInput, PlayerStatus, Project, Residency, Scene,
+    SpatialSound,
+    controls::{Controls, Values, validate_sources},
+    script::Changes,
+    spatial_audio::SpatialAudio,
 };
 use anyhow::{Context, Result, ensure};
 use glam::Vec3;
@@ -9,16 +13,34 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const TICK_RATE: u32 = 60;
+/// Pointer events that one tick accepts.
+pub const MAX_POINTERS: usize = 256;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Input {
+    /// Buttons pressed during this tick. With one player, these fields hold
+    /// that player's input. With more, they hold devices without a player.
     pub actions: Vec<String>,
+    /// Buttons that are down. The engine derives presses and releases.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub held: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub saved: Option<Value>,
     pub movement: [f32; 2],
     pub look: [f32; 2],
-    pub pointer: Option<Pointer>,
+    /// Values of the axes declared in `input.controls`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub axes: BTreeMap<String, AxisValue>,
+    /// Input by player number, starting at 1.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub players: BTreeMap<u8, PlayerInput>,
+    /// The devices behind the presses of this tick.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<ActionSource>,
+    /// Pointer events in the order they happened.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pointers: Vec<Pointer>,
     /// The latest press came from a touch screen, on the HUD or the scene.
     pub touch: bool,
     pub viewport: Option<Viewport>,
@@ -26,17 +48,6 @@ pub struct Input {
     pub lifecycle: Option<Lifecycle>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub services: Vec<crate::ServiceResult>,
-}
-
-impl Input {
-    /// What continues when a replay step repeats: movement and the input device.
-    pub fn held(&self) -> Self {
-        Self {
-            movement: self.movement,
-            touch: self.touch,
-            ..Default::default()
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
@@ -74,25 +85,44 @@ pub struct Viewport {
 }
 
 impl Input {
+    pub(crate) fn values(&self) -> Values<'_> {
+        Values {
+            actions: &self.actions,
+            held: &self.held,
+            movement: self.movement,
+            look: self.look,
+            axes: &self.axes,
+        }
+    }
+
+    /// The input of the remaining ticks of a replay step. Held buttons, sticks,
+    /// axes and the touch flag stay in place. Everything else happens once.
+    pub fn held(&self) -> Self {
+        Self {
+            touch: self.touch,
+            held: self.held.clone(),
+            movement: self.movement,
+            axes: self.axes.clone(),
+            players: self
+                .players
+                .iter()
+                .map(|(player, input)| (*player, input.held()))
+                .collect(),
+            ..Default::default()
+        }
+    }
+
     pub fn validate(&self, manifest: &Manifest) -> Result<()> {
         manifest.services.validate_callbacks(&self.services)?;
         if let Some(saved) = &self.saved {
             validate_checkpoint(manifest, saved)?;
         }
+        self.values().validate(manifest)?;
+        validate_sources(manifest, self)?;
         ensure!(
-            self.movement.iter().all(|v| (-1.0..=1.0).contains(v)),
-            "movement outside [-1,1]"
+            self.pointers.len() <= MAX_POINTERS,
+            "more than {MAX_POINTERS} pointer events in one tick"
         );
-        ensure!(
-            self.look.iter().all(|v| v.is_finite()),
-            "invalid look delta"
-        );
-        for action in &self.actions {
-            ensure!(
-                manifest.actions.contains(action),
-                "undeclared action {action}"
-            );
-        }
         if let Some(v) = self.viewport {
             let [top, right, bottom, left] = v.insets;
             ensure!(
@@ -169,6 +199,7 @@ pub struct Session {
     pub project: Project,
     pub frame: Snapshot,
     pub assets: Residency,
+    controls: Controls,
     surface: Viewport,
     services: crate::services::Services,
     presentation_overflows: u64,
@@ -235,6 +266,11 @@ impl Session {
         }
     }
 
+    pub fn player_status(&self, player: u8) -> Option<PlayerStatus> {
+        let index = usize::from(player).checked_sub(1)?;
+        self.controls.players.get(index).map(|player| player.status)
+    }
+
     pub fn surface_viewport(&self) -> Viewport {
         self.surface
     }
@@ -275,6 +311,7 @@ impl Session {
         }
         Self {
             simulation: SceneSimulation::default(),
+            controls: Controls::new(&project.manifest),
             project,
             frame,
             assets: Residency::default(),
@@ -297,7 +334,13 @@ impl Session {
     fn try_enter(&mut self) -> Result<()> {
         let mut frame = self.frame.clone();
         let mut assets = Residency::default();
-        self.simulation = activate(&self.project, &mut frame, &mut assets, &self.log)?;
+        self.simulation = activate(
+            &self.project,
+            &mut frame,
+            &mut assets,
+            &self.controls.rest(),
+            &self.log,
+        )?;
         self.project.discard_transfers();
         self.frame = frame;
         self.assets = assets;
@@ -378,11 +421,13 @@ impl Session {
             scene.physics == self.project.scenes[&self.frame.scene].physics,
             "physics configuration changed, restart required"
         );
+        let mut controls = self.controls.clone();
+        controls.resize(&candidate.manifest);
         let update = dispatch(
             &candidate,
             &frame,
             "reload",
-            &Input::default(),
+            (&Input::default(), &controls.rest()),
             &self.simulation,
             &[],
             &self.log,
@@ -448,6 +493,7 @@ impl Session {
         }
         frame.checkpoint = None;
         candidate.discard_transfers();
+        self.controls = controls;
         self.project = candidate;
         self.assets = assets;
         self.simulation.animation = animation;
@@ -487,6 +533,14 @@ impl Session {
         }
         frame["appliedRevision"] = json!(self.project.revision);
         frame["assets"] = self.assets.report();
+        if self.controls.players.len() > 1 {
+            frame["players"] = self
+                .controls
+                .players
+                .iter()
+                .map(|player| json!(player.status))
+                .collect();
+        }
         if !self.project.manifest.services.is_empty() {
             frame["services"] = self.services.report();
         }
@@ -669,7 +723,7 @@ impl Session {
             if mapped.viewport.is_some() {
                 mapped.viewport = Some(layout.viewport);
             }
-            if let Some(pointer) = &mut mapped.pointer {
+            for pointer in &mut mapped.pointers {
                 pointer.x = ((f64::from(pointer.x) - f64::from(layout.left)) / layout.scale) as f32;
                 pointer.y = ((f64::from(pointer.y) - f64::from(layout.top)) / layout.scale) as f32;
             }
@@ -691,10 +745,11 @@ impl Session {
             input.services.is_empty() || !next.suspended,
             "service callbacks require an active tick"
         );
+        let controls = self.controls.next(input);
         if !next.suspended {
             next.tick += 1;
             let scene = &self.project.scenes[&next.scene];
-            advance(scene, &mut next, input);
+            advance(scene, &mut next, controls.all.movement, controls.all.look);
             next.target = pick(scene, &next);
         }
         next.sound = None;
@@ -706,7 +761,7 @@ impl Session {
                 &self.project,
                 &next,
                 "step",
-                input,
+                (input, &controls),
                 &self.simulation,
                 &service_step.events,
                 &self.log,
@@ -791,6 +846,7 @@ impl Session {
                     &self.project,
                     &mut next,
                     staged.as_mut().unwrap(),
+                    &controls.rest(),
                     &self.log,
                 )?;
             } else {
@@ -846,6 +902,7 @@ impl Session {
             }
             self.services
                 .commit(service_step, service_request, left_scene);
+            self.controls = controls;
         }
         self.frame = next;
         self.surface = surface;
@@ -858,6 +915,7 @@ fn activate(
     project: &Project,
     frame: &mut Snapshot,
     assets: &mut Residency,
+    controls: &Controls,
     log: &ScriptLog,
 ) -> Result<SceneSimulation> {
     #[cfg(feature = "scene-inspector")]
@@ -903,7 +961,7 @@ fn activate(
         project,
         frame,
         "enter",
-        &Input::default(),
+        (&Input::default(), controls),
         &simulation,
         &[],
         log,
@@ -997,7 +1055,7 @@ fn dispatch(
     project: &Project,
     frame: &Snapshot,
     phase: &str,
-    input: &Input,
+    (input, controls): (&Input, &Controls),
     _simulation: &SceneSimulation,
     service_events: &[crate::ServiceResult],
     log: &ScriptLog,
@@ -1009,19 +1067,23 @@ fn dispatch(
         .find(|e| Some(&e.id) == frame.target.as_ref());
     let mut event = json!({"phase":phase,"tick":frame.tick,"seed":frame.seed,"dt":1./TICK_RATE as f64,
         "data":(phase != "step").then_some(&scene.data),
-        "target":target,"input":input,"viewport":frame.viewport,"calendar":frame.calendar,
+        "target":target,"input":controls,"viewport":frame.viewport,"calendar":frame.calendar,
         "services":service_events});
     #[cfg(feature = "scene-inspector")]
     if let Some(target) = target {
         event["target"]["position"] = json!(frame.scene_position(target));
     }
-    let fields = event["input"]
-        .as_object_mut()
-        .expect("serialized input object");
-    // Scripts read results from `event.services`. Every other documented field
-    // is present, because reading a missing one is an error.
-    fields.remove("services");
-    fields.entry("saved").or_insert(Value::Null);
+    // Every documented field is present, because reading a missing one is an error.
+    for (name, value) in [
+        ("pointers", json!(input.pointers)),
+        ("touch", json!(input.touch)),
+        ("saved", json!(input.saved)),
+        ("viewport", json!(input.viewport)),
+        ("calendar", json!(input.calendar)),
+        ("lifecycle", json!(input.lifecycle)),
+    ] {
+        event["input"][name] = value;
+    }
     #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
     let event = {
         let mut event = event;
@@ -1150,14 +1212,14 @@ fn dispatch(
     Ok(changes)
 }
 
-fn advance(scene: &Scene, frame: &mut Snapshot, input: &Input) {
+fn advance(scene: &Scene, frame: &mut Snapshot, movement: [f32; 2], look: [f32; 2]) {
     if scene.fixed_camera {
         return;
     }
-    frame.yaw = (frame.yaw + input.look[0]).rem_euclid(360.);
-    frame.pitch = (frame.pitch + input.look[1]).clamp(-89., 89.);
+    frame.yaw = (frame.yaw + look[0]).rem_euclid(360.);
+    frame.pitch = (frame.pitch + look[1]).clamp(-89., 89.);
     let (sin, cos) = frame.yaw.to_radians().sin_cos();
-    let [x, z] = input.movement;
+    let [x, z] = movement;
     let velocity = Vec3::new(x * cos + z * sin, 0., x * sin - z * cos).clamp_length_max(1.);
     let mut pos = Vec3::from_array(frame.position);
     frame.blocked = false;

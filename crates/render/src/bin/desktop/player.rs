@@ -5,10 +5,10 @@ use rgine_render::{
     native_failure::{Choice, NativeGame, catch, copy_text, system_dialog},
     native_gamepads::Gamepads,
     native_host::{Display, SILENT},
-    native_input::{Controllers, NativeBindings},
 };
 use rgine_runtime::{
-    AudioMixer, AudioOutput, BundlePlayer, Input, Pointer, PointerPhase, StreamIndex, Viewport,
+    AudioMixer, AudioOutput, BundlePlayer, Gamepad, Input, InputMapper, Pointer, PointerPhase,
+    StreamIndex, Viewport,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -23,9 +23,9 @@ use std::{
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalPosition},
-    event::{DeviceEvent, ElementState, MouseButton, MouseScrollDelta, WindowEvent},
+    event::{DeviceEvent, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
-    keyboard::{Key, KeyCode, PhysicalKey},
+    keyboard::{Key, KeyCode, NamedKey, PhysicalKey},
     window::{CursorGrabMode, Window, WindowId},
 };
 
@@ -68,6 +68,7 @@ pub fn run() -> Result<()> {
     };
     let mut data_dir = None;
     let mut held_keys = None;
+    let mut pads = None;
     let mut probe_audio = false;
     let mut hud_tap = false;
     while let Some(option) = args.next() {
@@ -82,6 +83,10 @@ pub fn run() -> Result<()> {
                 ensure!(!codes.is_empty(), "expected held key codes");
                 held_keys = Some(codes.split(',').map(str::to_owned).collect::<BTreeSet<_>>());
             }
+            "--pads" if mode.as_deref() == Some("--probe-ticks") && pads.is_none() => {
+                let path = args.next().context("expected a controller script")?;
+                pads = Some(serde_json::from_slice::<PadScript>(&fs::read(path)?)?);
+            }
             "--probe-audio" if mode.as_deref() == Some("--probe-ticks") && !probe_audio => {
                 probe_audio = true
             }
@@ -95,7 +100,7 @@ pub fn run() -> Result<()> {
     };
     ensure!(
         mode.is_none() || (1..=3600).contains(&count),
-        "usage: rgine-player [--probe-ticks N [--data-dir PATH] [--held-keys CODES] [--probe-audio] | --window-frames N [--hud-tap]]"
+        "usage: rgine-player [--probe-ticks N [--data-dir PATH] [--held-keys CODES] [--pads FILE] [--probe-audio] | --window-frames N [--hud-tap]]"
     );
     ensure!(
         !hud_tap || count >= 4,
@@ -132,6 +137,7 @@ pub fn run() -> Result<()> {
             count,
             &data_dir,
             &held_keys.unwrap_or_default(),
+            pads.as_ref(),
             probe_audio,
         );
     }
@@ -173,15 +179,9 @@ fn play(
         game,
         surface: None,
         audio: None,
-        bindings: None,
         hud_tap,
-        legacy_actions: false,
-        keys: BTreeSet::new(),
         gamepads,
-        controllers: Controllers::default(),
-        actions: Vec::new(),
         cursor: PhysicalPosition::new(0., 0.),
-        look: [0., 0.],
         captured: false,
         frame_limit: count,
         presented: 0,
@@ -215,12 +215,51 @@ fn wait(game: &mut BundlePlayer, mut state: Poll<()>) -> Result<()> {
     Ok(())
 }
 
+/// Controllers of a probe run, for tests without devices. Each entry replaces
+/// the connected controllers from its tick on.
+#[derive(Deserialize)]
+struct PadScript(Vec<PadStep>);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PadStep {
+    tick: u32,
+    pads: Vec<ProbePad>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProbePad {
+    id: u32,
+    #[serde(default)]
+    down: BTreeSet<u16>,
+    #[serde(default)]
+    axes: [f32; 4],
+}
+
+impl PadScript {
+    fn at(&self, tick: u32) -> Vec<Gamepad> {
+        let step = self.0.iter().rev().find(|step| step.tick <= tick);
+        step.map_or(&[][..], |step| &step.pads)
+            .iter()
+            .map(|pad| Gamepad {
+                id: pad.id,
+                name: format!("Probe {}", pad.id),
+                standard: true,
+                buttons: pad.down.iter().map(|button| (*button, 1.)).collect(),
+                axes: (0..).zip(pad.axes).collect(),
+            })
+            .collect()
+    }
+}
+
 fn probe(
     package: &Package,
     mut game: BundlePlayer,
     count: u32,
     data_dir: &std::path::Path,
     held_keys: &BTreeSet<String>,
+    pads: Option<&PadScript>,
     probe_audio: bool,
 ) -> Result<()> {
     let entry = game.poll()?;
@@ -235,30 +274,21 @@ fn probe(
     let mut checkpoint = NativeCheckpoint::open(data_dir, save_id)?;
     let mut saved = checkpoint.as_mut().and_then(NativeCheckpoint::take_loaded);
     let session = game.session().context("missing packaged session")?;
-    let bindings = NativeBindings::new(
-        session.project.manifest.input.as_ref(),
-        &session.project.manifest.actions,
-    )?;
+    let mut mapper = InputMapper::new(&session.project.manifest, None)?;
+    for key in held_keys {
+        mapper.key(key, key, true, false);
+    }
     let mut audio = probe_audio
         .then(|| AudioMixer::new(48_000, 32))
         .transpose()?;
     let mut peaks = [0.0f32; 2];
     for tick in 0..count {
-        let actions = if tick == 0 {
-            held_keys
-                .iter()
-                .filter_map(|key| bindings.action(key).map(str::to_owned))
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .collect()
-        } else {
-            Vec::new()
-        };
+        if let Some(script) = pads {
+            mapper.gamepads(script.at(tick));
+        }
         let state = game.step(&Input {
             saved: saved.take(),
-            actions,
-            movement: bindings.movement(held_keys, &mut Controllers::default()),
-            ..Default::default()
+            ..mapper.take()
         })?;
         wait(&mut game, state)?;
         if let Some(payload) = game
@@ -303,15 +333,9 @@ struct Player {
     game: NativeGame,
     surface: Option<DesktopSurface>,
     audio: Option<AudioOutput>,
-    bindings: Option<NativeBindings>,
     hud_tap: bool,
-    legacy_actions: bool,
-    keys: BTreeSet<String>,
     gamepads: Gamepads,
-    controllers: Controllers,
-    actions: Vec<String>,
     cursor: PhysicalPosition<f64>,
-    look: [f32; 2],
     captured: bool,
     frame_limit: u32,
     presented: u32,
@@ -343,17 +367,13 @@ impl Player {
         });
     }
 
-    fn action(&mut self, action: &str) {
-        if self.game.host.session().is_some_and(|game| {
-            game.project
-                .manifest
-                .actions
-                .iter()
-                .any(|entry| entry == action)
-        }) && !self.actions.iter().any(|queued| queued == action)
-        {
-            self.actions.push(action.into());
-        }
+    /// Whether the project uses the mouse to look around. Its first click
+    /// belongs to the window.
+    fn captures_mouse(&self) -> bool {
+        self.game.host.session().is_some_and(|game| {
+            let actions = &game.project.manifest.actions;
+            actions.iter().any(|action| action == "interact")
+        })
     }
 
     fn capture(&mut self, enabled: bool) {
@@ -373,10 +393,7 @@ impl Player {
     }
 
     fn clear_input(&mut self) {
-        self.keys.clear();
-        self.controllers.clear();
-        self.actions.clear();
-        self.look = [0.; 2];
+        self.game.host.controls.clear();
         self.capture(false);
     }
 
@@ -395,39 +412,16 @@ impl Player {
         if self.game.failures.is_open() {
             return self.game.draw_window(surface, display);
         }
-        let ready = self.game.host.advance(
-            Instant::now(),
-            display,
-            self.audio.as_mut(),
-            |game, input| {
-                if self.bindings.is_none() {
-                    self.bindings = Some(NativeBindings::new(
-                        game.project.manifest.input.as_ref(),
-                        &game.project.manifest.actions,
-                    )?);
-                    self.legacy_actions = game.project.manifest.input.is_none();
-                }
-                input.actions = std::mem::take(&mut self.actions);
-                let connected = self.gamepads.poll();
-                // Without focus the buttons belong to another window.
-                if let Some(bindings) = &self.bindings
-                    && !game.frame.suspended
-                {
-                    for action in bindings.sample(&mut self.controllers, &connected) {
-                        if !input.actions.iter().any(|queued| queued == action) {
-                            input.actions.push(action.to_owned());
-                        }
-                    }
-                    input.movement = bindings.movement(&self.keys, &mut self.controllers);
-                }
-                input.look = std::mem::take(&mut self.look);
-                Ok(())
-            },
-        )?;
+        let host = &mut self.game.host;
+        // Without focus the buttons belong to another window.
+        if host.session().is_some_and(|game| !game.frame.suspended) {
+            host.controls.gamepads(self.gamepads.poll());
+        }
+        let ready = host.advance(Instant::now(), display, self.audio.as_mut())?;
         if !ready {
             return Ok(());
         }
-        let placed = self.game.host.hud_layout(display)?;
+        let placed = self.game.host.shown_hud(display)?;
         let notice = self.game.host.notice().or(self.silent.then_some(SILENT));
         let placed = self.game.failures.decorate(placed, display, notice)?;
         let game = self
@@ -524,7 +518,6 @@ impl Player {
                 if let Some(audio) = &mut self.audio {
                     let _ = audio.clear();
                 }
-                self.bindings = None;
                 if let Err(error) = catch(|| self.game.restart()) {
                     self.fail(event_loop, error);
                 }
@@ -696,53 +689,61 @@ impl ApplicationHandler for Player {
                 state,
                 ..
             } => {
-                self.queue_pointer(if state.is_pressed() {
+                let down = state.is_pressed();
+                self.queue_pointer(if down {
                     PointerPhase::Down
                 } else {
                     PointerPhase::Up
                 });
-                if self.captured && state.is_pressed() {
-                    self.action("interact");
+                if !down || self.captured || !self.captures_mouse() {
+                    self.game.host.controls.mouse(0, down);
                 }
             }
-            WindowEvent::MouseInput {
-                button: MouseButton::Right,
-                state: ElementState::Pressed,
-                ..
-            } => self.capture(!self.captured),
+            WindowEvent::MouseInput { button, state, .. } => {
+                // The browser's numbers.
+                let number = match button {
+                    MouseButton::Left => 0,
+                    MouseButton::Middle => 1,
+                    MouseButton::Right => 2,
+                    MouseButton::Back => 3,
+                    MouseButton::Forward => 4,
+                    MouseButton::Other(_) => return,
+                };
+                let down = state.is_pressed();
+                let game = !down || self.captured || !self.captures_mouse();
+                let controls = &mut self.game.host.controls;
+                let used = (game || controls.is_open()) && controls.mouse(number, down);
+                // The right button captures the mouse unless a control has it.
+                if number == 2 && down && !used && !controls.is_open() {
+                    self.capture(!self.captured);
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } if self.game.host.controls.is_open() => {
+                self.game.host.controls.scroll(match delta {
+                    MouseScrollDelta::LineDelta(_, y) => -y as isize,
+                    MouseScrollDelta::PixelDelta(at) => -(at.y / 40.) as isize,
+                });
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
-                    let physical = format!("{code:?}");
-                    if event.state.is_pressed() {
-                        self.keys.insert(physical.clone());
-                    } else {
-                        self.keys.remove(&physical);
+                    if event.state.is_pressed() && code == KeyCode::Escape {
+                        self.capture(false);
                     }
-                    if event.state.is_pressed() && !event.repeat {
-                        if code == KeyCode::Escape {
-                            self.capture(false);
-                        }
-                        let mapped = self
-                            .bindings
-                            .as_ref()
-                            .and_then(|bindings| bindings.action(&physical))
-                            .map(str::to_owned);
-                        if let Some(action) = &mapped {
-                            self.action(action);
-                        }
-                        if self.legacy_actions {
-                            match code {
-                                KeyCode::KeyE => self.action("interact"),
-                                KeyCode::KeyR => self.action("retry"),
-                                KeyCode::ArrowLeft => self.action("ArrowLeft"),
-                                _ if mapped.is_none() => {
-                                    if let Key::Character(text) = event.logical_key {
-                                        self.action(text.as_str());
-                                    }
-                                }
-                                _ => {}
-                            }
-                        }
+                    let text = match &event.logical_key {
+                        Key::Character(text) => text.to_string(),
+                        Key::Named(NamedKey::Space) => " ".into(),
+                        Key::Named(name) => format!("{name:?}"),
+                        _ => String::new(),
+                    };
+                    let host = &mut self.game.host;
+                    host.key(
+                        &format!("{code:?}"),
+                        &text,
+                        event.state.is_pressed(),
+                        event.repeat,
+                    );
+                    if host.controls.is_open() && self.captured {
+                        self.capture(false);
                     }
                 }
             }
@@ -754,8 +755,9 @@ impl ApplicationHandler for Player {
         if self.captured
             && let DeviceEvent::MouseMotion { delta } = event
         {
-            self.look[0] += delta.0 as f32;
-            self.look[1] += delta.1 as f32;
+            let [x, y] = [delta.0 as f32, delta.1 as f32];
+            // Degrees, as in the web player. Up is positive.
+            self.game.host.controls.look(x * 0.14, -y * 0.14);
         }
     }
 

@@ -3,7 +3,7 @@
 //! the full viewport and its children use the safe rectangle as their base.
 
 use anyhow::{Result, ensure};
-use rgine_runtime::{Locale, Localization, Pointer, PointerPhase, Viewport};
+use rgine_runtime::{InputMapper, Locale, Localization, Pointer, PointerPhase, Viewport};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -81,6 +81,8 @@ pub struct HudNode {
     pub binding: Option<String>,
     pub message: Option<String>,
     pub visible: Option<String>,
+    /// Shows the input that a player would use for a control now.
+    pub prompt: Option<(u8, String)>,
     pub text: Option<String>,
     /// Asset ID of a project PNG stretched over the node.
     pub image: Option<String>,
@@ -103,6 +105,7 @@ impl HudNode {
             binding: None,
             message: None,
             visible: None,
+            prompt: None,
             text: None,
             image: None,
             opacity: None,
@@ -284,6 +287,7 @@ struct Placement<'a> {
     safe: HudRect,
     state: Option<&'a Value>,
     catalog: Option<(&'a Locale, &'a Locale)>,
+    inputs: Option<&'a InputMapper>,
     seen: &'a mut BTreeSet<String>,
     output: &'a mut Vec<PlacedHudNode>,
 }
@@ -424,6 +428,10 @@ fn place(
             .or_else(|| fallback.messages.get(key))
             .ok_or_else(|| anyhow::anyhow!("missing HUD localization key {key}"))?;
         (!value.is_empty()).then_some(value.clone())
+    } else if let Some((player, control)) = &node.prompt {
+        context
+            .inputs
+            .and_then(|inputs| inputs.prompt(*player, control))
     } else {
         node.text.clone()
     };
@@ -470,7 +478,7 @@ pub fn layout_hud(nodes: &[HudNode], viewport: Viewport) -> Result<HudLayout> {
 }
 
 pub fn layout_hud_scaled(nodes: &[HudNode], viewport: Viewport, scale: f32) -> Result<HudLayout> {
-    layout_hud_inner(nodes, viewport, scale, None, None)
+    layout_hud_inner(nodes, viewport, scale, None, None, None)
 }
 
 pub fn layout_hud_state(
@@ -479,7 +487,7 @@ pub fn layout_hud_state(
     scale: f32,
     state: &Value,
 ) -> Result<HudLayout> {
-    layout_hud_inner(nodes, viewport, scale, Some(state), None)
+    layout_hud_inner(nodes, viewport, scale, Some(state), None, None)
 }
 
 pub fn layout_hud_localized(
@@ -489,6 +497,7 @@ pub fn layout_hud_localized(
     state: &Value,
     localization: Option<&Localization>,
     selected: Option<&str>,
+    inputs: Option<&InputMapper>,
 ) -> Result<HudLayout> {
     let catalog = if let Some(localization) = localization {
         let tag = selected.unwrap_or(&localization.default);
@@ -504,7 +513,7 @@ pub fn layout_hud_localized(
     } else {
         None
     };
-    layout_hud_inner(nodes, viewport, scale, Some(state), catalog)
+    layout_hud_inner(nodes, viewport, scale, Some(state), catalog, inputs)
 }
 
 fn layout_hud_inner(
@@ -513,6 +522,7 @@ fn layout_hud_inner(
     scale: f32,
     state: Option<&Value>,
     catalog: Option<(&Locale, &Locale)>,
+    inputs: Option<&InputMapper>,
 ) -> Result<HudLayout> {
     ensure!(
         scale.is_finite() && (0.25..=16.).contains(&scale),
@@ -542,6 +552,7 @@ fn layout_hud_inner(
         safe,
         state,
         catalog,
+        inputs,
         seen: &mut seen,
         output: &mut output.nodes,
     };

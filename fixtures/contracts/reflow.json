@@ -1,11 +1,11 @@
 {
   "seed": 41,
   "steps": [
-    {"input":{"viewport":{"width":440,"height":880,"insets":[40,20,30,20]},"pointer":{"phase":"down","id":3,"x":120,"y":520}},"expect":{"/state/captured":3}},
-    {"input":{"pointer":{"phase":"up","id":5,"x":60,"y":80}},"expect":{"/state/captured":3,"/state/column":-1}},
-    {"input":{"pointer":{"phase":"up","id":3,"x":370,"y":80}},"expect":{"/state/column":3,"/state/centerX":370,"/state/captured":-1}},
+    {"input":{"viewport":{"width":440,"height":880,"insets":[40,20,30,20]},"pointers":[{"phase":"down","id":3,"x":120,"y":520}]},"expect":{"/state/captured":3}},
+    {"input":{"pointers":[{"phase":"up","id":5,"x":60,"y":80}]},"expect":{"/state/captured":3,"/state/column":-1}},
+    {"input":{"pointers":[{"phase":"up","id":3,"x":370,"y":80}]},"expect":{"/state/column":3,"/state/centerX":370,"/state/captured":-1}},
     {"input":{"viewport":{"width":880,"height":440,"insets":[20,40,20,50]}},"expect":{"/state/column":3,"/state/centerX":400}},
-    {"input":{"pointer":{"phase":"down","id":7,"x":400,"y":80}}},
-    {"input":{"pointer":{"phase":"cancel","id":7,"x":0,"y":0}},"expect":{"/state/column":3,"/state/captured":-1}}
+    {"input":{"pointers":[{"phase":"down","id":7,"x":400,"y":80}]}},
+    {"input":{"pointers":[{"phase":"cancel","id":7,"x":0,"y":0}]},"expect":{"/state/column":3,"/state/captured":-1}}
   ]
 }

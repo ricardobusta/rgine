@@ -5,7 +5,11 @@ use crate::{
     ui_layout::HudPointerRouter,
     ui_overlay::UiOverlay,
 };
-use rgine_runtime::{BuildIdentity, Defect, FailureReport, Input, Pointer, Project, Viewport};
+use rgine_runtime::{
+    BuildIdentity, CookTarget, Defect, DeviceClass, FailureReport, Gamepad, Input, InputMapper,
+    PREFERENCES, Pointer, Project, Viewport,
+};
+use serde::Deserialize;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 mod decode;
@@ -32,6 +36,25 @@ pub struct Player {
     hud_check: HudStateCheck,
     build: BuildIdentity,
     log_cursor: u64,
+    inputs: InputMapper,
+}
+
+/// What the page reads from one entry of `navigator.getGamepads()`.
+#[derive(Deserialize)]
+struct BrowserPad {
+    index: u32,
+    id: String,
+    standard: bool,
+    buttons: Vec<f32>,
+    axes: Vec<f32>,
+}
+
+fn device_class(name: &str) -> Result<DeviceClass, JsError> {
+    match name {
+        "keyboard" => Ok(DeviceClass::Keyboard),
+        "gamepad" => Ok(DeviceClass::Gamepad),
+        _ => Err(JsError::new("unknown device class")),
+    }
 }
 
 fn scene_hud(game: &Session) -> Result<Option<HudDocument>> {
@@ -189,6 +212,8 @@ impl Player {
         });
         let hud_scene = game.frame.scene.clone();
         surface.configure(&renderer.device, &config);
+        let inputs =
+            InputMapper::new(&game.project.manifest, Some(CookTarget::Web)).map_err(js_error)?;
         Ok(Self {
             game,
             renderer,
@@ -208,6 +233,7 @@ impl Player {
             hud_check: HudStateCheck::default(),
             build: BuildIdentity::default(),
             log_cursor: 0,
+            inputs,
         })
     }
 
@@ -267,6 +293,11 @@ impl Player {
         Ok(self.canvas_ui)
     }
 
+    /// Whether the canvas HUD has its own button for the controls menu.
+    pub fn hud_opens_controls(&self) -> bool {
+        self.canvas_ui && self.hud.as_ref().is_some_and(HudDocument::opens_controls)
+    }
+
     pub fn set_hud_locale(&mut self, tag: &str) -> Result<(), JsError> {
         let Some(localization) = self.game.project.manifest.localization.as_ref() else {
             return Err(JsError::new("HUD localization is not configured"));
@@ -313,6 +344,7 @@ impl Player {
                 &self.game.frame.state,
                 self.game.project.manifest.localization.as_ref(),
                 Some(&self.hud_locale),
+                Some(&self.inputs),
             )
             .map_err(js_error)?;
         let route = self.hud_router.route(Some(&layout), pointer);
@@ -533,13 +565,119 @@ impl Player {
         decoded: Option<js_sys::Map>,
     ) -> Result<(), JsValue> {
         let candidate = read_project(&changed, Some(&self.game.project), index, decoded)?;
+        let (old, new) = (&self.game.project.manifest, &candidate.manifest);
+        let inputs = (old.actions != new.actions || old.input != new.input)
+            .then(|| InputMapper::new(new, Some(CookTarget::Web)))
+            .transpose()
+            .map_err(js_error)?;
         self.game.reload(candidate).map_err(load_error)?;
+        if let Some(mut inputs) = inputs {
+            // Changes that no longer fit the project are dropped.
+            let _ = inputs.restore(PREFERENCES, &self.inputs.preferences());
+            self.inputs = inputs;
+        }
         self.hud_scene.clear();
         self.hud_router.clear();
         if self.renderer.compressed_sprite.take().is_some() {
             self.renderer.sprites = None;
         }
         Ok(())
+    }
+
+    pub fn input_key(&mut self, code: &str, text: &str, down: bool, repeat: bool) -> bool {
+        self.inputs.key(code, text, down, repeat)
+    }
+
+    pub fn input_mouse(&mut self, button: u8, down: bool) -> bool {
+        self.inputs.mouse(button, down)
+    }
+
+    pub fn input_gamepads(&mut self, connected: &str) -> Result<(), JsError> {
+        let connected: Vec<BrowserPad> = serde_json::from_str(connected)?;
+        let pads = connected.into_iter().map(|pad| Gamepad {
+            id: pad.index,
+            name: pad.id,
+            standard: pad.standard,
+            buttons: (0..256).zip(pad.buttons).collect(),
+            axes: (0..256).zip(pad.axes).collect(),
+        });
+        self.inputs.gamepads(pads.collect());
+        Ok(())
+    }
+
+    /// A HUD button or a tap on the game.
+    pub fn input_action(&mut self, action: &str) {
+        self.inputs.touch_action(action);
+    }
+
+    pub fn input_clear(&mut self) {
+        self.inputs.clear();
+    }
+
+    /// Controls of the next tick, with movement and look from the page.
+    pub fn input_take(&mut self, movement: &[f32], look: &[f32]) -> Result<String, JsError> {
+        let pair = |values: &[f32]| values.try_into().unwrap_or_default();
+        self.inputs.touch_axes(pair(movement), pair(look));
+        Ok(serde_json::to_string(&self.inputs.take())?)
+    }
+
+    pub fn input_prompt(&self, player: u8, control: &str) -> Option<String> {
+        self.inputs.prompt(player, control)
+    }
+
+    pub fn controls_open(&mut self, open: bool) {
+        self.inputs.set_menu_open(open);
+    }
+
+    pub fn controls_report(&self) -> Result<String, JsError> {
+        Ok(serde_json::to_string(&self.inputs.report())?)
+    }
+
+    /// Controller steps in the menu since the last call.
+    pub fn controls_steps(&mut self) -> Result<String, JsError> {
+        Ok(serde_json::to_string(&self.inputs.take_steps())?)
+    }
+
+    pub fn controls_capture(
+        &mut self,
+        player: u8,
+        channel: &str,
+        class: &str,
+    ) -> Result<(), JsError> {
+        self.inputs
+            .begin_capture(player, channel, device_class(class)?)
+            .map_err(js_error)
+    }
+
+    pub fn controls_cancel(&mut self) {
+        self.inputs.cancel_capture();
+    }
+
+    pub fn controls_unbind(
+        &mut self,
+        player: u8,
+        channel: &str,
+        class: &str,
+    ) -> Result<(), JsError> {
+        self.inputs
+            .unbind(player, channel, device_class(class)?)
+            .map_err(js_error)
+    }
+
+    pub fn controls_reset(&mut self) {
+        self.inputs.reset();
+    }
+
+    /// Changes to save, or nothing when no mapping changed since the last call.
+    pub fn controls_changes(&mut self) -> Option<String> {
+        self.inputs
+            .take_changed()
+            .then(|| self.inputs.preferences().to_string())
+    }
+
+    pub fn controls_restore(&mut self, version: u32, saved: &str) -> Result<(), JsError> {
+        let saved = serde_json::from_str(saved)?;
+        self.inputs.restore(version, &saved).map_err(js_error)
     }
 
     pub fn step(&mut self, serialized: &str) -> Result<(), JsValue> {
@@ -620,6 +758,7 @@ impl Player {
                 &self.game.frame.state,
                 self.game.project.manifest.localization.as_ref(),
                 Some(&self.hud_locale),
+                Some(&self.inputs),
             )?;
             self.ui.draw(
                 &self.renderer.device,

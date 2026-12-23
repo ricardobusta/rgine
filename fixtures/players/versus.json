@@ -1,0 +1,19 @@
+{
+  "seed": 1,
+  "steps": [
+    {"input": {"players": {"1": {"status": "connected", "movement": [1, 0]}, "2": {"status": "connected", "movement": [0, -1], "axes": {"turn": 0.5}}}}, "ticks": 16,
+     "expect": {"/state/boxes": [[-1.0, 1.0], [1.5, 0.5]], "/state/turns": [0.0, 8.0], "/state/devices": "connected, connected"}},
+    {"input": {"players": {"1": {"held": ["fire"]}, "2": {"actions": ["fire"]}}}, "ticks": 4,
+     "expect": {"/state/shots": [1, 1], "/state/held": [4, 1]}},
+    {"input": {"players": {"2": {"actions": ["pause"]}}, "sources": [{"action": "pause", "device": "gamepad-1", "player": 2}]},
+     "expect": {"/state/menu": true, "/state/opened": 2, "/state/choice": "Continue"}},
+    {"input": {"players": {"1": {"movement": [0, -1]}}}, "ticks": 5,
+     "expect": {"/state/choice": "Restart", "/state/boxes": [[-1.0, 1.0], [1.5, 0.5]]}},
+    {"input": {"players": {"1": {"status": "disconnected"}}},
+     "expect": {"/state/devices": "disconnected, connected", "/players/0": "disconnected"}},
+    {"input": {"players": {"2": {"actions": ["confirm"]}}},
+     "expect": {"/state/menu": false, "/state/shots": [0, 0], "/state/boxes": [[-1.5, 1.0], [1.5, 1.0]]}},
+    {"input": {"players": {"1": {"movement": [-1, 0]}}},
+     "expect": {"/state/devices": "connected, connected"}}
+  ]
+}

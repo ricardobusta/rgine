@@ -32,6 +32,8 @@ mod mips;
 pub mod native_audio;
 #[cfg(any(feature = "desktop-player", feature = "android-player"))]
 pub mod native_checkpoint;
+#[cfg(any(feature = "desktop-player", feature = "android-player"))]
+pub mod native_controls;
 #[cfg(all(
     any(feature = "desktop-player", feature = "android-player"),
     not(target_arch = "wasm32")
@@ -41,8 +43,6 @@ pub mod native_failure;
 pub mod native_gamepads;
 #[cfg(any(feature = "desktop-player", feature = "android-player"))]
 pub mod native_host;
-#[cfg(any(feature = "desktop-player", feature = "android-player"))]
-pub mod native_input;
 mod pixel_presenter;
 mod reflection;
 #[cfg(any(

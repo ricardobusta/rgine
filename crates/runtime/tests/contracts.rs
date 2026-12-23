@@ -1,6 +1,6 @@
 use anyhow::{Result, bail};
 use rgine_runtime::{Input, Project, Session, replay, saves::Saves};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 
 fn fixture() -> Result<Project> {
@@ -292,12 +292,12 @@ fn pixel_grid_preserves_locked_axes_and_maps_pointers() -> Result<()> {
             // 80 px left bar + 4x scale puts this tap at (80, 10) on the board.
             for phase in [PointerPhase::Down, PointerPhase::Up] {
                 game.step(&Input {
-                    pointer: Some(Pointer {
+                    pointers: vec![Pointer {
                         id: 1,
                         phase,
                         x: 400.,
                         y: 40.,
-                    }),
+                    }],
                     ..Default::default()
                 })?;
             }
@@ -1143,5 +1143,101 @@ fn reward_confirmation_rolls_back_if_the_tick_fails() -> Result<()> {
         session.frame.checkpoint.as_ref().unwrap()["games"]["orchard"]["credits"],
         40
     );
+    Ok(())
+}
+
+fn players_project(max_players: u8, script: &str) -> Result<Project> {
+    let manifest = format!(
+        "version = 1\nname = 'Players'\ndescription = 'Shared screen'\nentry = 'room'\n\
+         actions = ['fire']\n[input]\nmax_players = {max_players}\n\
+         [input.controls]\nsteer = {{ kind = 'axis' }}\n[scenes]\nroom = 'room.json'\n"
+    );
+    Project::read(|name| {
+        Ok(match name {
+            "game.toml" => manifest.clone().into_bytes(),
+            "room.json" => br#"{"version":1,"id":"room","script":"room.rhai"}"#.to_vec(),
+            "room.rhai" => script.as_bytes().to_vec(),
+            _ => anyhow::bail!("unexpected file {name}"),
+        })
+    })
+}
+
+#[test]
+fn scripts_read_controls_by_player_and_for_all_players() -> Result<()> {
+    let script = "fn update(state, event) {
+        let input = event.input;
+        #{state:#{all:input.actions, held:input.held, released:input.released, move:input.movement,
+            steer:input.axes.steer, sources:input.sources, players:input.players, pointers:input.pointers}}
+    }";
+    let mut game = Session::start(players_project(2, script)?, 1)?;
+    let step = |game: &mut Session, input: Value| -> Result<Value> {
+        game.step(&serde_json::from_value(input)?)?;
+        Ok(json!(game.frame.state))
+    };
+    let state = step(
+        &mut game,
+        json!({"players":{"1":{"held":["fire"],"movement":[-1,0]},
+            "2":{"movement":[0,0.5],"axes":{"steer":0.25}}},
+            "sources":[{"action":"fire","device":"gamepad-4","player":1}],
+            "pointers":[{"id":1,"phase":"down","x":1,"y":2},{"id":2,"phase":"down","x":3,"y":4},
+                {"id":1,"phase":"up","x":1,"y":2}]}),
+    )?;
+    assert_eq!(
+        (&state["all"], &state["held"]),
+        (&json!(["fire"]), &json!(["fire"]))
+    );
+    assert_eq!(state["move"], json!([-1., 0.]));
+    assert_eq!(state["steer"], 0.25);
+    assert_eq!(state["sources"].as_array().unwrap().len(), 1);
+    assert_eq!(state["players"][0]["actions"], json!(["fire"]));
+    assert_eq!(state["players"][1]["actions"], json!([]));
+    assert_eq!(state["players"][1]["movement"], json!([0., 0.5]));
+    assert_eq!(state["players"][1]["status"], "connected");
+    let order: Vec<_> = state["pointers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|pointer| (pointer["id"].as_i64(), pointer["phase"].as_str()))
+        .collect();
+    assert_eq!(
+        order,
+        [
+            (Some(1), Some("down")),
+            (Some(2), Some("down")),
+            (Some(1), Some("up"))
+        ]
+    );
+    // Holding is not another press. Losing the device releases the button.
+    let state = step(&mut game, json!({"players":{"1":{"held":["fire"]}}}))?;
+    assert_eq!(
+        (&state["all"], &state["held"]),
+        (&json!([]), &json!(["fire"]))
+    );
+    let state = step(
+        &mut game,
+        json!({"players":{"1":{"status":"disconnected"}}}),
+    )?;
+    assert_eq!(state["released"], json!(["fire"]));
+    assert_eq!(state["players"][0]["released"], json!(["fire"]));
+    assert_eq!(state["players"][0]["status"], "disconnected");
+    let before = game.snapshot();
+    for invalid in [
+        json!({"players":{"3":{}}}),
+        json!({"players":{"0":{}}}),
+        json!({"players":{"1":{"actions":["absent"]}}}),
+        json!({"players":{"2":{"axes":{"steer":2}}}}),
+        json!({"axes":{"absent":0}}),
+        json!({"sources":[{"action":"fire","player":4}]}),
+        json!({"pointers":vec![json!({"id":1,"phase":"move","x":0,"y":0}); 257]}),
+    ] {
+        assert!(step(&mut game, invalid.clone()).is_err(), "{invalid}");
+        assert_eq!(game.snapshot(), before);
+    }
+    // One player gets every device at both places.
+    let mut game = Session::start(players_project(1, script)?, 1)?;
+    let state = step(&mut game, json!({"actions":["fire"],"movement":[1,0]}))?;
+    assert_eq!(state["players"][0]["actions"], state["all"]);
+    assert_eq!(state["players"][0]["movement"], json!([1., 0.]));
+    assert!(game.snapshot().get("players").is_none());
     Ok(())
 }

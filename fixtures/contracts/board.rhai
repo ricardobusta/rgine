@@ -27,8 +27,7 @@ fn update(state, event) {
     let height = view.height - top - view.insets[2];
     let size = min(width / state.board.columns, height / state.board.rows);
     if size <= 0 { throw "Board cannot fit"; }
-    let p = input.pointer;
-    if p != () {
+    for p in input.pointers {
         if p.phase == "down" && state.captured == -1 {
             state.captured = p.id;
         } else if p.id == state.captured {

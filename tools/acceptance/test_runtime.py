@@ -59,7 +59,7 @@ fn update(s,e) {
         # An optional read, a new key and every documented input field stay valid.
         self.script = '''fn update(s,e) {
             s.fresh = s.get("absent") == () && !("absent" in s) && e.input.saved == ()
-                && e.input.pointer == () && e.input.lifecycle == () && e.physics == () && e.target == ();
+                && e.input.pointers == [] && e.input.lifecycle == () && e.physics == () && e.target == ();
             #{state:s}
         }'''
         self.steps = [dict(expect={"/state/fresh": True})]

@@ -90,12 +90,15 @@ fn update(s,e) {
     }
     if s.mode=="command" {
         if run {
-            let p=input.pointer;
             if dy!=0 { s.lane=if dy<0 {0} else {1}; }
-            if p!=() && p.phase=="down" {
-                s.lane=if p.y<e.viewport.height/2 {0} else {1};
+            let place=act;
+            for p in input.pointers {
+                if p.phase=="down" {
+                    s.lane=if p.y<e.viewport.height/2 {0} else {1};
+                    if p.x>e.viewport.width/2 { place=true; }
+                }
             }
-            if act || (p!=() && p.phase=="down" && p.x>e.viewport.width/2) {
+            if place {
                 if s.lanes[s.lane]==0 {s.lanes[s.lane]=1; sound="pop";}
                 s.lane=1-s.lane;
             }

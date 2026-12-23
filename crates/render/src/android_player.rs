@@ -3,13 +3,11 @@ use crate::{
     native_failure::{Choice, NativeGame, catch},
     native_gamepads::android::{Controllers as Devices, Motion, is_controller},
     native_host::{Display, SILENT},
-    native_input::{Controllers, NativeBindings},
 };
 use anyhow::{Context, Result};
-use rgine_runtime::{AudioOutput, BundlePlayer, Input, Session, StreamIndex, Viewport};
+use rgine_runtime::{AudioOutput, BundlePlayer, StreamIndex, Viewport};
 use serde::Deserialize;
 use std::{
-    collections::BTreeSet,
     ffi::CString,
     io::Read,
     sync::Arc,
@@ -173,9 +171,7 @@ fn run(app: AndroidApp) -> Result<()> {
         game,
         surface: None,
         audio: None,
-        bindings: None,
         devices: Devices::default(),
-        controllers: Controllers::default(),
         checked: Instant::now(),
     };
     event_loop.run_app(&mut player)?;
@@ -188,9 +184,7 @@ struct Player {
     game: NativeGame,
     surface: Option<DesktopSurface>,
     audio: Option<AudioOutput>,
-    bindings: Option<NativeBindings>,
     devices: Devices,
-    controllers: Controllers,
     /// When the player last looked for disconnected controllers.
     checked: Instant,
 }
@@ -303,29 +297,12 @@ impl Player {
         if self.game.failures.is_open() {
             return self.game.draw_window(surface, display);
         }
-        let controls = |game: &Session, input: &mut Input| {
-            if self.bindings.is_none() {
-                self.bindings = Some(NativeBindings::new(
-                    game.project.manifest.input.as_ref(),
-                    &game.project.manifest.actions,
-                )?);
-            }
-            if let Some(bindings) = &self.bindings
-                && !game.frame.suspended
-            {
-                let connected = self.devices.poll();
-                let pressed = bindings.sample(&mut self.controllers, &connected);
-                input.actions.extend(pressed.map(str::to_owned));
-                input.movement = bindings.movement(&BTreeSet::new(), &mut self.controllers);
-            }
-            Ok(())
-        };
-        if self
-            .game
-            .host
-            .advance(Instant::now(), display, self.audio.as_mut(), controls)?
-        {
-            let layout = self.game.host.hud_layout(display)?;
+        let host = &mut self.game.host;
+        if host.session().is_some_and(|game| !game.frame.suspended) {
+            host.controls.gamepads(self.devices.poll());
+        }
+        if host.advance(Instant::now(), display, self.audio.as_mut())? {
+            let layout = self.game.host.shown_hud(display)?;
             let silent = self.audio.is_none().then_some(SILENT);
             let notice = self.game.host.notice().or(silent);
             let layout = self.game.failures.decorate(layout, display, notice)?;
@@ -342,7 +319,7 @@ impl Player {
 
     /// Show a failure in the error window. Play stops until it is dismissed.
     fn fail(&mut self, error: anyhow::Error) {
-        self.controllers.clear();
+        self.game.host.controls.clear();
         if let Err(error) = self.game.fail(error, &mut self.surface) {
             self.stop(&error);
         }
@@ -368,7 +345,6 @@ impl Player {
             }
             Some(Choice::Quit) => loop_.exit(),
             Some(Choice::Restart) => {
-                self.bindings = None;
                 if let Some(audio) = &mut self.audio {
                     let _ = audio.clear();
                 }
@@ -416,7 +392,6 @@ impl ApplicationHandler for Player {
     }
 
     fn suspended(&mut self, _: &ActiveEventLoop) {
-        self.controllers.clear();
         // The window stays open and appears when the player returns.
         if let Err(error) = catch(|| self.game.host.suspend(self.audio.as_mut())) {
             self.fail(error);

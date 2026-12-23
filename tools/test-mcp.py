@@ -61,8 +61,8 @@ def exercise(server, root):
     if "--timing" in sys.argv:
         tool("preview_start")
         tool("preview_input", dict(viewport=dict(width=400, height=800),
-            pointer=dict(id=1, phase="down", x=350, y=50)))
-        tick = tool("preview_input", dict(pointer=dict(id=1, phase="up", x=350, y=50)))["tick"]
+            pointers=[dict(id=1, phase="down", x=350, y=50)]))
+        tick = tool("preview_input", dict(pointers=[dict(id=1, phase="up", x=350, y=50)]))["tick"]
         for multi in [False, True]:
             total, reloads = [], []
             for i in range(55):
@@ -135,7 +135,7 @@ def exercise(server, root):
     assert source["content"] == (root / "board.rhai").read_text()
     assert source["bytes"] == len(source["content"].encode())
     assert tool("preview_start", dict(seed=12))["appliedRevision"] == revision
-    assert tool("preview_input", dict(pointer=dict(phase="down", id=8, x=2, y=8)))["state"]["captured"] == 8
+    assert tool("preview_input", dict(pointers=[dict(phase="down", id=8, x=2, y=8)]))["state"]["captured"] == 8
     assert tool("preview_step", dict(ticks=2))["tick"] == 3
     tool("preview_step", dict(ticks=0), error="outside")
     edit = dict(scene="board", pointer="/data/columns", value=5)

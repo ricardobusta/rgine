@@ -20,6 +20,7 @@ WEB = {
     "fixtures/lod": ["lod"],
     "fixtures/contracts": ["web", "iframe", "spatial"],
     "fixtures/physics": ["physics"],
+    "fixtures/players": ["players"],
     "samples/arcade": ["arcade", "stream"],
     "samples/gallery": ["sunwake", "signal-vault", "target-run", "save-recovery",
                         "orchard", "verdant", "decode"],
@@ -61,7 +62,7 @@ def native():
 
 
 def web():
-    run("node", "tools/test-input-bindings.mjs")
+    run("node", "tools/test-pointer-queue.mjs")
     run("tools/cargo", "build", "--locked", "-p", "rgine")
     for features in ("", "physics-2d", "physics-3d", "physics-2d,physics-3d"):
         run("tools/build-web", features)

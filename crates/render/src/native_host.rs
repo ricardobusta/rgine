@@ -4,7 +4,8 @@
 use crate::{
     native_audio::{self, AudioSink},
     native_checkpoint::NativeCheckpoint,
-    ui_html::{HudDocument, HudStateCheck},
+    native_controls::NativeControls,
+    ui_html::{HudDocument, HudStateCheck, OPEN_CONTROLS},
     ui_layout::{HudLayout, HudPointerRouter},
 };
 use anyhow::Result;
@@ -35,6 +36,8 @@ pub struct Display {
 }
 
 pub struct NativeHost {
+    /// Players report their keys, buttons and controllers here.
+    pub controls: NativeControls,
     game: BundlePlayer,
     data_dir: PathBuf,
     checkpoint: Option<NativeCheckpoint>,
@@ -64,6 +67,7 @@ impl NativeHost {
     pub fn new(mut game: BundlePlayer, data_dir: PathBuf, mode: BuildMode) -> Self {
         game.set_mode(mode);
         Self {
+            controls: NativeControls::default(),
             game,
             mode,
             hud_check: HudStateCheck::default(),
@@ -110,14 +114,13 @@ impl NativeHost {
         self.next
     }
 
-    /// Run every tick due at `now`. `controls` fills the device input of each
-    /// one. Returns whether there is a committed frame to present.
+    /// Run every tick due at `now`. Returns whether there is a committed frame
+    /// to present.
     pub fn advance<A: AudioSink>(
         &mut self,
         now: Instant,
         display: Display,
         mut audio: Option<&mut A>,
-        mut controls: impl FnMut(&Session, &mut Input) -> Result<()>,
     ) -> Result<bool> {
         if now < self.next {
             return Ok(false);
@@ -128,7 +131,7 @@ impl NativeHost {
                 break;
             }
             self.next += TICK;
-            ready = self.tick(display, audio.as_deref_mut(), &mut controls)?;
+            ready = self.tick(display, audio.as_deref_mut())?;
             if self.pending {
                 // Waiting for content does not accumulate simulation time.
                 self.next = now + TICK;
@@ -140,14 +143,9 @@ impl NativeHost {
         Ok(ready)
     }
 
-    fn tick<A: AudioSink>(
-        &mut self,
-        display: Display,
-        audio: Option<&mut A>,
-        controls: &mut impl FnMut(&Session, &mut Input) -> Result<()>,
-    ) -> Result<bool> {
+    fn tick<A: AudioSink>(&mut self, display: Display, audio: Option<&mut A>) -> Result<bool> {
         let restoring = self.saved.is_some() || self.restoring;
-        if let Err(error) = self.simulate(display, controls) {
+        if let Err(error) = self.simulate(display) {
             // The failed load or step is discarded. The next tick starts over.
             self.pending = false;
             if !restoring || self.game.session().is_none() {
@@ -169,17 +167,13 @@ impl NativeHost {
         self.commit(audio)
     }
 
-    fn simulate(
-        &mut self,
-        display: Display,
-        controls: &mut impl FnMut(&Session, &mut Input) -> Result<()>,
-    ) -> Result<()> {
+    fn simulate(&mut self, display: Display) -> Result<()> {
         if self.pending || self.game.session().is_none() {
             self.pending = self.game.poll()?.is_pending();
         } else if self.idle() && self.lifecycle.is_some() {
             self.step_lifecycle(Some(display.viewport))?;
         } else {
-            let input = self.input(display, controls)?;
+            let input = self.input(display)?;
             self.pending = self.game.step(&input)?.is_pending();
         }
         Ok(())
@@ -194,36 +188,59 @@ impl NativeHost {
             && !self.restoring
     }
 
-    fn input(
-        &mut self,
-        display: Display,
-        controls: &mut impl FnMut(&Session, &mut Input) -> Result<()>,
-    ) -> Result<Input> {
-        let mut input = Input {
+    fn input(&mut self, display: Display) -> Result<Input> {
+        let Some(game) = self.game.session() else {
+            return Ok(Input::default());
+        };
+        let mut pointers = Vec::new();
+        // A suspended game sees no input. Keep releases until it resumes.
+        if !game.frame.suspended && !self.pointers.is_empty() {
+            let layout = self.hud_layout(display)?;
+            while let Some(pointer) = self.pointers.pop_front() {
+                if self.controls.is_open() {
+                    self.controls.pointer(display, &pointer);
+                    // The game had this contact before the menu opened.
+                    if matches!(pointer.phase, PointerPhase::Cancel) {
+                        pointers.push(pointer);
+                    }
+                    continue;
+                }
+                let routed = self.hud_router.route(layout.as_ref(), pointer);
+                match routed.action.as_deref() {
+                    Some(OPEN_CONTROLS) => self.show_controls(true),
+                    Some(action) => self.controls.action(action),
+                    None => {}
+                }
+                pointers.extend(routed.pointer);
+            }
+        }
+        Ok(Input {
             saved: self.saved.take(),
+            pointers,
             viewport: Some(display.viewport),
             touch: self.touch,
             calendar: calendar(),
-            ..Default::default()
-        };
-        let Some(game) = self.game.session() else {
-            return Ok(input);
-        };
-        controls(game, &mut input)?;
-        // A suspended game sees no input. Keep releases until it resumes.
-        if !game.frame.suspended
-            && let Some(pointer) = self.pointers.pop_front()
-        {
-            let layout = self.hud_layout(display)?;
-            let routed = self.hud_router.route(layout.as_ref(), pointer);
-            if let Some(action) = routed.action
-                && !input.actions.contains(&action)
-            {
-                input.actions.push(action);
-            }
-            input.pointer = routed.pointer;
+            ..self.controls.take()
+        })
+    }
+
+    /// Open or close the controls menu. The game loses its contacts first.
+    pub fn show_controls(&mut self, open: bool) {
+        if open && !self.controls.is_open() {
+            self.cancel_pointers();
         }
-        Ok(input)
+        self.controls.show(open);
+    }
+
+    /// A key of a hardware keyboard. F1 opens and closes the controls menu.
+    pub fn key(&mut self, code: &str, text: &str, down: bool, repeat: bool) {
+        if code == "F1" && self.controls.configurable() {
+            if down && !repeat {
+                self.show_controls(!self.controls.is_open());
+            }
+        } else {
+            self.controls.key(code, text, down, repeat);
+        }
     }
 
     /// Apply the results of a finished step. Returns whether to present it.
@@ -242,6 +259,16 @@ impl NativeHost {
                 .transpose()?;
             self.hud_scene = Some(game.frame.scene.clone());
         }
+        if !self.controls.is_ready()
+            && let Err(error) = self.controls.open(&game.project, &self.data_dir)?
+        {
+            let error = error.context("saved controls could not be loaded");
+            self.game
+                .write_log(Level::Warning, "input", &format!("{error:#}"));
+        }
+        let Some(game) = self.game.session() else {
+            return Ok(false);
+        };
         if !self.checkpoint_opened {
             let save_id = game.project.manifest.save_id.as_deref();
             match NativeCheckpoint::open(&self.data_dir, save_id) {
@@ -308,17 +335,18 @@ impl NativeHost {
     }
 
     fn step_lifecycle(&mut self, viewport: Option<Viewport>) -> Result<()> {
-        // Releasing a held contact belongs to the same change.
+        // Releasing the held contacts belongs to the same change.
         let cancelled = self
             .pointers
-            .front()
-            .is_some_and(|pointer| matches!(pointer.phase, PointerPhase::Cancel));
-        let pointer = cancelled.then(|| self.pointers.pop_front()).flatten();
+            .iter()
+            .take_while(|pointer| matches!(pointer.phase, PointerPhase::Cancel))
+            .count();
+        let pointers = self.pointers.drain(..cancelled).collect();
         let input = Input {
             lifecycle: self.lifecycle.take(),
             viewport,
             calendar: calendar(),
-            pointer,
+            pointers,
             ..Default::default()
         };
         self.pending = self.game.step(&input)?.is_pending();
@@ -333,6 +361,7 @@ impl NativeHost {
             return Ok(());
         }
         self.cancel_pointers();
+        self.controls.clear();
         self.active = false;
         if self.lifecycle.take().is_none() {
             self.lifecycle = Some(Lifecycle::Suspend);
@@ -365,8 +394,16 @@ impl NativeHost {
             &game.frame.state,
             game.project.manifest.localization.as_ref(),
             None,
+            self.controls.mapper(),
         )
         .map(Some)
+    }
+
+    /// The HUD to draw, with the controls menu when it is open.
+    pub fn shown_hud(&mut self, display: Display) -> Result<Option<HudLayout>> {
+        let hud = self.hud_layout(display)?;
+        let has_button = self.hud.as_ref().is_some_and(HudDocument::opens_controls);
+        self.controls.decorate(hud, display, has_button)
     }
 
     pub fn queue_pointer(&mut self, pointer: Pointer) {
@@ -431,8 +468,7 @@ fn calendar() -> Option<i64> {
         .map(|elapsed| elapsed.as_secs() as i64)
 }
 
-/// A tick consumes one event, so keep only the latest position of each moving
-/// contact. A release is always queued, or the game would keep the contact held.
+/// Keep only the latest position of each moving contact. A release is always queued, or the game would keep the contact held.
 /// Returns whether the event was kept.
 fn queue(pointers: &mut VecDeque<Pointer>, pointer: Pointer) -> bool {
     if matches!(pointer.phase, PointerPhase::Move)
@@ -460,9 +496,9 @@ mod tests {
 fn update(state, event) {
     if event.phase == "enter" { state = #{ticks:0, moves:0, suspends:0, resumes:0, cancels:0}; }
     if event.input.saved != () { state.restored = event.input.saved.ticks; }
-    if event.input.pointer != () {
-        if event.input.pointer.phase == "move" { state.moves += 1; }
-        if event.input.pointer.phase == "cancel" { state.cancels += 1; }
+    for pointer in event.input.pointers {
+        if pointer.phase == "move" { state.moves += 1; }
+        if pointer.phase == "cancel" { state.cancels += 1; }
     }
     if event.input.lifecycle == "suspend" {
         state.suspends += 1;
@@ -523,7 +559,7 @@ room = "room.json"
     }
 
     fn advance(host: &mut NativeHost, now: Instant) -> Result<bool> {
-        host.advance(now, DISPLAY, None::<&mut AudioMixer>, |_, _| Ok(()))
+        host.advance(now, DISPLAY, None::<&mut AudioMixer>)
     }
 
     fn state(host: &NativeHost, key: &str) -> serde_json::Value {
@@ -539,7 +575,7 @@ room = "room.json"
         let mut touched = |press: &dyn Fn(&mut NativeHost)| -> Result<serde_json::Value> {
             press(&mut host);
             let now = host.next_tick();
-            host.advance(now, DISPLAY, None::<&mut AudioMixer>, |_, _| Ok(()))?;
+            host.advance(now, DISPLAY, None::<&mut AudioMixer>)?;
             let game = host.game.session().expect("a loaded game");
             Ok(game.frame.state["touch"].clone())
         };
@@ -602,16 +638,18 @@ room = "room.json"
             advance(&mut first, start + TICK * tick)?;
         }
         assert_eq!(state(&first, "ticks"), 5);
-        first.queue_pointer(Pointer {
-            id: 1,
-            phase: PointerPhase::Down,
-            x: 1.,
-            y: 1.,
-        });
+        for id in 1..=2 {
+            first.queue_pointer(Pointer {
+                id,
+                phase: PointerPhase::Down,
+                x: 1.,
+                y: 1.,
+            });
+        }
         first.suspend(None::<&mut AudioMixer>)?;
         first.suspend(None::<&mut AudioMixer>)?;
         assert_eq!(state(&first, "suspends"), 1);
-        assert_eq!(state(&first, "cancels"), 1);
+        assert_eq!(state(&first, "cancels"), 2);
 
         let mut second = host(data.path())?;
         let start = second.next_tick();
@@ -686,7 +724,7 @@ room = "room.json"
             let data = tempfile::tempdir()?;
             let mut host = host_with(data.path(), SCRIPT, mode)?;
             let now = host.next_tick();
-            let result = host.advance(now, DISPLAY, Some(&mut FullMixer), |_, _| Ok(()));
+            let result = host.advance(now, DISPLAY, Some(&mut FullMixer));
             match mode {
                 BuildMode::Development => {
                     let error = result.unwrap_err();

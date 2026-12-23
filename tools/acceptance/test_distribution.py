@@ -158,7 +158,6 @@ keyboard = ["KeyJ"]
         self.assertEqual(bindings["move.left"]["keyboard"], ["KeyJ"])
         self.assertEqual(bindings["move.right"]["keyboard"], ["KeyD", "ArrowRight"])
         self.assertIn("retry", bindings)
-        self.assertTrue((output / "bindings.js").is_file())
         self.assertTrue((output / "input-settings.js").is_file())
 
         self.manifest = self.manifest.replace('keyboard = ["KeyJ"]', 'keyboard = ["KeyB"]')
@@ -817,6 +816,32 @@ fn update(state, event) {
         self.assertEqual(probe("KeyB,KeyJ"), {"pressed": 1, "position": -2})
         self.assertEqual(probe("Enter,KeyA"), {"pressed": 0, "position": 0})
         self.assertEqual(probe("KeyD"), {"pressed": 0, "position": 2})
+
+    def test_m2_27_linux_players(self):
+        self.copy_project("fixtures/players")
+        output = self.root / ".rgine/builds/players"
+        report = self.invoke("export", "--development", "--target", "linux", "--output", output)
+        script = self.root / "pads.json"
+        pad = lambda number, **state: dict(id=number, **state)
+        script.write_text(json.dumps([
+            dict(tick=0, pads=[pad(0), pad(1)]),
+            dict(tick=1, pads=[pad(0, axes=[1, 0, 0, 0]), pad(1, axes=[0, -1, 1, 0], down=[2])]),
+            dict(tick=17, pads=[pad(0), pad(1, down=[9])]),
+            dict(tick=18, pads=[pad(0, axes=[0, 1, 0, 0]), pad(1)]),
+            dict(tick=20, pads=[pad(0)]),
+        ]))
+        def state(ticks):
+            result = subprocess.check_output([output / report["entrypoint"], "--probe-ticks", str(ticks),
+                                              "--pads", script, "--data-dir", self.root / "data"],
+                                             text=True, timeout=30)
+            return json.loads(result)["snapshot"]["state"]
+        moved = state(17)
+        self.assertEqual(moved["boxes"], [[-1.0, 1.0], [1.5, 1.5]])
+        self.assertEqual((moved["turns"], moved["shots"], moved["held"]), ([0.0, 16.0], [0, 1], [0, 16]))
+        menu = state(20)
+        self.assertEqual((menu["menu"], menu["opened"], menu["choice"]), (True, 2, "Restart"))
+        self.assertEqual(menu["boxes"], moved["boxes"])
+        self.assertEqual(state(21)["devices"], "connected, disconnected")
 
     def test_m2_2_native_spatial_playback(self):
         self.copy_project("fixtures/contracts")

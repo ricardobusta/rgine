@@ -5,10 +5,12 @@ mod assets;
 mod audio;
 mod audio_cue;
 mod build_profile;
+mod controls;
 mod display;
 mod failure;
 mod foot_ik;
 mod gamepad;
+mod input_map;
 mod input_settings;
 #[cfg(feature = "scene-inspector")]
 mod inspector;
@@ -44,14 +46,22 @@ pub use assets::*;
 pub use audio::*;
 pub use audio_cue::{AudioCue, SoundPlayback};
 pub use build_profile::{BuildMode, BuildOptions, BuildProfile, ExportTarget};
+pub use controls::{ActionSource, AxisValue, PlayerInput, PlayerStatus};
 pub use display::*;
 pub use failure::{
     BuildIdentity, Defect, FailureReport, PanicRecord, Pool, error_code, install_panic_hook,
     take_panic,
 };
 pub use foot_ik::FootIk;
-pub use gamepad::{Gamepad, GamepadSample, GamepadSampler, STANDARD_BUTTONS, stick};
-pub use input_settings::{Binding, ControllerButton, InputSettings, ResolvedBinding};
+pub use gamepad::{Gamepad, STANDARD_BUTTONS};
+pub use input_map::{
+    ControlRow, DeviceClass, InputMapper, MappingReport, MenuStep, PREFERENCES, PlayerReport,
+};
+pub use input_settings::{
+    Binding, Bindings, Channel, ChannelKind, Control, ControlKind, ControllerInput,
+    ControllerMapping, Direction, InputSettings, Join, Layout, MAX_PLAYERS, PlayerBindings,
+    RemapStyle, ResolvedBinding, Stick,
+};
 #[cfg(feature = "scene-inspector")]
 pub use inspector::InspectorEdit;
 pub use lights::{Light2d, LightSpace2d, Lighting2d, LocalLight, MAX_LOCAL_LIGHTS};

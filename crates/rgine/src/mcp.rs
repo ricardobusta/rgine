@@ -78,7 +78,7 @@ fn tools() -> Value {
         tool::<SourceCommit>("project_apply_source","Atomically write a planned Rhai or HTML edit using its original revision and a unique operation ID. Call preview_reload to activate."),
         tool::<Start>("preview_start","Start a headless preview at the project entry scene with an optional seed."),
         tool::<Empty>("preview_reload","Validate the working copy and apply it to the current preview, keeping compatible state."),
-        tool::<Input>("preview_input","Advance one tick with input. Movement is [right,forward], look is [yaw,pitch] in degrees."),
+        tool::<Input>("preview_input","Advance one tick with input. Movement is [right,forward], look is [yaw,pitch] in degrees. Pointers are applied in order. Players holds input by player number in projects with several players."),
         tool::<Step>("preview_step","Advance 1 to 3600 ticks with neutral input."),
         tool::<Snapshot>("preview_snapshot","Inspect scene, target, tick, game state, residency and applied revision. Set capture to write a PNG using the host GPU."),
         tool::<Empty>("preview_stop","Release the active preview."),

@@ -1,0 +1,11 @@
+{
+  "seed": 1,
+  "steps": [
+    {"input": {"pointers": [
+        {"id": 4, "phase": "down", "x": 10, "y": 300}, {"id": 5, "phase": "down", "x": 90, "y": 300},
+        {"id": 4, "phase": "up", "x": 10, "y": 300}, {"id": 4, "phase": "down", "x": 12, "y": 300}]},
+     "expect": {"/state/contacts": ["down 4", "down 5", "up 4", "down 4"]}},
+    {"input": {"pointers": [{"id": 5, "phase": "cancel", "x": 0, "y": 0}, {"id": 4, "phase": "cancel", "x": 0, "y": 0}]}, "ticks": 2,
+     "expect": {"/state/contacts": ["down 4", "down 5", "up 4", "down 4", "cancel 5", "cancel 4"]}}
+  ]
+}

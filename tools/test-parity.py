@@ -9,8 +9,14 @@ import tomllib
 
 
 def held_input(event):
-    """What a repeated tick keeps from its step, as `Input::held` does."""
-    return dict(movement=event.get("movement", [0, 0]), touch=event.get("touch", False))
+    """What stays the same while a step repeats, as `Input::held` does."""
+    def values(source):
+        return {key:source[key] for key in ("held", "movement", "axes", "touch") if source.get(key)}
+    held = values(event)
+    players = {player:values(source) for player, source in event.get("players", {}).items()}
+    if any(players.values()):
+        held["players"] = players
+    return held
 
 
 def native_preview(cli, route):
@@ -31,7 +37,7 @@ def native_preview(cli, route):
         call("preview_input", **controls)
         remaining = step.get("ticks", 1) - 1
         held = held_input(controls)
-        if any(held["movement"]) or held["touch"]:
+        if held:
             for _ in range(remaining):
                 call("preview_input", **held)
         else:

@@ -7,7 +7,9 @@ use crate::ui_layout::{
     layout_hud_scaled, layout_hud_state,
 };
 use anyhow::{Context, Result, ensure};
-use rgine_runtime::{Defect, Localization, Session, TextDirection, Viewport};
+use rgine_runtime::{
+    Defect, InputMapper, Localization, MAX_PLAYERS, Session, TextDirection, Viewport,
+};
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -31,6 +33,9 @@ const ATTRIBUTES: &[&str] = &[
     "data-l10n",
     "data-locale",
     "data-presentation",
+    "data-prompt",
+    "data-player",
+    "data-controls",
     "data-fake-reward",
     "data-safe-area",
     "data-image",
@@ -41,6 +46,10 @@ const ATTRIBUTES: &[&str] = &[
     "aria-live",
     "role",
 ];
+
+/// The routed action of a `data-controls` button. No project action can have
+/// this name.
+pub const OPEN_CONTROLS: &str = "open controls";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum HudMarkupNode {
@@ -131,8 +140,39 @@ impl HudDocument {
         state: &Value,
         localization: Option<&Localization>,
         selected: Option<&str>,
+        inputs: Option<&InputMapper>,
     ) -> Result<HudLayout> {
-        layout_hud_localized(&self.nodes, viewport, scale, state, localization, selected)
+        layout_hud_localized(
+            &self.nodes,
+            viewport,
+            scale,
+            state,
+            localization,
+            selected,
+            inputs,
+        )
+    }
+
+    /// Whether the document has its own button for the controls menu.
+    pub fn opens_controls(&self) -> bool {
+        fn find(nodes: &[HudNode]) -> bool {
+            nodes
+                .iter()
+                .any(|node| node.action.as_deref() == Some(OPEN_CONTROLS) || find(&node.children))
+        }
+        find(&self.nodes)
+    }
+
+    fn prompts(&self) -> Vec<(u8, String)> {
+        fn collect(nodes: &[HudNode], prompts: &mut Vec<(u8, String)>) {
+            for node in nodes {
+                prompts.extend(node.prompt.clone());
+                collect(&node.children, prompts);
+            }
+        }
+        let mut prompts = Vec::new();
+        collect(&self.nodes, &mut prompts);
+        prompts
     }
 
     pub fn canvas_locale_ready(&self, localization: Option<&Localization>, selected: &str) -> bool {
@@ -213,6 +253,9 @@ impl HudDocument {
                             | "data-opacity"
                             | "data-reference"
                             | "data-shift"
+                            | "data-prompt"
+                            | "data-player"
+                            | "data-controls"
                     )
                 })
             {
@@ -258,15 +301,11 @@ impl HudDocument {
                 .children
                 .iter()
                 .any(|child| matches!(child, HudMarkupNode::Element(_)));
-            if has_child_element
-                && (element.attributes.contains_key("data-bind")
-                    || element.attributes.contains_key("data-l10n"))
-            {
-                return false;
-            }
-            if element.attributes.contains_key("data-bind")
-                && element.attributes.contains_key("data-l10n")
-            {
+            let sources = ["data-bind", "data-l10n", "data-prompt"]
+                .iter()
+                .filter(|name| element.attributes.contains_key(**name))
+                .count();
+            if sources > 1 || (sources == 1 && has_child_element) {
                 return false;
             }
             let direct = element.children.iter().filter_map(|child| match child {
@@ -458,6 +497,21 @@ impl Parser<'_> {
                     ensure!(
                         self.actions.iter().any(|candidate| candidate == action),
                         "undeclared HUD action {action}"
+                    );
+                }
+                if let Some(player) = attributes.get("data-player") {
+                    let valid = player
+                        .parse()
+                        .is_ok_and(|player| (1..=MAX_PLAYERS).contains(&player));
+                    ensure!(
+                        valid && attributes.contains_key("data-prompt"),
+                        "data-player names the player of a data-prompt"
+                    );
+                }
+                if attributes.contains_key("data-controls") {
+                    ensure!(
+                        tag == "button" && !attributes.contains_key("data-action"),
+                        "data-controls requires a button without data-action"
                     );
                 }
                 let nested = if closed {
@@ -779,14 +833,38 @@ pub struct HudStateCheck {
     keys: Vec<(&'static str, String)>,
 }
 
+fn check_prompts(game: &Session, prompts: &[(u8, String)]) -> Result<(), String> {
+    let manifest = &game.project.manifest;
+    let settings = manifest.input.clone().unwrap_or_default();
+    let channels = settings.channels(&manifest.actions);
+    for (player, control) in prompts {
+        if !channels
+            .iter()
+            .any(|channel| channel.id == *control || channel.control == *control)
+        {
+            return Err(format!(
+                "data-prompt=\"{control}\" names an unknown control"
+            ));
+        }
+        if *player > settings.max_players {
+            return Err(format!("data-player=\"{player}\" exceeds max_players"));
+        }
+    }
+    Ok(())
+}
+
 impl HudStateCheck {
     pub fn check(&mut self, game: &Session) -> Result<()> {
         if self.scene != game.frame.scene || self.revision != game.project.revision {
             let id = format!("ui-{}", game.frame.scene);
             self.keys = match game.assets.payload(&id) {
-                Some(bytes) => HudDocument::parse(bytes, &game.project.manifest.actions)
-                    .with_context(|| id.clone())?
-                    .state_keys(),
+                Some(bytes) => {
+                    let document = HudDocument::parse(bytes, &game.project.manifest.actions)
+                        .with_context(|| id.clone())?;
+                    check_prompts(game, &document.prompts())
+                        .map_err(|message| Defect::new(Defect::HUD, format!("{id}: {message}")))?;
+                    document.state_keys()
+                }
                 None => Vec::new(),
             };
             self.scene.clone_from(&game.frame.scene);
@@ -1008,6 +1086,14 @@ fn layout_nodes(markup: &[HudMarkupNode], rules: &[CssRule]) -> Vec<HudNode> {
                     .attributes
                     .get("data-button")
                     .is_some_and(|kind| kind == "press");
+                if element.attributes.contains_key("data-controls") {
+                    node.action = Some(OPEN_CONTROLS.into());
+                }
+                node.prompt = element.attributes.get("data-prompt").map(|control| {
+                    let player = element.attributes.get("data-player");
+                    let player = player.and_then(|player| player.parse().ok()).unwrap_or(1);
+                    (player, control.clone())
+                });
                 node.binding = element.attributes.get("data-bind").cloned();
                 node.message = element.attributes.get("data-l10n").cloned();
                 node.visible = element.attributes.get("data-visible").cloned();
@@ -1039,8 +1125,8 @@ fn layout_nodes(markup: &[HudMarkupNode], rules: &[CssRule]) -> Vec<HudNode> {
 
 #[cfg(test)]
 mod tests {
-    use super::{HudDocument, HudMarkupNode, css_color};
-    use rgine_runtime::{Localization, Viewport};
+    use super::{HudDocument, HudMarkupNode, OPEN_CONTROLS, css_color};
+    use rgine_runtime::{InputMapper, Localization, Viewport};
     use serde_json::json;
     use std::{fs, path::PathBuf};
 
@@ -1215,10 +1301,65 @@ mod tests {
                 &json!({}),
                 Some(&localization),
                 Some("fr"),
+                None,
             )
             .unwrap();
         assert_eq!(layout.nodes[0].text.as_deref(), Some("Pret"));
         assert_eq!(layout.nodes[1].text.as_deref(), Some("Begin"));
+    }
+
+    #[test]
+    fn prompts_and_the_controls_button_need_no_script() {
+        let place = "style='position:absolute;left:0;top:0;width:90px;height:40px'";
+        let source = format!(
+            "<output {place} data-prompt='jump'>Jump</output>\
+             <output {place} data-prompt='jump' data-player='2'></output>\
+             <button {place} data-controls>Options</button>"
+        );
+        let actions = ["jump".to_owned()];
+        let hud = HudDocument::parse(source.as_bytes(), &actions).unwrap();
+        assert!(hud.canvas_ready() && hud.opens_controls());
+        let manifest = toml_manifest("[input]\nmax_players = 2");
+        let inputs = InputMapper::new(&manifest, None).unwrap();
+        let viewport = Viewport {
+            width: 400,
+            height: 800,
+            insets: [0; 4],
+        };
+        let layout = hud
+            .layout_localized(viewport, 1., &json!({}), None, None, Some(&inputs))
+            .unwrap();
+        let text: Vec<_> = layout
+            .nodes
+            .iter()
+            .map(|node| node.text.as_deref())
+            .collect();
+        // The second player has no keys, so the prompt names a controller.
+        assert_eq!(text, [Some("Space"), Some("A"), Some("Options")]);
+        assert_eq!(layout.action_at(5., 5.), Some(OPEN_CONTROLS));
+        for broken in [
+            "<button data-controls data-action='jump'>Go</button>",
+            "<div data-controls></div>",
+            "<output data-prompt='jump' data-player='9'></output>",
+            "<output data-player='1'></output>",
+        ] {
+            assert!(HudDocument::parse(broken.as_bytes(), &actions).is_err());
+        }
+    }
+
+    fn toml_manifest(input: &str) -> rgine_runtime::Manifest {
+        let source = format!(
+            "version = 1\nname = 'Hud'\ndescription = 'Hud'\nentry = 'room'\n\
+             actions = ['jump']\n{input}\n[scenes]\nroom = 'room.json'\n"
+        );
+        let project = rgine_runtime::Project::read(|path| {
+            Ok(match path {
+                "game.toml" => source.clone().into_bytes(),
+                "room.json" => br#"{"version":1,"id":"room","script":"room.rhai"}"#.to_vec(),
+                _ => b"fn update(state, event) { #{state:state} }".to_vec(),
+            })
+        });
+        project.unwrap().manifest
     }
 
     #[test]

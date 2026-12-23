@@ -15,7 +15,8 @@ safeProbe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;box-sizi
     "var(--rgine-safe-bottom) var(--rgine-safe-left)";
 document.body.append(safeProbe);
 const allowedTags = new Set("div section span button strong em br p h1 h2 h3 small label output style".split(" "));
-const allowedAttributes = new Set("style class data-action data-bind data-capture data-release data-visible data-move data-stick data-deadzone data-button data-look data-l10n data-locale data-presentation data-fake-reward data-safe-area data-image data-opacity data-reference data-shift aria-label aria-live role".split(" "));
+const allowedAttributes = new Set("style class data-action data-bind data-capture data-release data-visible data-move data-stick data-deadzone data-button data-look data-l10n data-locale data-presentation data-prompt data-player data-controls data-fake-reward data-safe-area data-image data-opacity data-reference data-shift aria-label aria-live role".split(" "));
+const OPEN_CONTROLS = "open controls";
 const fakeRewardStatuses = new Set(["accepted", "confirmed", "cancelled", "closed", "failed", "unavailable"]);
 
 function parseHud(bytes, actions, localization) {
@@ -43,6 +44,13 @@ function parseHud(bytes, actions, localization) {
         if (node.hasAttribute("data-fake-reward") &&
             (node.localName !== "button" || !fakeRewardStatuses.has(node.dataset.fakeReward))) {
             throw Error("Invalid fake reward button");
+        }
+        if (node.hasAttribute("data-controls") && (node.localName !== "button" || node.hasAttribute("data-action"))) {
+            throw Error("data-controls requires a button without data-action");
+        }
+        if (node.hasAttribute("data-player") &&
+            (!/^[1-8]$/.test(node.dataset.player) || !node.hasAttribute("data-prompt"))) {
+            throw Error("data-player names the player of a data-prompt");
         }
     }
     validateControls(template.content, actions);
@@ -263,15 +271,9 @@ async function start() {
     canvas.dataset.backend = game.backend();
     status.hidden = true;
 
-    const keys = new Set();
     const held = new Map();
     const drags = new Map();
-    function pressed(key) {
-        if (keys.has(key)) return true;
-        for (const value of held.values()) if (value === key) return true;
-        return false;
-    }
-    const actions = new Set();
+    const touching = (...codes) => Number([...held.values()].some(code => codes.includes(code)));
     const serviceCallbacks = [];
     let pendingReward;
     const decodedSounds = new Map();
@@ -289,9 +291,11 @@ async function start() {
     let lastTime = performance.now();
     let accumulated = 0;
     let inputMenu;
+    let padsConnected = 0;
+    let mouseDown = 0;
     if (project.inputBindings) {
         const {inputSettings} = await import("./input-settings.js");
-        inputMenu = await inputSettings(project.inputBindings, saves, clearInput);
+        inputMenu = await inputSettings(game, saves, clearInput);
     }
 
     let pointerScale = 1;
@@ -335,7 +339,33 @@ async function start() {
     window.addEventListener("resize", resize);
 
     function action(name) {
-        if (project.actions.includes(name)) actions.add(name);
+        if (name === OPEN_CONTROLS) inputMenu?.show();
+        else game.input_action(name);
+    }
+    function sampleGamepads() {
+        let pads;
+        try { pads = Array.from(navigator.getGamepads?.() ?? []); }
+        catch { pads = []; }
+        pads = pads.filter(pad => pad?.connected);
+        if (!pads.length && !padsConnected) return;
+        padsConnected = pads.length;
+        game.input_gamepads(JSON.stringify(pads.map(pad => ({index:pad.index, id:String(pad.id),
+            standard:pad.mapping === "standard",
+            buttons:Array.from(pad.buttons).slice(0, 256).map(button => button.pressed ? Math.max(.5, button.value || 1) : button.value || 0),
+            axes:Array.from(pad.axes).slice(0, 256).map(value => Number.isFinite(value) ? value : 0)}))));
+    }
+    // Several buttons of one mouse share a pointer, so compare the whole set.
+    function mouseButtons(event) {
+        const buttons = event.type === "pointercancel" ? 0 : event.buttons;
+        const pressed = [];
+        for (const [bit, button] of [[1,0], [4,1], [2,2], [8,3], [16,4]]) {
+            const down = !!(buttons & bit);
+            if (down === !!(mouseDown & bit)) continue;
+            if (down) pressed.push(button);
+            else game.input_mouse(button, false);
+        }
+        mouseDown = buttons;
+        return pressed;
     }
     function activateAudio() {
         audio ??= new AudioContext();
@@ -486,27 +516,22 @@ async function start() {
             if (event.code==="Escape") pending.abort();
             return;
         }
-        const mapped = inputMenu?.action(event.code);
-        if (mapped) event.preventDefault();
+        const used = game.input_key(event.code, event.key, true, event.repeat);
+        if (used && inputMenu) event.preventDefault();
         if (["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(event.code)) event.preventDefault();
-        keys.add(event.code);
-        if (event.repeat) return;
-        activateAudio();
-        if (inputMenu) action(mapped);
-        else {
-            const defaults = {KeyE:project.actions.includes("inspect") ? "inspect" : "interact", KeyR:"restart", Enter:"start", Space:"jump"};
-            action(defaults[event.code] ?? event.key);
-        }
+        if (!event.repeat) activateAudio();
     });
-    window.addEventListener("keyup", event => keys.delete(event.code));
+    window.addEventListener("keyup", event => {
+        if (!host.panic) game.input_key(event.code, event.key, false, false);
+    });
     function clearInput() {
-        keys.clear();
         held.clear();
         drags.clear();
         pointers.length = 0;
-        actions.clear();
         controls.clear();
-        inputMenu?.clear();
+        // A panic leaves the game object unusable.
+        if (!host.panic) game.input_clear();
+        mouseDown = 0;
         look.fill(0);
     }
     let touch = false;
@@ -550,6 +575,10 @@ async function start() {
             if (saves) saves.replace("locale", 2, {tag:selectedLocale}).catch(saveError);
             return;
         }
+        if (event.target.closest("[data-controls]")) {
+            inputMenu?.show();
+            return;
+        }
         const button = event.target.closest("[data-action]");
         if (!button) return;
         if (button.hasAttribute("data-button") && event.detail > 0) return;
@@ -562,6 +591,7 @@ async function start() {
     canvas.addEventListener("contextmenu", event => event.preventDefault());
     for (const phase of ["down", "move", "up", "cancel"]) {
         canvas.addEventListener("pointer" + phase, event => {
+            const buttons = event.pointerType === "mouse" ? mouseButtons(event) : [];
             if (canvasHud) {
                 const rect = canvas.getBoundingClientRect();
                 const pointer = {phase, id:event.pointerId,
@@ -603,9 +633,12 @@ async function start() {
                     canvas.requestPointerLock?.()?.catch(error => console.warn(error));
                     return;
                 }
-                action(aim?.dataset.look ?? (event.button === 2 ? "inspect" : "interact"));
+                if (aim) action(aim.dataset.look);
+                else if (event.pointerType !== "mouse") action("interact");
                 if (!document.pointerLockElement) canvas.setPointerCapture(event.pointerId);
             }
+            // The aim surface has its own action for the first button.
+            for (const button of buttons) if (!aim || button) game.input_mouse(button, true);
             if (phase === "move" && document.pointerLockElement === canvas) {
                 look[0] += event.movementX * 0.14;
                 look[1] -= event.movementY * 0.14;
@@ -654,6 +687,11 @@ async function start() {
             const text = String(frame.state[element.dataset.bind] ?? "");
             if (element.textContent !== text) element.textContent = text;
         }
+        for (const element of hud.querySelectorAll("[data-prompt]")) {
+            const text = game.input_prompt(Number(element.dataset.player ?? 1), element.dataset.prompt) ?? "";
+            if (element.textContent !== text) element.textContent = text;
+        }
+        inputMenu?.follow(!!hud.querySelector("[data-controls]") || game.hud_opens_controls());
         for (const element of hud.querySelectorAll("[data-presentation]")) {
             const text = frame.presentationCue?.text ?? "";
             if (element.textContent !== text) element.textContent = text;
@@ -687,7 +725,6 @@ async function start() {
             // Ignore contacts made while loading, but let the game release held ones.
             game.check();
             pointers.splice(0, pointers.length, ...pointers.filter(({phase}) => phase === "up" || phase === "cancel"));
-            actions.clear();
         });
         present();
         if (verbose) forwardLog();
@@ -725,36 +762,28 @@ async function start() {
             }
             while (lifecycle.length) await step(lifecycle.shift());
             meter?.begin();
-            const boundMovement = inputMenu?.sample(keys, action);
+            sampleGamepads();
+            inputMenu?.sample();
             accumulated += Math.max(0,Math.min(0.25, (now - lastTime) / 1000));
             lastTime = now;
             while (accumulated >= 1 / 60) {
                 const movement = [
-                    Number(pressed("KeyD") || pressed("ArrowRight")) - Number(pressed("KeyA") || pressed("ArrowLeft")),
-                    Number(pressed("KeyW") || pressed("ArrowUp")) - Number(pressed("KeyS") || pressed("ArrowDown"))
+                    touching("KeyD", "ArrowRight") - touching("KeyA", "ArrowLeft"),
+                    touching("KeyW", "ArrowUp") - touching("KeyS", "ArrowDown")
                 ];
-                if (boundMovement) {
-                    const touch = new Set(held.values());
-                    movement[0] = Math.max(-1, Math.min(1, boundMovement[0]
-                        + Number(touch.has("KeyD") || touch.has("ArrowRight"))
-                        - Number(touch.has("KeyA") || touch.has("ArrowLeft"))));
-                    movement[1] = Math.max(-1, Math.min(1, boundMovement[1]
-                        + Number(touch.has("KeyW") || touch.has("ArrowUp"))
-                        - Number(touch.has("KeyS") || touch.has("ArrowDown"))));
-                }
                 controls.sample(movement, look);
-                if ((inputMenu ? inputMenu.held("jump") : keys.has("Space"))
-                    && hud.querySelector('[data-button="hold"][data-action="jump"]:not([hidden])')) action("jump");
+                const input = JSON.parse(game.input_take(new Float32Array(movement), new Float32Array(look)));
+                if (input.held?.includes("jump") && !input.actions.includes("jump")
+                    && hud.querySelector('[data-button="hold"][data-action="jump"]:not([hidden])')) input.actions.push("jump");
                 if (hud.querySelector("[data-look]:not([hidden])")) {
-                    look[0] += movement[0] * 1.5;
-                    look[1] += movement[1] * 1.5;
+                    input.look[0] += input.movement[0] * 1.5;
+                    input.look[1] += input.movement[1] * 1.5;
                 }
                 const services = serviceCallbacks.length ? serviceCallbacks.splice(0) : undefined;
-                const loading = step({actions:[...actions], movement, look, services,
-                    pointer:pointers.shift(), viewport, calendar:Math.floor(Date.now()/1000)});
+                const loading = step({...input, services,
+                    pointers:pointers.splice(0, 256), viewport, calendar:Math.floor(Date.now()/1000)});
                 viewport = undefined;
                 look.fill(0);
-                actions.clear();
                 accumulated -= 1 / 60;
                 if (loading) await loading;
             }

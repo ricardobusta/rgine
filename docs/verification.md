@@ -429,16 +429,31 @@ for the posed mesh and zero bytes on an unchanged draw.
 ## Rebindable controls
 
 The package case verifies both authored and engine defaults and rejects
-duplicate key assignments and invalid controller button indices. The
-browser input module cases exercise assignment, clearing, conflicts,
-preference restoration, reset, raw device IDs, and connection or
-disconnection while a button is held.
+duplicate key assignments and invalid controller button indices.
 
-Local WebKit runs on WebGL2 and WebGPU opened the packaged Controls menu,
-remapped a keyboard key and a synthetic standard controller button,
-confirmed both triggered the intended gameplay action, reloaded the
-page and restored the remaps from IndexedDB, then reset to the defaults.
-Physical controllers, joysticks and native remapping need separate checks.
+`InputMapper` unit tests cover presses between two ticks, repeats after a loss
+of focus, analog triggers, sticks, raw joysticks, both join modes,
+reconnection in another order, conflicts, both remapping styles, preference
+round trips, records from the earlier format, prompts and menu navigation.
+Native menu tests change a key, save it to SQLite, restore it, and check the
+layout on phone and tablet sizes. Pointer order, limits and invalid player
+input are runtime contracts.
+
+`tools/test-players.mjs` plays the packaged `fixtures/players` project in
+Chrome with two synthetic controllers and the keyboard. It passed on WebGL2.
+The host had no WebGPU adapter that could present a canvas, so WebGPU ran the
+replays of this project only.
+Each device moves its own box, the second controller opens the menu and the
+first one uses it. The test also reconnects a controller, sends six touch
+events in one frame, remaps a key, a mouse button, an axis and a controller
+button, and reads the changes back after a page reload. The packaged Linux
+player runs the same project with scripted controllers.
+
+Every replay from before this format passed with its recorded input and
+expectations, except `fixtures/contracts/reflow.json`. Its `pointer` field
+became a `pointers` list and its expectations did not change.
+
+Physical controllers and joysticks were not tested on any platform.
 
 ## Development scene inspector
 

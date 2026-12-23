@@ -252,10 +252,6 @@ impl WebBuild<'_> {
         )?;
         if manifest.input.is_some() {
             fs::write(
-                root.join("bindings.js"),
-                include_bytes!("../../../web/bindings.js"),
-            )?;
-            fs::write(
                 root.join("input-settings.js"),
                 include_bytes!("../../../web/input-settings.js"),
             )?;
@@ -396,8 +392,8 @@ fn inspector_player(player: &str) -> Result<String> {
     let mut source = format!("import {{createInspector}} from './inspector.js';\n{player}");
     for (anchor, replacement) in [
         (
-            "    status.hidden = true;\n\n    const keys",
-            "    status.hidden = true;\n    const inspector = createInspector(game, () => !!pending || reloading, clearInput);\n\n    const keys",
+            "    status.hidden = true;\n\n    const held",
+            "    status.hidden = true;\n    const inspector = createInspector(game, () => !!pending || reloading, clearInput);\n\n    const held",
         ),
         (
             "Math.round(innerWidth * surfaceScale)",

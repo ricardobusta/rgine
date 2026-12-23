@@ -1,6 +1,7 @@
 use super::*;
 use crate::{pixel_presenter::PixelPresenter, ui_html::HudDocument, ui_overlay::UiOverlay};
 use anyhow::Context;
+use rgine_runtime::InputMapper;
 use std::sync::mpsc;
 
 pub struct Capture {
@@ -77,6 +78,7 @@ pub fn capture(game: &Session) -> Result<Capture> {
             &game.frame.state,
             game.project.manifest.localization.as_ref(),
             None,
+            Some(&InputMapper::new(&game.project.manifest, None)?),
         )?;
         UiOverlay::new(&render.device, format)?.draw(
             &render.device,

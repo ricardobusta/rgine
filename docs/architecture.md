@@ -43,7 +43,7 @@ cases and platform gates.
 | --- | --- | --- |
 | Authoring and editor | Scene JSON, prefabs, registered Rhai and HTML, CLI `plan`/`apply`, and MCP revisioned edit tools | A visual editor should use the same schemas and transaction commands. Pilot workflows will set its scope. |
 | Simulation and physics | `Session::step`, Rhai `update`, `scene.physics`, and CLI `test` or MCP `test_run` | Long-running checkpoint cost, device replay equivalence, and broader collider assets |
-| Input and UI | `input` and `localization` in `game.toml`, replay `Input`, HTML HUD bindings, browser input preferences, and native keyboard binding resolution | Native HUD and controller remapping, packaged fonts, and physical touch/controller coverage |
+| Input and UI | `input` and `localization` in `game.toml`, replay `Input`, HTML HUD bindings, `crates/runtime/src/input_map.rs` for devices and mappings, and a controls menu in browser and native players | Packaged fonts, and physical touch/controller coverage |
 | 2D and effects | Scene sprite atlas, tilemap, lighting and particles, Rhai tile edits and `emit_particles`, and staged CLI/MCP scene edits | Effect timing and GPU memory budgets, then authored GPU emitters with a portable fallback |
 | 3D and animation | Scene cameras and lights, mesh and LOD components, skeleton/clip/skin assets, and `foot_ik` | Clip blending and GPU skinning, scalable visibility and residency, and pilot-driven lighting and post-processing passes |
 | Audio | Manifest `audio_cues`, Rhai `sound` and spatial cue payloads, native PCM mixer and live spatial voice updates | Physical playback and compressed streaming |
@@ -190,12 +190,10 @@ Only remove generated workspace data while the project is not building or editin
 
 ### Players and online readiness
 
-Online play is [deferred](design.md#deferred-until-a-game-needs-them). Today a tick accepts one `Input` with a single set of actions, movement and look values. Browser and native players read controllers and merge them into that input.
+Online play is [deferred](design.md#deferred-until-a-game-needs-them). Two contracts keep today's games and replays ready for it:
 
-**Accepted, not implemented.** Settle these two contracts before more games and replays depend on the current format:
-
-- Key each tick's input by a stable player ID, with one player as the default. Local devices, replays, peers and servers then supply [virtual controller](#virtual-controller-and-remapping) values through the same path. A global view combines all players.
-- Separate shared simulation state from per-player presentation, including viewport, camera, locale and audio. Shared outcomes must not depend on one device's screen or clock.
+- **Input by player.** Each tick's input is keyed by a stable player number, with one player as the default. Local devices and replays supply [virtual controller](#virtual-controller-and-remapping) values through this path, and peers and servers can use it later. A global view combines all players.
+- **Shared state.** Accepted, not implemented. Separate shared simulation state from per-player presentation, including viewport, camera, locale and audio. Shared outcomes must not depend on one device's screen or clock.
 
 These choices can wait for the first online game:
 
@@ -484,9 +482,9 @@ checks the PE architecture. The Windows player tries Vulkan first and uses
 Direct3D 12 as a fallback.
 
 The player opens a resizable window, runs fixed ticks, and accepts keyboard
-movement and actions through the project's resolved input bindings, pointer
-input, connected controllers, and right-click mouse capture. Escape releases
-capture. It attempts native WAV output. The current player presents world
+movement and actions through the player's [input mapping](#rebindable-controls),
+pointer input and connected controllers. A right click captures the mouse
+unless a control uses that button. Escape releases capture. It attempts native WAV output. The current player presents world
 geometry and sprites. When a project declares `save_id`, the player restores
 and writes a versioned SQLite checkpoint in the platform app data directory.
 The save file name is a stable digest of the game-owned ID. Writes replace the
@@ -1048,38 +1046,54 @@ the existing checkpoint contract. Attempt IDs belong to the live session.
 
 ## Rebindable controls
 
-Add `[input]` to `game.toml` to enable the browser player's **Controls**
-menu. Projects can override defaults for declared actions and the
-`move.left`, `move.right`, `move.forward` and `move.back` movement channels.
-Each device list is optional. An empty list removes its default assignments.
+Add `[input]` to `game.toml` to give the players a **Controls** menu. The web
+player shows a button for it and native desktop players open it with F1. A HUD
+button with `data-controls` opens it on every platform and replaces the web
+player's button. iOS and Android players show their own button when the HUD has
+none. The game keeps running without input while the menu is open.
+
+Projects can override the defaults of every control. Each device list is
+optional. An empty list removes its default assignments.
 
 ```toml
 [input.bindings.interact]
 keyboard = ["KeyE"]
+mouse = [0]
 gamepad = [{mapping = "standard", button = 2}]
 
 [input.bindings."move.left"]
 keyboard = ["KeyA", "ArrowLeft"]
+gamepad = [{mapping = "standard", axis = 0, direction = "negative"}]
+
+[input.bindings."look.stick"]
+gamepad = [{mapping = "standard", stick = "right"}]
 ```
 
-The menu captures physical key codes and controller buttons independently.
-A control already assigned to another action stays with that action until
-the player clears or rebinds it. Reset restores the project's defaults.
-Standard controllers use browser button indices and a dead-zoned left
-stick for movement. Raw joysticks can bind buttons by browser-reported device
-ID and index. Raw axes have no default assignment. A newly seen or
-reconnected controller must release a held button before it can trigger an
-action. Browsers and operating systems may reserve some controls.
+| Input | Written as |
+| --- | --- |
+| Key | Physical key code of the browser, such as `KeyE` |
+| Mouse button | `mouse` with browser numbers. 0 is left, 1 middle and 2 right |
+| Controller button, stick or axis | `button`, `stick` or `axis` with `mapping = "standard"` and the browser's numbers. `direction` takes half of an axis |
+| Raw joystick | The same with `mapping = "raw"` and the reported name in `device`. Raw joysticks have no defaults and no `stick` |
 
-Browser builds with a `save_id` store remaps in a versioned IndexedDB
-preferences slot. If storage is unavailable, the active session retains
-its changes. Refresh live preview after editing the project's defaults.
-Native desktop remapping and a physical device compatibility matrix remain
-open.
+The engine controls are `move` and `look`. Each has four directions, such as
+`move.left` or `look.up`, and one `stick`. Actions and declared buttons use
+their own name. An `axis` control has `NAME.negative`, `NAME.positive` and
+`NAME.axis`. An `axis2d` control has the four directions and `NAME.stick`.
+
+Sticks have a dead zone, and the triggers of a standard controller are analog.
+A controller that appears, or returns after a loss of focus, must release its
+buttons and center its sticks before they act. Browsers and operating systems
+may reserve some controls.
+
+A build with a `save_id` keeps the changes with the saved game, in IndexedDB
+or SQLite. Records from before several players existed load as player 1. A
+record that no longer fits the project leaves the defaults in place. If
+storage is unavailable, the active session retains its changes. Refresh live
+preview after editing the project's defaults. A physical device compatibility
+matrix remains open.
 
 ### Virtual controller and remapping
-
-Status **Required, not implemented** · The [design](design.md#requirements) requires global and per-player input, a virtual controller defined by each game, and the free and fixed-layout remapping styles. Today the browser player offers free remapping of keyboard keys and controller buttons for one combined player. Mouse buttons cannot be remapped, and only the left stick is read as an axis. Native players read the same keyboard and controller defaults without a remapping screen.
 
 Input passes through three layers. Game scripts see only the last one.
 
@@ -1087,38 +1101,62 @@ Input passes through three layers. Game scripts see only the last one.
 2. **Mapping.** The project's defaults and the player's changes connect physical inputs to virtual controls. Each player has a separate mapping.
 3. **Virtual controller.** The game reads named controls for one player or for all players.
 
-| Read | Source | Typical use |
-| --- | --- | --- |
-| Player | Devices assigned to that player | Gameplay in local multiplayer |
-| Global | Every connected device, including unassigned ones, with the source device reported | Menus and joining a match |
-
-| Style | What the player can change | Rules |
-| --- | --- | --- |
-| Free ("PC") | Any virtual control to any key, mouse button, controller button or axis | Conflicts within one player are reported. A control can be left unassigned |
-| Fixed layout ("console") | Which virtual control sits on each position of a supported controller | Assigning an occupied position swaps the two. Every control stays assigned |
-
-**Adopted defaults.** These details were chosen to make the requirement concrete. They are not requirements themselves and can change after review. The syntax below illustrates the contract and is not accepted by the current loader.
+`InputMapper` in `crates/runtime/src/input_map.rs` owns the first two layers for
+native and web players, so both follow the same rules.
 
 ```toml
 [input]
-remap = "fixed-layout"        # or "free"
-max_players = 4
-layouts = ["standard-gamepad"]
+max_players = 2                    # 1 to 8, default 1
+join = "automatic"                 # or "press"
+remap = "free"                     # or "fixed-layout"
+remap_targets = { macos = "fixed-layout" }
+layouts = ["standard-gamepad", "keyboard"]
+menu = ["pause", "confirm"]
 
-[input.controls.jump]
-kind = "button"
+[input.controls]
+boost = { kind = "button" }
+steer = { kind = "axis" }
+aim = { kind = "axis2d" }
 
-[input.controls.aim]
-kind = "axis2d"
+[input.players.2.bindings."move.left"]
+keyboard = ["ArrowLeft"]
 ```
 
-- A control is a button, an axis or a two-axis stick. Buttons report pressed, held and released states. A swap is allowed only between controls of the same kind.
-- A project can offer both styles, for example free on desktop and fixed layout on consoles. Existing `[input.bindings]` files keep working as the free style with one player.
-- The same physical button can serve different players on different controllers. Two players can share one keyboard with separate keys.
-- A game can assign devices automatically or when a player presses a button to join. If an assigned controller disconnects, the engine notifies the game and keeps that player's place until a device is assigned again.
-- Menu navigation keeps a default mapping that cannot be removed, so a player cannot lock themselves out of the settings.
-- Mappings are saved per player profile and device type. The game can ask for the current physical input of a control to show the correct button prompt.
-- Replays record virtual controller values by player, so changing a mapping does not invalidate a replay.
+Existing actions are buttons and need no entry in `controls`. Player 1 uses
+`input.bindings`. The other players share its controller defaults and have
+keys only from their own table, because all players share one keyboard.
+
+| `event.input` | Value |
+| --- | --- |
+| `actions` | Buttons pressed in this tick, by any player or device |
+| `held`, `released` | Buttons that are down, and buttons that went up |
+| `movement`, `look`, `axes` | The device pushed furthest. Look values add up |
+| `sources` | `action`, `device` and `player` of each press. Player 0 has no place yet |
+| `players` | One entry for each place, with `player`, `status` and the same control fields |
+| `pointers` | Contacts and mouse events of this tick in the order they happened |
+
+A script reads `event.input.players` for play and the global fields for menus.
+[`fixtures/players`](../fixtures/players/court.rhai) does both.
+
+| Join | Rule |
+| --- | --- |
+| `automatic` | The keyboard serves every player with keys. Each controller goes to the first player without one. Touch belongs to player 1 |
+| `press` | A device takes the next open place when one of its buttons is pressed. That press reaches the game as the player's |
+
+When a player's controller disconnects, the status becomes `disconnected` and
+the place stays reserved. The same controller returns to it. Input from
+another device of that player also ends the state.
+
+| Style | What the player can change | Rules |
+| --- | --- | --- |
+| Free ("PC") | Any button or direction to any key, mouse button, controller button or half axis. Whole axes and sticks to another axis or stick | A conflict is reported and changes nothing. A control can be left unassigned |
+| Fixed layout ("console") | Which control sits on each position of a device in `layouts` | Assigning an occupied position swaps the two. A swap needs two controls of the same kind. Every control stays assigned. Raw joysticks are ignored |
+
+- `remap_targets` selects another style for single targets, for example free on desktop and fixed layout on consoles.
+- Controls in `menu` keep their default inputs. In the free style a player can add one more, and in the fixed layout they stay in place. A player cannot lock themselves out of the settings.
+- An HTML element with `data-prompt="jump"` shows the input of that control on the device in use. `data-player="2"` shows another player's.
+- Replays record virtual controller values by player, so changing a mapping does not invalidate a replay. A step with only the single-player fields still means player 1 in a project with one player.
+- In a replay, `held` and `movement` last for all ticks of a step. `actions` and `pointers` apply to its first tick.
 
 ## Pixel grid, touch controls and scripted 3D
 
@@ -1155,7 +1193,7 @@ Use these controls inside a scene HUD. Declare the button action in the manifest
 
 Canvas HUDs accept `data-button="press"`, which activates on contact, but not
 sticks or `hold`. There, a script can build its own stick from
-`event.input.pointer`, which reports contacts outside HUD buttons in viewport
+`event.input.pointers`, which lists contacts outside HUD buttons in viewport
 pixels. `event.input.touch` is true after a touch and false after a mouse
 press, so a scene can show touch controls when they are needed. Outside buttons
 the browser host also sends `interact` for a tap. A script with its own touch

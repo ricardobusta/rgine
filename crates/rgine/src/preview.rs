@@ -259,10 +259,6 @@ pub fn serve(workspace: Workspace, host: &Path, port: u16) -> Result<()> {
             "/errors.js" => ("text/javascript", include_bytes!("../../../web/errors.js")),
             "/preview.js" => ("text/javascript", include_bytes!("../../../web/preview.js")),
             "/saves.js" => ("text/javascript", include_bytes!("../../../web/saves.js")),
-            "/bindings.js" => (
-                "text/javascript",
-                include_bytes!("../../../web/bindings.js"),
-            ),
             "/input-settings.js" => (
                 "text/javascript",
                 include_bytes!("../../../web/input-settings.js"),

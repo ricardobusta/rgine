@@ -10,15 +10,22 @@ pub struct NativeCheckpoint {
     loaded: Option<Value>,
 }
 
+/// The save file of a game, or nothing for a project without a save id.
+pub fn open_saves(root: &Path, save_id: Option<&str>) -> Result<Option<Saves>> {
+    let Some(save_id) = save_id else {
+        return Ok(None);
+    };
+    fs::create_dir_all(root)?;
+    let hash = blake3::hash(save_id.as_bytes());
+    let path = root.join(format!("{}.sqlite", &hash.to_hex()[..32]));
+    Saves::open(&path).map(Some)
+}
+
 impl NativeCheckpoint {
     pub fn open(root: &Path, save_id: Option<&str>) -> Result<Option<Self>> {
-        let Some(save_id) = save_id else {
+        let Some(saves) = open_saves(root, save_id)? else {
             return Ok(None);
         };
-        fs::create_dir_all(root)?;
-        let hash = blake3::hash(save_id.as_bytes());
-        let path = root.join(format!("{}.sqlite", &hash.to_hex()[..32]));
-        let saves = Saves::open(&path)?;
         let loaded = saves
             .load("checkpoint")?
             .map(|(version, payload)| {
