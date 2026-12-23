@@ -43,11 +43,24 @@ rgine --project . import --adapter godot --adapter-version 1 --source originals/
 ```
 
 Plan returns the proposed batch and actionable findings without modifying
-project files. Apply registers `import-imported.json` and its stub Rhai
-script in a recoverable transaction. Pass `--source-hash` and `--revision`
+project files. Apply registers the scene and its stub Rhai script in a
+recoverable transaction. A project that uses the
+[recommended layout](architecture.md#recommended-project-layout) gets
+`game/scenes/imported.json` and `game/scripts/imported.rhai`. Others get
+`import-imported.json` and `import-imported.rhai` at the root. Pass
+`--folder game/puzzle` to use the `scenes/` and `scripts/` folders inside it.
+The result reports `scenePath` and `scriptPath`. Pass `--source-hash` and `--revision`
 from the plan to require that exact input. Re-import preserves the stub script
 and refuses to overwrite a scene that has been edited since the last import.
 The existing entry scene and source assets stay intact.
+
+You can move or rename the scene and its script, with
+[`rgine move`](architecture.md#creating-and-moving-files) or by hand, and run
+the same import again. It follows the registered paths and ignores `--folder`.
+The original can move too. The import accepts its new path when the old file is
+gone and the bytes are unchanged, so refresh once before editing the original
+again. Unity originals are recognised by their asset GUID and can change at the
+same time. These rules apply to all three adapters.
 
 Scene instances, resource dependencies, groups, scripts, additional transform
 properties, and specialized nodes require manual mapping. The report
@@ -129,7 +142,7 @@ Playing the exported game uses the cooked assets without the source tools.
 1. Inventory authored content, scenes, dependencies, runtime behavior, plugins, quality profiles, build targets, and save compatibility needs. Select a representative scene and its core gameplay loop.
 2. Capture expected screenshots, input sequences, scores, collisions, animations, and relevant timing from the source project or available build. Import the representative scene and fix mappings with repeatable rules.
 3. Translate the core gameplay and replace engine-specific systems with Rgine APIs or service adapters. Run equivalent tests and compare outputs on the target platform.
-4. Organize the ported files in the [recommended project layout](architecture.md#recommended-project-layout). Keep generated `import-*` files at the root while you still need to refresh them from the source, because import cannot follow a moved file yet.
+4. Organize the ported files in the [recommended project layout](architecture.md#recommended-project-layout). Imported scenes can still be refreshed from the source after their files move.
 5. Expand to remaining scenes and content, record fidelity gaps, and verify a real export. Treat bespoke save migration, online services, and source-engine plugins as scoped work with their own acceptance tests.
 
 ### UI and full-frame parity gate

@@ -1,7 +1,7 @@
 mod batch;
 mod transaction;
 use anyhow::{Context, Result, ensure};
-pub use batch::{Batch, BatchCommit, Change, validate_import_scene_id};
+pub use batch::{Batch, BatchCommit, Change, uses_layout, validate_import_scene_id};
 use rgine_runtime::Project;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -237,6 +237,15 @@ impl Workspace {
             },
         )
     }
+}
+
+/// An operation ID for commands that run once. A fixed ID would return the old
+/// receipt when the same edit is repeated after the project was restored.
+pub fn new_operation() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    format!("cli-{}-{}", now.as_nanos(), std::process::id())
 }
 
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {

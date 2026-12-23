@@ -1,7 +1,7 @@
 //! Cooperating readers hold a shared lock across the complete source snapshot.
 //! Stage in memory, then journal originals before replacing individual files.
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Serialize, Deserialize)]
 struct Pending {
@@ -10,6 +10,9 @@ struct Pending {
     result: Value,
     batch: Batch,
     originals: BTreeMap<String, Option<String>>,
+    /// Folders this edit adds, parents first.
+    #[serde(default)]
+    folders: Vec<String>,
 }
 
 fn receipt(dir: &Path, operation: &str) -> Result<PathBuf> {
@@ -92,10 +95,19 @@ impl Workspace {
                 metadata.is_file() && self.source(name)? == path,
                 "invalid edit target {name}"
             ),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => ensure!(
-                path.parent() == Some(self.0.as_path()),
-                "invalid new edit target {name}"
-            ),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                // Missing folders are created on commit. The nearest existing
+                // one must be inside the project and not behind a link.
+                let folder = path.ancestors().skip(1).find(|folder| folder.exists());
+                ensure!(
+                    folder.is_some_and(|folder| {
+                        folder.starts_with(&self.0)
+                            && folder.is_dir()
+                            && folder.canonicalize().is_ok_and(|real| real == folder)
+                    }),
+                    "invalid new edit target {name}"
+                );
+            }
             Err(error) => return Err(error.into()),
         }
         ensure!(
@@ -103,6 +115,22 @@ impl Workspace {
             "invalid edit target {name}"
         );
         Ok(path)
+    }
+
+    pub(super) fn vacant(&self, name: &str) -> Result<()> {
+        let path = self.edit_path(name)?;
+        ensure!(fs::symlink_metadata(path).is_err(), "{name} already exists");
+        Ok(())
+    }
+
+    /// Whether a file being moved has reached its new path.
+    fn moved(&self, from: &str, to: &str) -> Result<bool> {
+        let there = self.edit_path(to)?.exists();
+        ensure!(
+            self.edit_path(from)?.exists() != there,
+            "recovery conflict moving {from} to {to}, keep one of the two files"
+        );
+        Ok(there)
     }
 
     pub fn recover(&self) -> Result<Value> {
@@ -120,12 +148,26 @@ impl Workspace {
         let journal = receipt(dir, &pending.operation)?;
         // Never trust a journal's list of write targets. Re-derive it from the
         // registered documents and verify both revisions before touching disk.
+        // The original revision also covers the bytes of a file already moved.
+        let destinations: BTreeMap<_, _> = pending
+            .batch
+            .changes
+            .iter()
+            .filter_map(|change| match change {
+                Change::MoveFile { from, to } => Some((from.as_str(), to.as_str())),
+                _ => None,
+            })
+            .collect();
         let original =
             crate::model_import::read(self, None, &crate::jobs::Progress::default(), |name| {
                 if let Some(Some(bytes)) = pending.originals.get(name) {
                     return Ok(bytes.as_bytes().into());
                 }
-                Ok(fs::read(self.source(name)?)?.into())
+                let place = match destinations.get(name) {
+                    Some(to) if !self.0.join(name).exists() => to,
+                    _ => name,
+                };
+                Ok(fs::read(self.source(place)?)?.into())
             })?;
         let candidate = self.candidate(
             &original,
@@ -142,16 +184,25 @@ impl Workspace {
         for (name, after) in &candidate.files {
             let file = self.edit_path(name)?;
             let before = pending.originals[name].as_deref().map(str::as_bytes);
+            let after = after.as_deref();
             let current = read_optional(&file)?;
             ensure!(
-                current.as_deref() == Some(after) || current.as_deref() == before,
+                current.as_deref() == after || current.as_deref() == before,
                 "recovery conflict at {name}, preserve the external edit"
             );
-            if current.as_deref() != Some(after) {
+            if current.as_deref() != after {
                 complete = false;
             }
             if current.as_deref() != before {
                 restore.push((file, before, after));
+            }
+        }
+        let mut returned = Vec::new();
+        for (from, to) in &candidate.moves {
+            if self.moved(from, to)? {
+                returned.push((from, to));
+            } else {
+                complete = false;
             }
         }
         if complete {
@@ -164,7 +215,7 @@ impl Workspace {
         );
         for (file, before, after) in restore {
             ensure!(
-                fs::read(&file)? == *after,
+                read_optional(&file)?.as_deref() == after,
                 "recovery conflict at {}",
                 file.display()
             );
@@ -173,6 +224,13 @@ impl Workspace {
             } else {
                 fs::remove_file(&file)?;
             }
+        }
+        for (from, to) in returned {
+            fs::rename(self.edit_path(to)?, self.edit_path(from)?)?;
+        }
+        for folder in pending.folders.iter().rev() {
+            // Keep a folder that something else has started to use.
+            let _ = fs::remove_dir(self.0.join(folder));
         }
         fs::remove_file(path)?;
         Ok(json!({"status":"rolledBack","revision":original.revision}))
@@ -220,9 +278,19 @@ impl Workspace {
                 .transpose()?;
             ensure!(
                 original.is_some() || !path.try_exists()?,
-                "import conflicts with {name}"
+                "{name} already exists"
             );
             originals.insert(name.clone(), original);
+        }
+        for to in candidate.moves.values() {
+            self.vacant(to)?;
+        }
+        let mut folders = BTreeSet::new();
+        for name in candidate.files.keys().chain(candidate.moves.values()) {
+            let missing = Path::new(name).ancestors().skip(1);
+            for folder in missing.take_while(|folder| !self.0.join(folder).exists()) {
+                folders.insert(folder.to_string_lossy().into_owned());
+            }
         }
         let pending = Pending {
             operation: operation.into(),
@@ -230,6 +298,7 @@ impl Workspace {
             result: candidate.report,
             batch,
             originals,
+            folders: folders.into_iter().collect(),
         };
         ensure!(
             self.read_project(Some(&project))?.revision == revision,
@@ -237,6 +306,14 @@ impl Workspace {
         );
         atomic_write(&dir.join("pending.json"), &serde_json::to_vec(&pending)?)?;
         let write = || -> Result<()> {
+            for folder in &pending.folders {
+                fs::create_dir_all(self.0.join(folder))?;
+            }
+            for (from, to) in &candidate.moves {
+                let (source, target) = (self.edit_path(from)?, self.edit_path(to)?);
+                self.vacant(to)?;
+                fs::rename(source, target)?;
+            }
             for (name, after) in &candidate.files {
                 let path = self.edit_path(name)?;
                 let before = pending.originals[name].as_deref().map(str::as_bytes);
@@ -244,8 +321,12 @@ impl Workspace {
                     read_optional(&path)?.as_deref() == before,
                     "revision conflict at {name}"
                 );
-                if before != Some(after) {
-                    persist(&path, after, before.is_none())?;
+                match after {
+                    None => fs::remove_file(&path)?,
+                    Some(after) if before != Some(after) => {
+                        persist(&path, after, before.is_none())?;
+                    }
+                    Some(_) => {}
                 }
             }
             ensure!(

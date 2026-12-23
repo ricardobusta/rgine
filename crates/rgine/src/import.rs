@@ -3,7 +3,9 @@ mod godot;
 mod unity;
 mod unreal;
 
-use crate::workspace::{Batch, BatchCommit, Change, Workspace, validate_import_scene_id};
+use crate::workspace::{
+    Batch, BatchCommit, Change, Workspace, new_operation, uses_layout, validate_import_scene_id,
+};
 use anyhow::{Context, Result, ensure};
 use clap::{Args, ValueEnum};
 use serde::{Deserialize, Serialize};
@@ -55,6 +57,10 @@ pub struct Options {
     adapter_version: u32,
     #[arg(long)]
     scene: String,
+    /// Folder for a new scene, which gets scenes/ and scripts/ inside it. Later
+    /// imports of the scene follow its registered files.
+    #[arg(long)]
+    folder: Option<String>,
     #[arg(long, conflicts_with = "apply", required_unless_present = "apply")]
     plan: bool,
     #[arg(long)]
@@ -137,6 +143,10 @@ fn source_digest(bytes: &[u8], sidecar: Option<&[u8]>) -> String {
 
 fn fingerprint(document: &Value) -> Result<String> {
     let mut unsigned = document.clone();
+    // The script can move without counting as an edit of the scene. This name
+    // also keeps the fingerprints of scenes imported before files could move.
+    let id = document["id"].as_str().context("invalid import scene ID")?;
+    unsigned["script"] = json!(format!("import-{id}.rhai"));
     unsigned["data"]["rgineImport"]
         .as_object_mut()
         .context("invalid import provenance")?
@@ -210,14 +220,23 @@ pub fn run(workspace: &Workspace, options: Options) -> Result<Value> {
         provenance["sourceGuid"] = json!(guid);
     }
     let mut previous_hash = None;
-    if let Some(path) = project.manifest.scenes.get(&scene) {
-        let bytes = &project.sources[path];
+    let (path, script);
+    if let Some(registered) = project.manifest.scenes.get(&scene).cloned() {
+        let bytes = &project.sources[&registered];
         let existing: Value = serde_json::from_slice(bytes)?;
         let owner = &existing["data"]["rgineImport"];
+        let same = |key: &str| owner[key] == provenance[key];
+        // Accept an original that moved, by its Unity GUID or unchanged bytes.
+        let relocated = || {
+            let old = owner["source"].as_str().unwrap_or_default();
+            fs::symlink_metadata(workspace.0.join(old)).is_err()
+                && (source_guid.is_some() || same("sourceHash"))
+        };
         ensure!(
-            ["adapter", "version", "source", "sourceGuid"]
+            ["adapter", "version", "sourceGuid"]
                 .iter()
-                .all(|key| owner[key] == provenance[key]),
+                .all(|key| same(key))
+                && (same("source") || relocated()),
             "scene {scene} already exists and belongs to a different source"
         );
         ensure!(
@@ -225,15 +244,25 @@ pub fn run(workspace: &Workspace, options: Options) -> Result<Value> {
             "imported scene {scene} contains edits; preserve them before refreshing the import"
         );
         previous_hash = Some(digest(bytes));
+        script = project.scenes[&scene].script.clone();
+        path = registered;
     } else {
-        for extension in ["json", "rhai"] {
-            let name = format!("import-{scene}.{extension}");
-            match fs::symlink_metadata(workspace.0.join(&name)) {
-                Ok(_) => anyhow::bail!("import conflicts with {name}"),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error.into()),
+        let folder = options
+            .folder
+            .or_else(|| uses_layout(&project).then(|| "game".to_owned()));
+        (path, script) = match folder {
+            Some(folder) => {
+                let folder = folder.trim_end_matches('/');
+                (
+                    format!("{folder}/scenes/{scene}.json"),
+                    format!("{folder}/scripts/{scene}.rhai"),
+                )
             }
-        }
+            None => (
+                format!("import-{scene}.json"),
+                format!("import-{scene}.rhai"),
+            ),
+        };
     }
 
     let mut names = BTreeMap::new();
@@ -271,7 +300,7 @@ pub fn run(workspace: &Workspace, options: Options) -> Result<Value> {
         })
         .collect();
     let mut document = json!({
-        "version":1, "id":scene, "script":format!("import-{scene}.rhai"),
+        "version":1, "id":scene, "script":script,
         "entities":entities, "data":{"rgineImport":provenance}
     });
     document["data"]["rgineImport"]["fingerprint"] = json!(fingerprint(&document)?);
@@ -280,6 +309,7 @@ pub fn run(workspace: &Workspace, options: Options) -> Result<Value> {
             scene: scene.clone(),
             document,
             previous_hash,
+            path: Some(path.clone()),
         }],
     };
     let project_plan = workspace.plan_batch(&batch)?;
@@ -289,7 +319,7 @@ pub fn run(workspace: &Workspace, options: Options) -> Result<Value> {
     );
     let mut result = json!({
         "adapter":options.adapter, "adapterVersion":ADAPTER_VERSION, "sourceHash":hash,
-        "scenePath":format!("import-{scene}.json"), "ids":ids, "sourceIds":source_ids,
+        "scenePath":path, "scriptPath":script, "ids":ids, "sourceIds":source_ids,
         "findings":mapping.findings, "revision":project_plan["revision"],
         "nextRevision":project_plan["nextRevision"], "applied":options.apply
     });
@@ -307,12 +337,11 @@ pub fn run(workspace: &Workspace, options: Options) -> Result<Value> {
             .as_str()
             .context("missing candidate revision")?;
         if revision != next_revision {
-            let operation = digest(&serde_json::to_vec(&json!([revision, next_revision]))?);
             workspace.apply_batch(BatchCommit {
                 batch,
                 revision,
                 next_revision: next_revision.into(),
-                operation: format!("import-{operation}"),
+                operation: new_operation(),
             })?;
         }
     } else {

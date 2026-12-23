@@ -11,6 +11,7 @@ mod model_import;
 mod package_media;
 mod preview;
 mod profile;
+mod scaffold;
 mod symbols;
 mod toolchain;
 mod workspace;
@@ -40,6 +41,12 @@ struct Options {
 enum Command {
     /// List ADB devices or inspect a running Android app.
     AndroidDevice(android_device::Request),
+    /// Start a project in the recommended folder layout.
+    New(scaffold::New),
+    /// Create and register a scene, script, prefab or HUD.
+    Create(scaffold::Create),
+    /// Move or rename a registered file and update its references. IDs stay the same.
+    Move(scaffold::Move),
     /// Validate all declared content and compile game scripts.
     Validate,
     /// Plan ordered project changes from a JSON file, without writing source.
@@ -192,6 +199,13 @@ enum Comparison {
 
 fn main() -> Result<()> {
     let args = Options::parse();
+    if let Command::New(options) = args.command {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&scaffold::new(options)?)?
+        );
+        return Ok(());
+    }
     if let Command::AndroidDevice(request) = args.command {
         println!(
             "{}",
@@ -278,7 +292,9 @@ fn main() -> Result<()> {
     let web_host = |host: Option<PathBuf>| host.unwrap_or_else(|| build::web_host(&engine_status));
     let mut enforce = false;
     let result = match args.command {
-        Command::AndroidDevice(_) => unreachable!(),
+        Command::AndroidDevice(_) | Command::New(_) => unreachable!(),
+        Command::Create(options) => scaffold::create(&workspace, options)?,
+        Command::Move(options) => scaffold::move_file(&workspace, options)?,
         Command::Validate => {
             let game = rgine_runtime::Session::start(workspace.load()?, 0)?;
             rgine_render::ui_html::HudStateCheck::default().check(&game)?;

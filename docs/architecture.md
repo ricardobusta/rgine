@@ -772,16 +772,35 @@ The [Rgine Gallery](../samples/gallery/README.md) uses this layout with one fold
 - Create a folder only when it has files. Large games can group by feature inside these folders, such as `game/scenes/town/` and `game/scripts/town/`.
 - A project with several small games can give each one a folder that repeats these types, such as `game/puzzle/scenes/`. Put files that more than one game uses in `game/shared/`.
 - Paths appear in `game.toml` and in the `script` field of each scene. They are relative to the project root, not to the file that contains them.
-- Scene, prefab, asset and scenario IDs come from `game.toml` and do not depend on the path. When a file moves, update its path and keep its ID.
-- `game/data/` and `game/assets/fonts/` reserve a place for planned features. The engine has no loader for separate data files or game fonts yet. Keep scene data in the scene's `data` field.
+- Scene, prefab, asset and scenario IDs come from `game.toml` and do not depend on the path. When a file moves, its path changes and its ID stays.
+- `game/data/` reserves a place for a planned feature. The engine has no loader for separate data files yet. Keep scene data in the scene's `data` field.
 
-Known gaps, tracked in [M2.35](checklist.md#milestone-2--complete-the-production-foundation):
+#### Creating and moving files
 
-- Scene import always writes `import-ID.json` and `import-ID.rhai` at the root. After either file moves, the import can no longer refresh that scene.
-- CLI and MCP edits change registered files but cannot create a script, scene, prefab or HUD, in the root or in a folder. Create the file directly and register it in `game.toml`.
-- No command moves or renames a file and updates its references.
-- A HUD cannot link a stylesheet, and a relative `url()` passes validation and then fails to load in the browser. Show a project PNG with [`data-image`](#hud-images-fonts-and-scale).
-- There is no command to scaffold a project, and the generated agent guide does not describe this layout.
+`rgine new FOLDER` writes a small working project in this layout, with one scene, script, HUD and replay. It never replaces a file. Run `rgine link` afterwards to pin the engine.
+
+```sh
+rgine new ../my-game --name "My Game"
+rgine --project ../my-game create scene town
+rgine --project ../my-game create hud town
+rgine --project ../my-game create prefab crate
+rgine --project ../my-game create script game/scripts/town/logic.rhai --scene town
+rgine --project ../my-game move game/scenes/town.json game/scenes/coast/
+```
+
+| Command | Batch change | Default path |
+| --- | --- | --- |
+| `create scene ID` | `create_scene` | `game/scenes/ID.json` and `game/scripts/ID.rhai` |
+| `create script PATH --scene ID` | `create_script` | None. The scene switches to the new script and the old file stays on disk |
+| `create prefab ID` | `create_prefab` | `game/prefabs/ID.json` |
+| `create hud SCENE` | `create_hud` | `game/ui/SCENE.html`, registered as `ui-SCENE` |
+| `move FROM TO` | `move_file` | None. End `TO` with `/` to keep the file name |
+
+- In a project with no registered file under `game/`, the default is the project root. Pass `--path` to choose another place, and `--script` to choose or share a scene's script.
+- `move` accepts any file registered in `game.toml` or used as a scene's script, including images, meshes and sounds. It updates `game.toml` and the `script` field of the scenes that use the file, and keeps comments and formatting. It keeps the extension and refuses an occupied path.
+- Add `--plan` to see the result without writing. Both commands create missing folders and use the same [recoverable transaction](mcp.md#editing-several-files-together) as other edits. Moves in a batch run after its other changes.
+- To add an image, mesh or sound, copy the file into the project and register it under `[assets]`.
+- Moving a Blender or FBX source runs its conversion again, so it needs Blender.
 
 ### Scene transforms and lighting
 

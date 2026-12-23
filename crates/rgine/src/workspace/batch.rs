@@ -1,6 +1,10 @@
 use super::*;
-use rgine_runtime::{Entity, Lighting, Lighting2d, Particles, Tilemap};
-use std::collections::BTreeMap;
+use rgine_runtime::{Components, Entity, Lighting, Lighting2d, Particles, Tilemap};
+use std::collections::{BTreeMap, BTreeSet};
+use toml_edit::{DocumentMut, Item, Table};
+
+const SCRIPT: &str = "fn update(state, event) { #{state: state} }\n";
+const HUD: &str = "<div data-safe-area></div>\n";
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -26,6 +30,49 @@ pub enum Change {
         scene: String,
         document: Value,
         previous_hash: Option<String>,
+        /// Defaults to import-SCENE.json. A refresh uses the registered path.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+    },
+    /// Create an empty scene and its script. Names a registered script to share it.
+    CreateScene {
+        scene: String,
+        /// Defaults to game/scenes/SCENE.json, or to the root in a project without game/.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+        /// Defaults to game/scripts/SCENE.rhai, or to the root in a project without game/.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        script: Option<String>,
+    },
+    /// Create a Rhai script and make the scene use it. The previous script stays on disk.
+    CreateScript {
+        scene: String,
+        path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        content: Option<String>,
+    },
+    CreatePrefab {
+        prefab: String,
+        /// Defaults to game/prefabs/PREFAB.json, or to the root in a project without game/.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+        #[serde(default)]
+        components: Components,
+    },
+    /// Create the HTML HUD of a scene and register it as ui-SCENE.
+    CreateHud {
+        scene: String,
+        /// Defaults to game/ui/SCENE.html, or to the root in a project without game/.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        content: Option<String>,
+    },
+    /// Move or rename a registered file and update its references. IDs stay the
+    /// same. Moves run after the other changes, which use the old paths.
+    MoveFile {
+        from: String,
+        to: String,
     },
     SceneField(Edit),
     PrefabField(PrefabEdit),
@@ -82,7 +129,314 @@ pub enum Change {
 
 pub(super) struct Candidate {
     pub report: Value,
-    pub files: BTreeMap<String, Vec<u8>>,
+    /// Contents to write. None removes a file that was edited and moved.
+    pub files: BTreeMap<String, Option<Vec<u8>>>,
+    /// Files that change place and keep their bytes, by their old path.
+    pub moves: BTreeMap<String, String>,
+}
+
+/// The project as the changes so far leave it, addressed by original path.
+struct Draft<'a> {
+    project: &'a Project,
+    manifest: Option<DocumentMut>,
+    scenes: BTreeMap<String, String>,
+    prefabs: BTreeMap<String, String>,
+    docs: BTreeMap<String, Value>,
+    files: BTreeMap<String, Vec<u8>>,
+}
+
+impl<'a> Draft<'a> {
+    fn new(project: &'a Project) -> Self {
+        Self {
+            project,
+            manifest: None,
+            scenes: project.manifest.scenes.clone(),
+            prefabs: project.manifest.prefabs.clone(),
+            docs: BTreeMap::new(),
+            files: BTreeMap::new(),
+        }
+    }
+
+    fn manifest(&mut self) -> Result<&mut DocumentMut> {
+        if self.manifest.is_none() {
+            let source = std::str::from_utf8(&self.project.sources["game.toml"])?;
+            self.manifest = Some(source.parse()?);
+        }
+        Ok(self.manifest.as_mut().expect("parsed above"))
+    }
+
+    fn register(&mut self, section: &str, id: &str, value: toml_edit::Value) -> Result<()> {
+        let table = self
+            .manifest()?
+            .entry(section)
+            .or_insert(Item::Table(Table::new()))
+            .as_table_like_mut()
+            .with_context(|| format!("game.toml: {section} must be a table"))?;
+        ensure!(!table.contains_key(id), "{section} already has {id}");
+        table.insert(id, Item::Value(value));
+        Ok(())
+    }
+
+    fn has(&self, path: &str) -> bool {
+        self.project.sources.contains_key(path)
+            || self.files.contains_key(path)
+            || self.docs.contains_key(path)
+    }
+
+    fn vacant(&self, path: &str, extension: &str) -> Result<()> {
+        ensure!(
+            Path::new(path).extension().is_some_and(|e| e == extension),
+            "expected a .{extension} path, got {path:?}"
+        );
+        ensure!(!self.has(path), "{path} already exists");
+        Ok(())
+    }
+
+    fn write(&mut self, path: &str, extension: &str, content: &str) -> Result<()> {
+        self.vacant(path, extension)?;
+        ensure!(content.len() <= 1_048_576, "source edit exceeds 1 MiB");
+        self.files.insert(path.into(), content.into());
+        Ok(())
+    }
+
+    fn doc(&mut self, path: &str) -> Result<&mut Value> {
+        use std::collections::btree_map::Entry;
+        Ok(match self.docs.entry(path.to_owned()) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                entry.insert(serde_json::from_slice(&self.project.sources[path])?)
+            }
+        })
+    }
+
+    fn scene_path(&self, scene: &str) -> Result<String> {
+        self.scenes
+            .get(scene)
+            .cloned()
+            .with_context(|| format!("unknown scene {scene}"))
+    }
+
+    fn create(&mut self, change: &Change) -> Result<Value> {
+        let project = self.project;
+        let place = |path: &Option<String>, folder: &str, id: &str, extension: &str| {
+            path.clone()
+                .unwrap_or_else(|| default_path(project, folder, id, extension))
+        };
+        match change {
+            Change::CreateScene {
+                scene,
+                path,
+                script,
+            } => {
+                let path = place(path, "scenes", scene, "json");
+                let script = place(script, "scripts", scene, "rhai");
+                self.vacant(&path, "json")?;
+                let shared = self.has(&script);
+                if shared {
+                    ensure!(script.ends_with(".rhai"), "expected a Rhai script {script}");
+                } else {
+                    self.write(&script, "rhai", SCRIPT)?;
+                }
+                self.register("scenes", scene, path.as_str().into())?;
+                self.scenes.insert(scene.clone(), path.clone());
+                self.docs.insert(
+                    path.clone(),
+                    json!({"version":1,"id":scene,"script":script,"entities":[]}),
+                );
+                Ok(json!({"scene":scene,"path":path,"script":script,"sharedScript":shared}))
+            }
+            Change::CreateScript {
+                scene,
+                path,
+                content,
+            } => {
+                let owner = self.scene_path(scene)?;
+                self.write(path, "rhai", content.as_deref().unwrap_or(SCRIPT))?;
+                let before = std::mem::replace(&mut self.doc(&owner)?["script"], json!(path));
+                Ok(json!({"scene":scene,"path":path,"before":before}))
+            }
+            Change::CreatePrefab {
+                prefab,
+                path,
+                components,
+            } => {
+                let path = place(path, "prefabs", prefab, "json");
+                self.vacant(&path, "json")?;
+                self.register("prefabs", prefab, path.as_str().into())?;
+                self.prefabs.insert(prefab.clone(), path.clone());
+                self.docs.insert(path.clone(), json!(components));
+                Ok(json!({"prefab":prefab,"path":path}))
+            }
+            Change::CreateHud {
+                scene,
+                path,
+                content,
+            } => {
+                self.scene_path(scene)?;
+                let path = place(path, "ui", scene, "html");
+                self.write(&path, "html", content.as_deref().unwrap_or(HUD))?;
+                let mut asset = toml_edit::InlineTable::new();
+                asset.insert("path", path.as_str().into());
+                let id = format!("ui-{scene}");
+                self.register("assets", &id, asset.into())?;
+                Ok(json!({"scene":scene,"asset":id,"path":path}))
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    /// Point every reference at the new paths, then split edited files from
+    /// files that only change place. Generated models have no file to move.
+    fn relocate(mut self, moved: &BTreeMap<String, String>) -> Result<Relocated> {
+        let project = self.project;
+        let generated: BTreeSet<&str> = project
+            .manifest
+            .model_import
+            .iter()
+            .flat_map(|import| import.sources.keys())
+            .map(|id| project.manifest.assets[id].path.as_str())
+            .collect();
+        if !moved.is_empty() {
+            move_references(self.manifest()?, moved);
+            for path in self.scenes.values().cloned().collect::<Vec<_>>() {
+                if let Some(doc) = self.docs.get_mut(&path) {
+                    if let Some(to) = doc["script"].as_str().and_then(|s| moved.get(s)) {
+                        doc["script"] = json!(to);
+                    }
+                } else {
+                    let bytes = &project.sources[&path];
+                    if let Some(bytes) = move_script(bytes, moved)? {
+                        self.files.insert(path, bytes);
+                    }
+                }
+            }
+        }
+        for (path, doc) in self.docs {
+            let mut bytes = serde_json::to_vec_pretty(&doc)?;
+            bytes.push(b'\n');
+            self.files.insert(path, bytes);
+        }
+        if let Some(manifest) = self.manifest {
+            let bytes = manifest.to_string().into_bytes();
+            if bytes[..] != project.sources["game.toml"][..] {
+                self.files.insert("game.toml".into(), bytes);
+            }
+        }
+        let mut result = Relocated {
+            files: self.files.into_iter().map(|(k, v)| (k, Some(v))).collect(),
+            ..Default::default()
+        };
+        for (from, to) in moved {
+            if let Some(content) = result.files.remove(from) {
+                result.files.insert(to.clone(), content);
+                if project.sources.contains_key(from) {
+                    result.files.insert(from.clone(), None);
+                }
+            } else {
+                result.sources.insert(to.clone(), from.clone());
+                if !generated.contains(from.as_str()) {
+                    result.moves.insert(from.clone(), to.clone());
+                }
+            }
+        }
+        Ok(result)
+    }
+}
+
+#[derive(Default)]
+struct Relocated {
+    files: BTreeMap<String, Option<Vec<u8>>>,
+    moves: BTreeMap<String, String>,
+    /// Old path of the unchanged content, by new path.
+    sources: BTreeMap<String, String>,
+}
+
+/// Projects that keep files in game/ get the recommended folders. Others keep
+/// their own arrangement, so new files start at the root.
+pub fn uses_layout(project: &Project) -> bool {
+    project.sources.keys().any(|path| path.starts_with("game/"))
+}
+
+fn default_path(project: &Project, folder: &str, id: &str, extension: &str) -> String {
+    let name = id.replace(':', "-");
+    if uses_layout(project) {
+        format!("game/{folder}/{name}.{extension}")
+    } else {
+        format!("{name}.{extension}")
+    }
+}
+
+/// Replace moved paths in the manifest fields that name files. Comments,
+/// spacing and unrelated strings stay as written.
+fn move_references(manifest: &mut DocumentMut, moved: &BTreeMap<String, String>) {
+    fn value(value: &mut toml_edit::Value, moved: &BTreeMap<String, String>) {
+        if let Some(to) = value.as_str().and_then(|path| moved.get(path)) {
+            let decor = value.decor().clone();
+            *value = to.as_str().into();
+            *value.decor_mut() = decor;
+        }
+    }
+    fn field(record: &mut Item, name: &str, moved: &BTreeMap<String, String>) {
+        let item = record
+            .as_table_like_mut()
+            .and_then(|table| table.get_mut(name));
+        match item.and_then(Item::as_value_mut) {
+            Some(toml_edit::Value::Array(paths)) => {
+                paths.iter_mut().for_each(|path| value(path, moved));
+            }
+            Some(path) => value(path, moved),
+            None => {}
+        }
+    }
+    for section in ["scenes", "prefabs", "tests"] {
+        if let Some(table) = manifest.get_mut(section).and_then(Item::as_table_like_mut) {
+            for (_, item) in table.iter_mut() {
+                if let Some(path) = item.as_value_mut() {
+                    value(path, moved);
+                }
+            }
+        }
+    }
+    if let Some(assets) = manifest.get_mut("assets").and_then(Item::as_table_like_mut) {
+        for (_, asset) in assets.iter_mut() {
+            field(asset, "path", moved);
+        }
+    }
+    if let Some(sources) = manifest
+        .get_mut("model_import")
+        .and_then(Item::as_table_like_mut)
+        .and_then(|import| import.get_mut("sources"))
+        .and_then(Item::as_table_like_mut)
+    {
+        for (_, source) in sources.iter_mut() {
+            field(source, "path", moved);
+            field(source, "dependencies", moved);
+        }
+    }
+}
+
+/// Change only the script path in a scene's text, so a move does not reformat
+/// the file. Other strings can look the same, so compare the parsed result.
+fn move_script(bytes: &[u8], moved: &BTreeMap<String, String>) -> Result<Option<Vec<u8>>> {
+    let mut expected: Value = serde_json::from_slice(bytes)?;
+    let Some(from) = expected["script"].as_str().map(str::to_owned) else {
+        return Ok(None);
+    };
+    let Some(to) = moved.get(&from) else {
+        return Ok(None);
+    };
+    expected["script"] = json!(to);
+    let text = std::str::from_utf8(bytes)?;
+    let (old, new) = (json!(from).to_string(), json!(to).to_string());
+    for (at, _) in text.match_indices(&old) {
+        let edited = format!("{}{new}{}", &text[..at], &text[at + old.len()..]);
+        if serde_json::from_str::<Value>(&edited).is_ok_and(|value| value == expected) {
+            return Ok(Some(edited.into_bytes()));
+        }
+    }
+    let mut bytes = serde_json::to_vec_pretty(&expected)?;
+    bytes.push(b'\n');
+    Ok(Some(bytes))
 }
 
 fn index(entities: &[Value], id: &str) -> Result<usize> {
@@ -125,7 +479,14 @@ impl Change {
             | Self::SetLighting2d { scene, .. }
             | Self::SetParticles { scene, .. }
             | Self::SetTilemap { scene, .. } => scene,
-            Self::PrefabField(_) | Self::Source(_) | Self::ImportScene { .. } => unreachable!(),
+            Self::PrefabField(_)
+            | Self::Source(_)
+            | Self::ImportScene { .. }
+            | Self::CreateScene { .. }
+            | Self::CreateScript { .. }
+            | Self::CreatePrefab { .. }
+            | Self::CreateHud { .. }
+            | Self::MoveFile { .. } => unreachable!(),
         }
     }
 
@@ -226,124 +587,145 @@ impl Workspace {
             (1..=256).contains(&batch.changes.len()),
             "expected 1 to 256 changes"
         );
-        let mut files = BTreeMap::new();
-        let mut docs = BTreeMap::<String, Value>::new();
+        let mut draft = Draft::new(project);
+        let mut moved = BTreeMap::new();
         let mut changes = Vec::new();
         for (i, change) in batch.changes.iter().enumerate() {
-            let mut diff = if let Change::ImportScene {
-                scene,
-                document,
-                previous_hash,
-            } = change
-            {
-                ensure!(
-                    batch.changes.len() == 1,
-                    "import requires a dedicated batch"
-                );
-                validate_import_scene_id(scene)?;
-                ensure!(
-                    document["id"] == scene.as_str(),
-                    "mismatched import scene ID"
-                );
-                let path = format!("import-{scene}.json");
-                let script = format!("import-{scene}.rhai");
-                ensure!(
-                    document["script"] == script,
-                    "mismatched import script path"
-                );
-                if let Some(registered) = project.manifest.scenes.get(scene) {
-                    ensure!(registered == &path, "scene {scene} already exists");
-                    let hash = blake3::hash(&project.sources[&path]).to_hex().to_string();
+            let mut diff = match change {
+                Change::ImportScene {
+                    scene,
+                    document,
+                    previous_hash,
+                    path,
+                } => {
                     ensure!(
-                        Some(&hash) == previous_hash.as_ref(),
-                        "import conflict at {path}"
+                        batch.changes.len() == 1,
+                        "import requires a dedicated batch"
                     );
-                } else {
+                    validate_import_scene_id(scene)?;
                     ensure!(
-                        previous_hash.is_none(),
-                        "import scene {scene} no longer exists"
+                        document["id"] == scene.as_str(),
+                        "mismatched import scene ID"
                     );
-                    for name in [&path, &script] {
+                    let path = path.clone().unwrap_or(format!("import-{scene}.json"));
+                    let script = document["script"]
+                        .as_str()
+                        .context("missing import script path")?;
+                    if let Some(registered) = project.manifest.scenes.get(scene) {
+                        ensure!(registered == &path, "scene {scene} already exists");
                         ensure!(
-                            !project.sources.contains_key(name),
-                            "import conflicts with {name}"
+                            project.scenes[scene].script == script,
+                            "mismatched import script path"
                         );
+                        let hash = blake3::hash(&project.sources[&path]).to_hex().to_string();
+                        ensure!(
+                            Some(&hash) == previous_hash.as_ref(),
+                            "import conflict at {path}"
+                        );
+                    } else {
+                        ensure!(
+                            previous_hash.is_none(),
+                            "import scene {scene} no longer exists"
+                        );
+                        draft.vacant(&path, "json")?;
+                        draft.write(script, "rhai", SCRIPT)?;
+                        draft.register("scenes", scene, path.as_str().into())?;
                     }
-                    let source = std::str::from_utf8(&project.sources["game.toml"])?;
-                    let mut manifest = source.parse::<toml_edit::DocumentMut>()?;
-                    manifest["scenes"][scene.as_str()] = toml_edit::value(&path);
-                    files.insert("game.toml".into(), manifest.to_string().into_bytes());
-                    files.insert(
-                        script,
-                        b"fn update(state, event) { #{state: state} }\n".to_vec(),
-                    );
+                    draft.docs.insert(path.clone(), document.clone());
+                    json!({"scene":scene,"path":path})
                 }
-                let mut bytes = serde_json::to_vec_pretty(document)?;
-                bytes.push(b'\n');
-                files.insert(path.clone(), bytes);
-                json!({"scene":scene,"path":path})
-            } else if let Change::Source(edit) = change {
-                ensure!(edit.content.len() <= 1_048_576, "source edit exceeds 1 MiB");
-                let before = self.editable_source(project, &edit.path)?;
-                let bytes = edit.content.as_bytes();
-                ensure!(
-                    files.insert(edit.path.clone(), bytes.to_vec()).is_none(),
-                    "duplicate source {}",
-                    edit.path
-                );
-                json!({"path":edit.path, "beforeHash":blake3::hash(before).to_hex().to_string(),
-                    "afterHash":blake3::hash(bytes).to_hex().to_string(), "beforeBytes":before.len(),
-                    "afterBytes":bytes.len(),"content":edit.content})
-            } else {
-                let (key, id, registry) = match change {
-                    Change::PrefabField(edit) => {
-                        ("prefab", edit.prefab.as_str(), &project.manifest.prefabs)
-                    }
-                    _ => ("scene", change.scene(), &project.manifest.scenes),
-                };
-                let path = registry
-                    .get(id)
-                    .with_context(|| format!("unknown {key} {id}"))?;
-                ensure!(
-                    path.ends_with(".json"),
-                    "only JSON document edits are supported"
-                );
-                let doc = match docs.entry(path.clone()) {
-                    std::collections::btree_map::Entry::Occupied(o) => o.into_mut(),
-                    std::collections::btree_map::Entry::Vacant(v) => {
-                        v.insert(serde_json::from_slice(&project.sources[path])?)
-                    }
-                };
-                let mut diff = change
-                    .update(doc)
-                    .with_context(|| format!("change {i} in {path}"))?;
-                diff[key] = json!(id);
-                diff["path"] = json!(path);
-                diff
+                Change::Source(edit) => {
+                    ensure!(edit.content.len() <= 1_048_576, "source edit exceeds 1 MiB");
+                    let before = self.editable_source(project, &edit.path)?;
+                    let bytes = edit.content.as_bytes();
+                    ensure!(
+                        draft
+                            .files
+                            .insert(edit.path.clone(), bytes.to_vec())
+                            .is_none(),
+                        "duplicate source {}",
+                        edit.path
+                    );
+                    json!({"path":edit.path, "beforeHash":blake3::hash(before).to_hex().to_string(),
+                        "afterHash":blake3::hash(bytes).to_hex().to_string(), "beforeBytes":before.len(),
+                        "afterBytes":bytes.len(),"content":edit.content})
+                }
+                Change::CreateScene { .. }
+                | Change::CreateScript { .. }
+                | Change::CreatePrefab { .. }
+                | Change::CreateHud { .. } => draft
+                    .create(change)
+                    .with_context(|| format!("change {i}"))?,
+                Change::MoveFile { from, to } => {
+                    ensure!(
+                        from != "game.toml" && project.sources.contains_key(from),
+                        "{from} is not a registered project file"
+                    );
+                    ensure!(
+                        Path::new(from).extension() == Path::new(to).extension(),
+                        "a move must keep the file extension of {from}"
+                    );
+                    ensure!(
+                        !project.sources.contains_key(to)
+                            && !moved.values().any(|other| other == to),
+                        "{to} already exists"
+                    );
+                    ensure!(
+                        moved.insert(from.clone(), to.clone()).is_none(),
+                        "{from} moves twice in one batch"
+                    );
+                    json!({"from":from,"to":to})
+                }
+                _ => {
+                    let (key, id, registry) = match change {
+                        Change::PrefabField(edit) => {
+                            ("prefab", edit.prefab.as_str(), &draft.prefabs)
+                        }
+                        _ => ("scene", change.scene(), &draft.scenes),
+                    };
+                    let path = registry
+                        .get(id)
+                        .cloned()
+                        .with_context(|| format!("unknown {key} {id}"))?;
+                    ensure!(
+                        path.ends_with(".json"),
+                        "only JSON document edits are supported"
+                    );
+                    let mut diff = change
+                        .update(draft.doc(&path)?)
+                        .with_context(|| format!("change {i} in {path}"))?;
+                    diff[key] = json!(id);
+                    diff["path"] = json!(path);
+                    diff
+                }
             };
             if !single {
                 diff["op"] = json!(change)["op"].clone();
             }
             changes.push(diff);
         }
-        for (path, doc) in docs {
-            let mut bytes = serde_json::to_vec_pretty(&doc)?;
-            bytes.push(b'\n');
-            files.insert(path, bytes);
+        for to in moved.values() {
+            ensure!(!draft.has(to), "{to} already exists");
         }
+        let Relocated {
+            files,
+            moves,
+            sources,
+        } = draft.relocate(&moved)?;
         let candidate = Project::read_cached(Some(project), |path| {
-            if let Some(bytes) = files.get(path) {
-                return Ok(bytes.as_slice().into());
+            if let Some(content) = files.get(path) {
+                let bytes = content.as_deref().context("file moved in this edit")?;
+                return Ok(bytes.into());
             }
             project
                 .sources
-                .get(path)
+                .get(sources.get(path).map_or(path, String::as_str))
                 .cloned()
                 .context("edit introduced an unregistered file")
         })?;
-        for path in files.keys() {
+        for (path, content) in &files {
             ensure!(
-                candidate.sources.contains_key(path),
+                content.is_none() || candidate.sources.contains_key(path),
                 "edit detached {path} from project"
             );
         }
@@ -352,13 +734,45 @@ impl Workspace {
         } else {
             json!({"changes":changes,"files":files.keys().collect::<Vec<_>>()})
         };
+        if !moves.is_empty() {
+            report["moves"] = json!(moves);
+        }
         report["revision"] = json!(project.revision);
         report["nextRevision"] = json!(candidate.revision);
-        Ok(Candidate { report, files })
+        Ok(Candidate {
+            report,
+            files,
+            moves,
+        })
     }
 
     pub fn plan_batch(&self, batch: &Batch) -> Result<Value> {
-        Ok(self.candidate(&self.load()?, batch, false)?.report)
+        let project = self.load()?;
+        let candidate = self.candidate(&project, batch, false)?;
+        let written = candidate
+            .files
+            .keys()
+            .filter(|path| !project.sources.contains_key(*path));
+        for path in written.chain(candidate.moves.values()) {
+            self.vacant(path)?;
+        }
+        Ok(candidate.report)
+    }
+
+    /// Plan a batch and, unless only the plan was asked for, commit it.
+    pub fn run_batch(&self, batch: Batch, plan: bool) -> Result<Value> {
+        let mut report = self.plan_batch(&batch)?;
+        if !plan {
+            let text = |key: &str| report[key].as_str().unwrap_or_default().to_owned();
+            self.apply_batch(BatchCommit {
+                revision: text("revision"),
+                next_revision: text("nextRevision"),
+                operation: new_operation(),
+                batch,
+            })?;
+        }
+        report["applied"] = json!(!plan);
+        Ok(report)
     }
 
     pub fn apply_batch(&self, request: BatchCommit) -> Result<Value> {

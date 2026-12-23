@@ -118,7 +118,7 @@ relative to the package directory. Web hardening options apply to web artifacts.
 
 Agent-authored scripts and UI can be edited as source files and validated through the same CLI/MCP commands. Scene and prefab JSON fields use typed edits. Prefab plans validate the complete project after resolving prefab references in scenes. Distinguish a source/document edit from a transient preview action in results.
 
-Follow the [recommended project layout](architecture.md#recommended-project-layout) when creating files. Edits accept registered paths in any folder. They cannot create, move or rename a file yet, so create it directly, register it in `game.toml` and run `rgine validate`.
+Follow the [recommended project layout](architecture.md#recommended-project-layout) when creating files. Edits accept registered paths in any folder. A batch can also [create and move files](architecture.md#creating-and-moving-files). Start a new project with `rgine new`, which has no MCP tool because a server belongs to an existing project.
 
 `test_run` returns script `print` and `debug` output in `log`. Preview tools return the records written since the previous response. When a tool fails, its error text quotes the output that came before the failure. See [script errors and output](architecture.md#script-errors-and-output).
 
@@ -143,6 +143,8 @@ For the CLI, save the input as `changes.json`. Run `rgine --project PATH plan ch
 
 - A batch has 1–256 changes. `add_entity` appends a complete entity. `replace_entity` replaces the entity matching the supplied entity ID. `remove_entity` uses an ID and does not cascade. `move_entity` changes document order by placing the ID before another ID or at the end if `before` is omitted.
 - `set_position` changes local coordinates. `reparent` keeps local coordinates and detaches if `parent` is null or omitted. `set_lighting` replaces the [lighting settings](architecture.md#scene-transforms-and-lighting).
+- `create_scene`, `create_script`, `create_prefab` and `create_hud` add a file, its folders and its entry in `game.toml`. Later changes in the batch can use the new ID. `path` is optional except for scripts.
+- `move_file` takes `from` and `to`, updates every reference and keeps the ID. Moves run after the other changes, so those use the old paths. The plan lists unchanged files that move under `moves`.
 - `set_tilemap` installs or replaces a scene's [tilemap](architecture.md#tilemaps). Supply `atlas` if the scene needs a new atlas, or use a null `tilemap` to remove the map.
 - `set_lighting_2d` installs or replaces [2D lighting](architecture.md#2d-lighting). Pass a null `lighting` to remove it. Use the tilemap operation or an existing scene field to set a layer's `lit` flag.
 - `scene_field` and `prefab_field` replace an existing JSON pointer. `source` replaces a registered Rhai script or UI file using `path` and `content` once per path. The planner resolves IDs in order and checks all references in the final project. A missing parent, cycle or script compile error rejects the batch before any source write.

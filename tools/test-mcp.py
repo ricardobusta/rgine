@@ -48,6 +48,7 @@ def exercise(server, root):
     assert "project_plan_source" in guide_text and "test_run" in guide_text
     assert "prefabs/ID" in guide_text
     assert "project_plan_prefab_edit" in guide_text
+    assert "move_file" in guide_text and "`game/`" in guide_text
     assert "project_plan_batch" in guide_text and "rgine://project/source-scenes/board" in uris
     tools = {t["name"]: t["inputSchema"] for t in rpc("tools/list")["tools"]}
     assert {"batch","operation","revision","nextRevision"} == set(tools["project_apply_batch"]["required"])
@@ -275,7 +276,24 @@ def exercise(server, root):
     assert tool("project_apply_batch", request) == restore
     assert tool("project_apply_batch", request) == restore
     assert tool("project_apply_batch", commit) == plan
-    assert tool("project_inspect")["revision"] == restore["nextRevision"]
+
+    # Create a scene, then move a sound and a script.
+    files = dict(changes=[dict(op="create_scene", scene="yard", path="yard/scenes/yard.json", script="yard/scripts/yard.rhai"),
+                          dict(op="add_entity", scene="yard", entity=dict(id="post", position=[0, 0, -2])),
+                          dict(op="move_file", **{"from":"click.wav", "to":"yard/audio/click.wav"}),
+                          dict(op="move_file", **{"from":"board.rhai", "to":"yard/scripts/board.rhai"})])
+    assets = tool("project_inspect", dict(view="project"))["content"]["assets"]
+    layout = tool("project_plan_batch", files)
+    assert tool("project_apply_batch", dict(operation="layout", batch=files, revision=layout["revision"],
+                                            nextRevision=layout["nextRevision"])) == layout
+    summary = tool("project_inspect", dict(view="project"))["content"]
+    assert summary["assets"] == assets and "yard" in summary["scenes"]
+    assert "update" in tool("project_read_source", dict(path="yard/scripts/board.rhai"))["content"]
+    back = dict(changes=[dict(op="move_file", **{"from":c["to"], "to":c["from"]}) for c in files["changes"][2:]])
+    returned = tool("project_plan_batch", back)
+    tool("project_apply_batch", dict(operation="return", batch=back, revision=returned["revision"],
+                                     nextRevision=returned["nextRevision"]))
+    assert tool("project_inspect")["revision"] == returned["nextRevision"]
     tool("preview_reload")
     assert tool("preview_step", dict(ticks=1))["target"] == "cat"
     assert tool("preview_stop")["stopped"]

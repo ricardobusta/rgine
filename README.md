@@ -53,6 +53,17 @@ Run `python3 tools/test-suite.py quick` for the development checks or
 describe proposed behavior and intentionally fail until implemented.
 See the [test plan](docs/test-plan.md) for setup and remaining device checks.
 
+## Start a project
+
+Build the CLI and the browser host as shown below, then create a project next to the engine checkout.
+
+```sh
+target/debug/rgine new ../my-game --name "My Game"
+target/debug/rgine --project ../my-game preview
+```
+
+The new project keeps authored files in `game/`, grouped by type, and generated files in the ignored `.rgine/`. The engine recommends this [layout](docs/architecture.md#recommended-project-layout) and accepts others. `rgine create` adds scenes, scripts, prefabs and HUDs, and `rgine move` moves a file and updates its references.
+
 ## Try a scene change while playing
 
 From the engine checkout, build the CLI and browser host once, then open the local URL printed by the preview command.

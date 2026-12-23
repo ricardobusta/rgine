@@ -67,7 +67,7 @@ fn tool<T: JsonSchema>(name: &str, description: &str) -> Value {
 fn tools() -> Value {
     json!({"tools":[
         tool::<Inspect>("project_inspect","Read project, guide, schemas, manifest, capabilities, prefabs, assets, tests, scenes/ID (resolved), source-scenes/ID (local), prefabs/ID, assets/ID, or tests/ID."),
-        tool::<Batch>("project_plan_batch","Validate ordered entity, hierarchy, lighting, field and source changes together. Use source-scenes/ID for local coordinates. Returns diffs and both revisions."),
+        tool::<Batch>("project_plan_batch","Validate ordered entity, hierarchy, lighting, field and source changes together, or create and move scenes, scripts, prefabs, HUDs and assets. Use source-scenes/ID for local coordinates. Returns diffs and both revisions."),
         tool::<BatchCommit>("project_apply_batch","Apply exactly the planned batch using revision, nextRevision and a fresh operation ID. Retry the same request after interruption."),
         tool::<Edit>("project_plan_edit","Validate an edit to an existing JSON pointer in a named scene. Returns a diff and expected revision."),
         tool::<Commit>("project_apply_edit","Commit one planned scene edit using its original revision and a unique operation ID. Call preview_reload to activate."),
