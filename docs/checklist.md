@@ -99,10 +99,11 @@ Decided on 2026-12-23: the implementation of M2.21 to M2.24 is finished, and the
 
 - [ ] **Mac.** With the [failure probes](verification.md#run-it-again) on a current build: a failure on every tick, a missing property, a missing asset, a full pool, the last save after R, and restart after a panic. Repeat the defects with a release profile. Closes the macOS part of M2.21, M2.22 and M2.23.
 - [ ] **Mac, from Finder.** Open an exported `.app` from Finder. The exported signature is reported as incomplete, so fix it in the exporter if macOS refuses the app. M2.1, M2.21.
-- [ ] **Mac, automatic.** Add a `native-macos` acceptance case for `explain-error`. It has only been run by hand. M2.24.
+- [x] **Mac, automatic.** The `native-macos` lane runs `explain-error` on a script error and a panic. Passed on 2026-12-23 at `1a2d473`, before the players moved to `rgine-host`, so run the lane again on a current build. M2.24.
 - [ ] **Mac, view styles.** Run the web suite in Chrome on WebGPU, including `tools/test-views.mjs`, the ignored `view::` GPU tests on Metal, and open Two Views in a macOS player. M2.34.
-- [ ] **Mac, WebGPU.** Look at the blended animations in Chrome on WebGPU. The last [full macOS run](verification.md#macos-and-webgpu-run-of-2026-12-23) predates them. M1.7.
-- [ ] **Mac, browser audio.** Check the varied sound cues in a packaged browser game. M2.15.
+- [x] **Mac, WebGPU.** The blended animations passed in Chrome on WebGPU and WebGL2 on 2026-12-23. M1.7.
+- [x] **Mac, browser audio.** The varied sound cues passed in a packaged browser game on 2026-12-23. M2.15.
+- [ ] **Native audio.** Listen to the varied sound cues on a device with a native player. M2.15.
 - [ ] **Windows.** Every failure probe in both profiles, and `explain-error` for a script error. A panic stack still needs a debugger with the archived `.pdb` file, so decide whether to support it in the command. M2.21 to M2.24.
 - [ ] **iOS and Android devices.** Every failure probe with touch, copying the text, the crash notice after the system closes a running game, and `explain-error` for a script error and a panic. M2.21 to M2.24.
 - [ ] **Controllers.** One physical controller and one joystick on macOS, Windows, Linux, iOS and Android, and the native controls menu on a touch device. M2.26.
