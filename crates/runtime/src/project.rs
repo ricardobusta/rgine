@@ -262,6 +262,10 @@ pub struct Scene {
     /// Screen effects applied while the camera is inside a box. The first match wins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub view_volumes: Vec<ViewVolume>,
+    /// Look of the entities that a script returns in `highlight`. Without it they
+    /// get a white line two pixels wide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outline: Option<Outline>,
     /// Looping track played while the scene is active.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub music: Option<Music>,
@@ -487,6 +491,14 @@ pub struct Components {
     pub properties: BTreeMap<String, Value>,
 }
 
+impl Components {
+    /// Whether the entity draws solid geometry that can carry an outline.
+    pub fn can_highlight(&self) -> bool {
+        let boxed = self.bounds.is_some() && self.color.is_some();
+        self.water.is_none() && self.material != Material::Water && (self.asset.is_some() || boxed)
+    }
+}
+
 /// Alternate render mesh selected by distance or projected viewport height.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -508,6 +520,53 @@ pub struct Pbr {
     /// Optional height range derived from linear albedo luminance, in world units.
     #[serde(default)]
     pub relief: f32,
+}
+
+/// Entities one tick can highlight.
+pub const MAX_HIGHLIGHTS: usize = 64;
+
+/// How the entities in a script's `highlight` list stand out: a screen-space
+/// outline around their visible parts and an optional tint over them.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Outline {
+    /// Linear RGB.
+    #[serde(default = "white")]
+    pub color: [f32; 3],
+    /// Pixels on a view 1080 pixels high. The line is never thinner than one pixel.
+    #[serde(default = "outline_width")]
+    pub width: f32,
+    /// Linear RGB blended over the entities.
+    #[serde(default = "white")]
+    pub fill: [f32; 3],
+    #[serde(default)]
+    pub fill_opacity: f32,
+}
+
+fn outline_width() -> f32 {
+    2.
+}
+
+impl Default for Outline {
+    fn default() -> Self {
+        Self {
+            color: white(),
+            width: outline_width(),
+            fill: white(),
+            fill_opacity: 0.,
+        }
+    }
+}
+
+impl Outline {
+    fn valid(&self) -> bool {
+        self.color
+            .iter()
+            .chain(&self.fill)
+            .chain([&self.fill_opacity])
+            .all(|n| (0.0..=1.0).contains(n))
+            && (0.0..=32.0).contains(&self.width)
+    }
 }
 
 /// Distinct water patterns one scene can use.
@@ -1568,6 +1627,10 @@ impl Project {
             ensure!(
                 scene.water_patterns().len() <= MAX_WATER_PATTERNS,
                 "{path}: a scene can use at most {MAX_WATER_PATTERNS} distinct water patterns"
+            );
+            ensure!(
+                scene.outline.is_none_or(|outline| outline.valid()),
+                "{path}: outline needs colours and fill_opacity in [0,1] and width in [0,32]"
             );
             ensure!(
                 scene.view_volumes.iter().all(ViewVolume::valid),

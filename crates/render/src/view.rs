@@ -18,13 +18,17 @@ pub(super) struct View {
     target: Option<Target>,
     reflection: Option<Reflection>,
     effect: Option<view_effect::ViewEffect>,
+    outline: Option<outline::Mask>,
+    /// The highlighted entities in this frame.
+    highlight: Option<outline::Highlight>,
     // Each camera picks its own levels of detail, so it has its own instances.
     pub poses: Option<wgpu::Buffer>,
     pub instances: Vec<Range<u32>>,
     levels: Vec<usize>,
     transforms: Vec<[f32; 5]>,
     next_transforms: Vec<[f32; 5]>,
-    selected: Vec<(usize, [f32; 5])>,
+    /// Entity, batch and transform of each active actor.
+    selected: Vec<(usize, usize, [f32; 5])>,
 }
 
 /// A camera in one frame.
@@ -119,6 +123,8 @@ impl View {
             target: None,
             reflection: None,
             effect: None,
+            outline: None,
+            highlight: None,
             poses: None,
             instances: Vec::new(),
             levels: Vec::new(),
@@ -161,6 +167,7 @@ impl View {
             + self.target.as_ref().map_or(0, |target| texels(target.size))
             + 2 * self.reflection.as_ref().map_or(0, |r| texels(r.size))
             + 2 * self.effect.as_ref().map_or(0, |e| texels(e.size)))
+            + self.outline.as_ref().map_or(0, outline::Mask::bytes)
     }
 
     /// Choose the level of each actor for this camera. Returns uploaded bytes.
@@ -200,7 +207,8 @@ impl View {
                 .checked_sub(1)
                 .map_or(plan.base_batch, |i| plan.alternatives[i].1);
             self.instances[batch].end += 1;
-            self.selected.push((batch, [x, y, z, sin, cos]));
+            self.selected
+                .push((plan.entity, batch, [x, y, z, sin, cos]));
         }
         let mut offset = 1;
         for instances in &mut self.instances {
@@ -209,8 +217,11 @@ impl View {
             offset += count;
         }
         self.next_transforms.resize(offset as usize, [0.; 5]);
-        for &(batch, transform) in &self.selected {
+        for &(entity, batch, transform) in &self.selected {
             let range = &mut self.instances[batch];
+            if let Some(highlight) = &mut self.highlight {
+                highlight.place_actor(renderer, game, entity, batch, range.end, transform);
+            }
             self.next_transforms[range.end as usize] = transform;
             range.end += 1;
         }
@@ -297,12 +308,16 @@ impl View {
         let vertical_fov = desired.max(required).min(150_f32.to_radians());
         let projection = Mat4::perspective_rh(vertical_fov, aspect, lod::NEAR, FAR);
         let view_matrix = Mat4::look_to_rh(eye, direction, Vec3::Y);
+        let matrix = projection * view_matrix;
+        self.highlight = camera
+            .world
+            .then(|| outline::Highlight::new(renderer, game, matrix))
+            .flatten();
         let uploaded = if camera.world {
             self.prepare_instances(renderer, game, eye, view_matrix, projection.y_axis.y)
         } else {
             0
         };
-        let matrix = projection * view_matrix;
         let uniforms = renderer.uniforms(scene, frame.tick, matrix, eye, size.height);
         renderer
             .queue
@@ -328,6 +343,19 @@ impl View {
             effect.prepare(&renderer.queue, volume, !renderer.srgb_attachment);
         } else {
             self.effect = None;
+        }
+        if let Some(highlight) = &mut self.highlight {
+            let look = scene.outline.unwrap_or_default();
+            if highlight.frame(&look, size, camera.grid.is_some()) {
+                let outliner = renderer.outliner.as_ref().expect("prepared outliner");
+                if self.outline.as_ref().is_none_or(|mask| mask.size != size) {
+                    self.outline = Some(outliner.mask(renderer, &self.camera, size));
+                }
+                let mask = self.outline.as_ref().expect("outline mask");
+                mask.prepare(&renderer.queue, highlight, &look, !renderer.srgb_attachment);
+            } else {
+                self.highlight = None;
+            }
         }
         Ok((
             Shot {
@@ -400,6 +428,9 @@ impl Renderer {
         };
         if self.compositor.is_none() && !scene.views.iter().all(direct) {
             self.compositor = Some(Compositor::new(&self.device, self.format));
+        }
+        if self.outliner.is_none() && !game.frame.highlight.is_empty() {
+            self.outliner = Some(outline::Outliner::new(self));
         }
         let mut shots = Vec::with_capacity(views.len());
         self.instance_upload_bytes = 0;
@@ -508,6 +539,7 @@ impl Renderer {
         }
 
         let effect = view.effect.as_ref();
+        let outline = view.outline.as_ref().zip(view.highlight.as_ref());
         let world = effect.map_or(image, |effect| &effect.color);
         let depth = effect.map_or(&view.depth.as_ref().expect("prepared camera").1, |effect| {
             &effect.depth
@@ -546,13 +578,13 @@ impl Renderer {
         }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                timestamp_writes: clock.pass(last && effect.is_none()),
+                timestamp_writes: clock.pass(last && effect.is_none() && outline.is_none()),
                 color_attachments: &[color(world, background)],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: depth,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.),
-                        store: if effect.is_some() {
+                        store: if effect.is_some() || outline.is_some() {
                             wgpu::StoreOp::Store
                         } else {
                             wgpu::StoreOp::Discard
@@ -587,7 +619,13 @@ impl Renderer {
             }
         }
         if let Some(effect) = effect {
-            effect.apply(encoder, image, clock.pass(last));
+            effect.apply(encoder, image, clock.pass(last && outline.is_none()));
+        }
+        if let (Some((mask, highlight)), Some(outliner), Some(vertices), Some(poses)) =
+            (outline, &self.outliner, &self.vertices, &view.poses)
+        {
+            submitted += outliner.draw_mask(encoder, mask, highlight, depth, [vertices, poses]);
+            outliner.compose(encoder, mask, highlight, image, clock.pass(last));
         }
         submitted
     }

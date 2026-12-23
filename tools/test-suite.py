@@ -20,6 +20,7 @@ WEB = {
     "fixtures/lod": ["lod"],
     "fixtures/contracts": ["web", "iframe", "spatial"],
     "fixtures/physics": ["physics"],
+    "fixtures/outline": ["outline"],
     "fixtures/players": ["players"],
     "samples/gallery": ["sunwake", "signal-vault", "target-run", "save-recovery",
                         "orchard", "verdant", "decode", "arcade", "stream"],

@@ -1,4 +1,4 @@
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use rgine_runtime::Mesh;
 
 pub(super) const NEAR: f32 = 0.05;
@@ -24,6 +24,46 @@ impl Bounds {
                 }
             },
         )
+    }
+
+    pub(super) fn from_box(center: Vec3, size: Vec3) -> Self {
+        Self {
+            min: center - size * 0.5,
+            max: center + size * 0.5,
+        }
+    }
+
+    /// Smallest and largest clip-space X and Y of the box, grown by `margin`
+    /// world units. `None` means that the box reaches behind the camera.
+    pub(super) fn screen_rect(
+        &self,
+        matrix: Mat4,
+        [x, y, z, sin, cos]: [f32; 5],
+        margin: f32,
+    ) -> Option<[Vec2; 2]> {
+        let mut low = Vec2::INFINITY;
+        let mut high = Vec2::NEG_INFINITY;
+        for corner in 0..8 {
+            let side = |bit: i32, min: f32, max: f32| {
+                if corner >> bit & 1 == 0 {
+                    min - margin
+                } else {
+                    max + margin
+                }
+            };
+            let px = side(0, self.min.x, self.max.x);
+            let py = side(1, self.min.y, self.max.y);
+            let pz = side(2, self.min.z, self.max.z);
+            let world = Vec3::new(px * cos - pz * sin + x, py + y, px * sin + pz * cos + z);
+            let clip = matrix * world.extend(1.);
+            if clip.w <= NEAR {
+                return None;
+            }
+            let point = clip.truncate().truncate() / clip.w;
+            low = low.min(point);
+            high = high.max(point);
+        }
+        Some([low, high])
     }
 
     pub(super) fn projected_height(

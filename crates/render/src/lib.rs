@@ -36,6 +36,7 @@ pub mod native_gamepads;
     not(target_arch = "wasm32")
 ))]
 pub mod native_system;
+mod outline;
 mod reflection;
 #[cfg(any(
     test,
@@ -69,7 +70,7 @@ pub use timings::{AdapterUnavailable, Offscreen};
 use anyhow::Result;
 use glam::{Mat4, Vec3};
 use rgine_runtime::{Image, Material, MaterialFilter, Session};
-use std::collections::HashMap;
+use std::{cell::OnceCell, collections::HashMap};
 use wgpu::util::DeviceExt;
 
 #[repr(C)]
@@ -79,6 +80,26 @@ struct Vertex {
     color: [f32; 3],
     uv: [f32; 2],
     material: [u8; 4],
+}
+
+/// Mesh vertices and the actor instances that place them.
+fn geometry_layout() -> [wgpu::VertexBufferLayout<'static>; 2] {
+    const VERTEX: [wgpu::VertexAttribute; 4] =
+        wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,4=>Float32x2,5=>Uint8x4];
+    const INSTANCE: [wgpu::VertexAttribute; 2] =
+        wgpu::vertex_attr_array![2=>Float32x3,3=>Float32x2];
+    [
+        wgpu::VertexBufferLayout {
+            array_stride: size_of::<Vertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &VERTEX,
+        },
+        wgpu::VertexBufferLayout {
+            array_stride: 20,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &INSTANCE,
+        },
+    ]
 }
 
 // Keep the 36-byte vertex stride. Roughness byte zero selects legacy diffuse shading.
@@ -109,8 +130,18 @@ struct MaterialTexture {
 
 struct ActorBatch {
     vertices: std::ops::Range<u32>,
+    asset: String,
     skin_entity: Option<usize>,
     skin_tick: Option<u64>,
+    /// Measured when the mesh is first highlighted.
+    bounds: OnceCell<lod::Bounds>,
+}
+
+/// One entity in the static geometry.
+struct StaticPart {
+    entity: usize,
+    vertices: std::ops::Range<u32>,
+    bounds: OnceCell<lod::Bounds>,
 }
 
 struct ActorPlan {
@@ -272,6 +303,7 @@ struct Renderer {
     compressed_sprite: Option<sprites::Compressed>,
     device: wgpu::Device,
     queue: wgpu::Queue,
+    solid_shader: wgpu::ShaderModule,
     pipeline: wgpu::RenderPipeline,
     material: MaterialTexture,
     local_lights: local_lights::LocalLights,
@@ -289,6 +321,9 @@ struct Renderer {
     water_count: u32,
     patterned_water: water_pattern::PatternedWater,
     static_count: u32,
+    /// In scene order.
+    static_parts: Vec<StaticPart>,
+    outliner: Option<outline::Outliner>,
     actors: Vec<ActorBatch>,
     actor_plans: Vec<ActorPlan>,
     skin_vertices: Vec<Vertex>,
@@ -385,52 +420,54 @@ impl Renderer {
                 concat!(include_str!("shadow.wgsl"), include_str!("solid.wgsl")).into(),
             ),
         });
+        let buffers = geometry_layout();
         let targets = [Some(format.into())];
         let make_geometry = |depth_only: bool| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(if depth_only { "shadow casters" } else { "solid geometry" }),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vertex"),
-                compilation_options: Default::default(),
-                buffers: &[
-                    wgpu::VertexBufferLayout {
-                        array_stride: size_of::<Vertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,4=>Float32x2,5=>Uint8x4],
-                    },
-                    wgpu::VertexBufferLayout {
-                        array_stride: 20,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &wgpu::vertex_attr_array![2=>Float32x3,3=>Float32x2],
-                    },
-                ],
-            },
-            primitive: Default::default(),
-            multisample: Default::default(),
-            cache: None,
-            multiview: None,
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth24Plus,
-                depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::Less,
-                stencil: Default::default(),
-                bias: if depth_only {
-                    wgpu::DepthBiasState { constant: 2, slope_scale: 1.7, clamp: 0. }
-                } else { Default::default() },
-            }),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some(if depth_only { "shadow_fragment" } else if format.is_srgb() {
-                    "fragment"
+                label: Some(if depth_only {
+                    "shadow casters"
                 } else {
-                    "encode_srgb"
+                    "solid geometry"
                 }),
-                compilation_options: Default::default(),
-                targets: if depth_only { &[] } else { &targets },
-            }),
-        })
+                layout: None,
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vertex"),
+                    compilation_options: Default::default(),
+                    buffers: &buffers,
+                },
+                primitive: Default::default(),
+                multisample: Default::default(),
+                cache: None,
+                multiview: None,
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth24Plus,
+                    depth_write_enabled: true,
+                    depth_compare: wgpu::CompareFunction::Less,
+                    stencil: Default::default(),
+                    bias: if depth_only {
+                        wgpu::DepthBiasState {
+                            constant: 2,
+                            slope_scale: 1.7,
+                            clamp: 0.,
+                        }
+                    } else {
+                        Default::default()
+                    },
+                }),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(if depth_only {
+                        "shadow_fragment"
+                    } else if format.is_srgb() {
+                        "fragment"
+                    } else {
+                        "encode_srgb"
+                    }),
+                    compilation_options: Default::default(),
+                    targets: if depth_only { &[] } else { &targets },
+                }),
+            })
         };
         let pipeline = make_geometry(false);
         let local_lights = local_lights::LocalLights::new(&device, &pipeline);
@@ -523,6 +560,7 @@ impl Renderer {
             compressed_sprite: None,
             device,
             queue,
+            solid_shader: shader,
             pipeline,
             material,
             local_lights,
@@ -539,6 +577,8 @@ impl Renderer {
             water_count: 0,
             patterned_water,
             static_count: 0,
+            static_parts: Vec::new(),
+            outliner: None,
             actors: Vec::new(),
             actor_plans: Vec::new(),
             skin_vertices: Vec::new(),
@@ -661,10 +701,12 @@ impl Renderer {
         let mut water_vertices = Vec::new();
         self.patterned_water
             .rebuild(&self.device, &self.queue, game, hidden);
-        for entity in &scene.entities {
+        self.static_parts.clear();
+        for (index, entity) in scene.entities.iter().enumerate() {
             if entity.movable || entity.components.water.is_some() || hidden.contains(&entity.id) {
                 continue;
             }
+            let start = vertices.len() as u32;
             if let Some(mesh) = entity
                 .components
                 .asset
@@ -706,6 +748,14 @@ impl Renderer {
                     surface(&entity.components, false),
                 );
             }
+            let end = vertices.len() as u32;
+            if end > start {
+                self.static_parts.push(StaticPart {
+                    entity: index,
+                    vertices: start..end,
+                    bounds: OnceCell::new(),
+                });
+            }
         }
         self.static_count = vertices.len() as u32;
         self.actors.clear();
@@ -733,8 +783,10 @@ impl Renderer {
                         let batch_index = self.actors.len();
                         self.actors.push(ActorBatch {
                             vertices: start..vertices.len() as u32,
+                            asset: asset.to_owned(),
                             skin_entity,
                             skin_tick: None,
+                            bounds: OnceCell::new(),
                         });
                         batch_index
                     })
@@ -800,6 +852,9 @@ impl Renderer {
         self.prepare_shadows(&scene.lighting);
         if changed {
             self.views = scene.views.iter().map(|_| View::new(self)).collect();
+            // A scene that declares its outline compiles the shaders while it
+            // loads, so the first highlight does not stall a frame.
+            self.outliner = scene.outline.map(|_| outline::Outliner::new(self));
             self.compositor = None;
         }
         let mut views = std::mem::take(&mut self.views);

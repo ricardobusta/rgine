@@ -59,6 +59,14 @@ fn shadow_fragment(input: Output) {
     if input.material.x == 2u || (input.material.x == 1u && alpha < .42) { discard; }
 }
 
+// The outlined parts of the image. Foliage keeps its cutouts.
+@fragment
+fn mask_fragment(input: Output) -> @location(0) f32 {
+    let alpha = textureSample(albedo_texture, albedo_sampler, input.uv).a;
+    if input.material.x == 1u && alpha < .42 { discard; }
+    return 1.;
+}
+
 // GGX distribution, correlated Smith visibility and Schlick Fresnel.
 // Sunlight is calibrated to the existing white diffuse response (irradiance / pi).
 fn direct_pbr(base: vec3<f32>, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>,

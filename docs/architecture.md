@@ -299,7 +299,7 @@ A scene script can define `view(state, view, event)` beside `update(state, event
 | --- | --- | --- |
 | Holds | The match, equal for every player | What one screen shows and plays |
 | Reads | `state`, controls, scene data, seed, tick, saves, physics and services | The new `state`, and its own `view` map from the last tick. The event adds `viewport`, `calendar`, `target`, `locale`, `local_player`, `input.pointers` and `input.touch` |
-| Returns | `state`, `poses`, `animations`, `active`, `tiles`, `physics`, `scene`, `checkpoint`, asset leases and services | `view`, `camera`, `sprites`, `tilemap_offset`, `emit_particles`, `present`, `sound` and `spatial_sound` |
+| Returns | `state`, `poses`, `animations`, `active`, `tiles`, `physics`, `scene`, `checkpoint`, asset leases and services | `view`, `camera`, `highlight`, `sprites`, `tilemap_offset`, `emit_particles`, `present`, `sound` and `spatial_sound` |
 
 - `update` runs first. An attempt to read a screen value there, or to return a camera or sound from it, is a script error.
 - `view` receives a copy of the state. Changing the copy has no effect, and returning `state` is an error. To play a sound when the score changes, keep the last shown score in the `view` map and compare.
@@ -808,6 +808,28 @@ Scene `view_volumes` lists boxes that change the finished world image while the 
 "view_volumes":[{"center":[0,-2,0],"size":[20,4,20],"tint":[0.01,0.3,0.6],
                  "blur":{"start":1,"end":3,"radius":8}}]
 ```
+
+#### Object outlines
+
+A script outlines entities by returning their IDs in `highlight`. The line lasts for that tick, so return the list on every tick while they should stand out, and leave it out to end the effect.
+
+```rhai
+#{state: s, highlight: ["chest", "chest_lid"]}
+```
+
+Without other settings the line is white and two pixels wide. The optional scene `outline` changes it:
+
+```json
+"outline":{"color":[1,0.85,0],"width":2,"fill":[1,0.54,0],"fill_opacity":0.2}
+```
+
+- `color` and `fill` are linear RGB. `fill_opacity` in [0,1] blends `fill` over the entities and defaults to 0. A `width` of 0 leaves only the fill.
+- `width` is in pixels on a view 1080 pixels high, up to 32. It scales with the view and is never thinner than one pixel. In a pixel-perfect camera it is a whole number of logical pixels.
+- Static and movable meshes, skinned meshes and coloured boxes work, with their level of detail, pose and foliage cutouts. Water, an entity without a mesh or box, and an unknown ID are script errors. One tick can name 64 entities.
+- The outline follows the visible part of an entity, so it does not show through walls. Highlighted entities that touch on screen share one line around both.
+- It draws in each camera that shows the world, after `view_volumes` and before the HUD. `highlight` belongs to one screen, so a scene with a `view` function returns it from `view`.
+
+The highlighted entities draw again into a one-byte mask against the finished depth. Two passes measure the exact distance to the mask, along rows and then columns, and process only the part of the screen that the entities cover. A frame without a visible highlight runs none of these passes. The two mask images take two bytes per pixel, are created by the first highlight and stay until the scene changes. A scene with `outline` compiles the shaders as it loads. Without it, the first highlight compiles them.
 
 Scene `vertical_fov` sets the camera's vertical field of view in degrees and defaults to 65. `min_horizontal_fov` can still widen it on narrow screens.
 

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "stage",
+  "script": "stage.rhai",
+  "fixed_camera": true,
+  "outline": {"color":[1,1,0],"width":12,"fill":[1,1,0],"fill_opacity":0.25},
+  "lighting": {"ambient":[1,1,1],"sunlight":[0,0,0]},
+  "entities": [
+    {"id":"crate","position":[-1.5,0,-4],"components":{"bounds":[1,1,1],"color":[0,0,160]}},
+    {"id":"panel","position":[1.5,0,-4],"movable":true,"components":{"asset":"panel"}}
+  ]
+}

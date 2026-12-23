@@ -200,6 +200,9 @@ pub struct Snapshot {
     pub camera: Option<[f64; 5]>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub cameras: BTreeMap<String, [f64; 5]>,
+    /// Entities outlined on this screen.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub highlight: Vec<String>,
     pub sound: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sound_playback: Option<crate::SoundPlayback>,
@@ -370,6 +373,7 @@ impl Session {
             inspector: Default::default(),
             camera: None,
             cameras: BTreeMap::new(),
+            highlight: Vec::new(),
             sound: None,
             sound_playback: None,
             audio: None,
@@ -606,6 +610,7 @@ impl Session {
         frame.poses = update.poses;
         frame.camera = update.camera;
         frame.cameras = update.cameras;
+        frame.highlight = update.highlight;
         frame.apply_activity(scene, update.active);
         frame.sound = None;
         frame.sound_playback = None;
@@ -995,6 +1000,7 @@ impl Session {
             next.poses = update.poses;
             next.camera = update.camera;
             next.cameras = update.cameras;
+            next.highlight = update.highlight;
             next.sound = clip;
             next.sound_playback = playback;
             next.checkpoint = update.checkpoint;
@@ -1119,6 +1125,7 @@ fn activate(
     frame.pitch = 0.;
     frame.camera = None;
     frame.cameras.clear();
+    frame.highlight.clear();
     if let Some(audio) = &mut frame.audio {
         audio.clear();
     }
@@ -1183,6 +1190,7 @@ fn activate(
     frame.poses = change.poses;
     frame.camera = change.camera;
     frame.cameras = change.cameras;
+    frame.highlight = change.highlight;
     frame.apply_activity(scene, change.active);
     frame.sound = clip;
     frame.sound_playback = playback;
@@ -1367,6 +1375,22 @@ fn dispatch(
             scene.entities.iter().any(|e| e.movable && &e.id == id)
                 && pose.iter().all(|&n| (n as f32).is_finite()),
             "{}: invalid pose for {id}",
+            scene.script
+        );
+    }
+    ensure!(
+        changes.highlight.len() <= crate::MAX_HIGHLIGHTS,
+        "{}: highlight can name at most {} entities",
+        scene.script,
+        crate::MAX_HIGHLIGHTS
+    );
+    for id in &changes.highlight {
+        let entity = scene.entities.iter().find(|e| &e.id == id);
+        let entity = entity
+            .with_context(|| format!("{}: unknown entity {id} in highlight", scene.script))?;
+        ensure!(
+            entity.components.can_highlight(),
+            "{}: highlight needs a solid mesh or a coloured box. {id} has neither",
             scene.script
         );
     }

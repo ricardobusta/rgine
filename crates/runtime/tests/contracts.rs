@@ -475,6 +475,42 @@ fn cameras_reject_invalid_settings_and_poses() -> Result<()> {
 }
 
 #[test]
+fn highlight_lists_and_outline_settings_are_checked() -> Result<()> {
+    let start = |outline: &str, list: &str| {
+        let scene = format!(
+            r#"{{"id":"grid","version":1,"script":"grid.rhai",{outline}"entities":[
+                {{"id":"box","position":[0,0,0],"components":{{"bounds":[1,1,1],"color":[9,9,9]}}}},
+                {{"id":"group","position":[0,0,0]}}]}}"#
+        );
+        let script = format!(
+            r#"fn update(s,e) {{
+                if "swap" in e.input.actions {{ return #{{state:#{{grid:true}}, scene:"grid"}}; }}
+                if "grid" in s {{ #{{state:s, highlight:{list}}} }} else {{ #{{state:s}} }}
+            }}"#
+        );
+        let mut game = styled(&scene, &script)?;
+        act(&mut game, "swap")?;
+        Ok::<_, anyhow::Error>(game.frame.highlight.clone())
+    };
+    // The scene needs no settings for the default look.
+    assert_eq!(start("", r#"["box"]"#)?, ["box"]);
+    assert!(start("", "[]")?.is_empty());
+    assert_eq!(start(r#""outline":{"width":4},"#, r#"["box"]"#)?, ["box"]);
+    let long = format!("[{}]", vec![r#""box""#; 65].join(","));
+    for (outline, list, message) in [
+        ("", r#"["door"]"#, "unknown entity door"),
+        ("", r#"["group"]"#, "group has neither"),
+        ("", &long, "at most 64"),
+        (r#""outline":{"width":33},"#, "[]", "width in [0,32]"),
+        (r#""outline":{"color":[2,0,0]},"#, "[]", "in [0,1]"),
+    ] {
+        let error = start(outline, list).expect_err(message);
+        assert!(format!("{error:#}").contains(message), "{error:#}");
+    }
+    Ok(())
+}
+
+#[test]
 fn invalid_draw_commands_cannot_mutate_the_scene() -> Result<()> {
     let mut game = Session::start(fixture()?, 5)?;
     let before = game.snapshot();

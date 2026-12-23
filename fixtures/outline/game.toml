@@ -1,0 +1,14 @@
+version = 1
+name = "Object outline"
+description = "A static box and a moving panel take turns with a screen-space outline."
+entry = "stage"
+actions = []
+
+[scenes]
+stage = "stage.json"
+
+[assets.panel]
+path = "panel.rgm"
+
+[tests]
+turns = "turns.json"

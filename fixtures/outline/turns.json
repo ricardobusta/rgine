@@ -1,0 +1,10 @@
+{
+  "seed": 7,
+  "steps": [
+    {"expect":{"/highlight":["crate"]}},
+    {"expect":{"/highlight":["panel"]}},
+    {"expect":{"/highlight":["crate","panel"]}},
+    {"expect":{"/state/turn":0}},
+    {"expect":{"/highlight":["crate"]}}
+  ]
+}

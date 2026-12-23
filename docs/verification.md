@@ -728,6 +728,12 @@ node tools/test-views.mjs
 
 `rgine profile --render` now draws a pixel-perfect scene at its logical resolution. Earlier versions drew it at 1280 × 720, so their GPU times are not comparable.
 
+## Object outlines
+
+`tools/test-outline.mjs` draws the [outline fixture](../fixtures/outline/stage.rhai) in Chrome on WebGPU and WebGL2. It checks the line around a static box and a moving mesh, that the image returns to its first state when the highlight ends, and that the mask is allocated once. The ignored `outline::` tests of `rgine-render` check exact line positions for static, movable, skinned and cutout meshes, an entity half behind another, the default look, fill, view volumes, a pixel-perfect camera and two cameras. The runtime contract tests cover rejected lists and settings.
+
+On 2026-12-23 these checks passed on Linux with the lavapipe software adapter, through Vulkan and through Chrome's WebGPU and WebGL2. No run on Metal or on a physical GPU has been recorded.
+
 ## Native background loading
 
 `BundlePlayer` reads cook-indexed documents on the caller and moves the digest reader to a bounded native worker. It verifies source hashes, decodes PNG and RGM there, then imports results only after the simulation's full transition budget passes. The `Poll` API lets a native host keep presenting the last committed session while startup or a tick waits. Cancellation drops pending scene changes and staging. A single queue bounds work, and per-batch channels prevent a canceled reply from leaking into a later request. `bundleStreaming` reports source and decoded bytes, worker time, and peak or remaining staging. Existing `bundleReads` totals remain available.

@@ -26,6 +26,8 @@ struct ViewChanges {
     #[serde(default)]
     cameras: std::collections::BTreeMap<String, [f64; 5]>,
     #[serde(default)]
+    highlight: Vec<String>,
+    #[serde(default)]
     sprites: Vec<[i32; 6]>,
     tilemap_offset: Option<[i32; 2]>,
     #[serde(default)]
@@ -77,6 +79,9 @@ pub struct Changes {
     /// Poses of the other cameras by ID.
     #[serde(default)]
     pub cameras: std::collections::BTreeMap<String, [f64; 5]>,
+    /// Entity IDs outlined this tick, with the look of the scene's `outline`.
+    #[serde(default)]
+    pub highlight: Vec<String>,
     pub checkpoint: Option<Value>,
     pub scene: Option<String>,
     pub sound: Option<String>,
@@ -96,6 +101,7 @@ impl Changes {
         [
             ("camera", self.camera.is_some()),
             ("cameras", !self.cameras.is_empty()),
+            ("highlight", !self.highlight.is_empty()),
             ("sprites", !self.sprites.is_empty()),
             ("tilemap_offset", self.tilemap_offset.is_some()),
             ("emit_particles", !self.emit_particles.is_empty()),
@@ -366,6 +372,7 @@ impl Script {
         changes.view_state = Some(result.view);
         changes.camera = result.camera;
         changes.cameras = result.cameras;
+        changes.highlight = result.highlight;
         changes.sprites = result.sprites;
         changes.tilemap_offset = result.tilemap_offset;
         changes.emit_particles = result.emit_particles;
