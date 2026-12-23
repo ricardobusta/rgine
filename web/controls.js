@@ -85,3 +85,16 @@ export function virtualControls(hud, action, activateAudio) {
         }
     };
 }
+
+// A tick consumes one event. Keep only the latest position of each moving
+// contact, so several fingers cannot queue moves faster than ticks consume them.
+export function queuePointer(pointers, pointer) {
+    if (pointer.phase === "move") {
+        const last = pointers.findLastIndex(({id}) => id === pointer.id);
+        if (last >= 0 && pointers[last].phase === "move") {
+            pointers[last] = pointer;
+            return;
+        }
+    }
+    pointers.push(pointer);
+}

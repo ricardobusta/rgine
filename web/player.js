@@ -1,6 +1,6 @@
 import init, { Player } from "./rgine_render.js";
 import {openSaves} from "./saves.js";
-import {validateControls, virtualControls} from "./controls.js";
+import {queuePointer, validateControls, virtualControls} from "./controls.js";
 import {openMedia, plaintextAddress, prepare, transfer} from "./stream.js";
 
 const canvas = document.querySelector("canvas");
@@ -286,7 +286,8 @@ async function start() {
         const decoded = decodedSound(id, !playback);
         const revision = project.revision;
         const buffer = await decoded.buffer;
-        if (playback ? revision !== project.revision : decodedSounds.get(id) !== decoded) return;
+        // A sound may outlive its cache entry, but not a change to its source.
+        if (playback ? revision !== project.revision : project.files[project.assets[id]?.path] !== decoded.hash) return;
         const source = audio.createBufferSource();
         source.buffer = buffer;
         if (playback) {
@@ -499,11 +500,7 @@ async function start() {
                 return;
             }
             const pointer = {phase, id:event.pointerId, x:event.clientX * pointerScale, y:event.clientY * pointerScale};
-            const last = pointers.at(-1);
-            if (phase === "move" && last?.phase === phase && last.id === pointer.id) {
-                pointers.pop();
-            }
-            pointers.push(pointer);
+            queuePointer(pointers, pointer);
         });
     }
 
@@ -514,6 +511,10 @@ async function start() {
             controls.clear();
             held.clear();
             drags.clear();
+            if (scene !== frame.scene) {
+                const owned = new Set(Object.values(frame.assets.owners).flat());
+                for (const id of decodedSounds.keys()) if (!owned.has(id)) decodedSounds.delete(id);
+            }
             scene = frame.scene;
             const changedPresentation = canvasHud !== engineHud;
             canvasHud = engineHud;
@@ -564,7 +565,8 @@ async function start() {
             lastTime += performance.now()-started;
             if (committed) present();
             else clearInput();
-            pointers.length = 0;
+            // Ignore contacts made while loading, but let the game release held ones.
+            pointers.splice(0, pointers.length, ...pointers.filter(({phase}) => phase === "up" || phase === "cancel"));
             actions.clear();
         });
         present();
