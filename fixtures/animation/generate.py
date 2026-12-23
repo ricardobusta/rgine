@@ -22,6 +22,8 @@ scene = dict(version=1,id="stage",script="stage.rhai",fixed_camera=True,spawn=[0
                    skin={"skeleton":"flag","weights":weights})],
     skeletons={"flag":{"joints":[{"id":"tip","parent":"root","translation":[0,.45,0]},{"id":"root"}],
                "clip":{"duration_ticks":60,"loop":True,"tracks":[
-                   {"joint":"tip","translation":[[0,[0,.45,0]],[30,[1,.45,0]],[60,[0,.45,0]]]}]}}})
+                   {"joint":"tip","translation":[[0,[0,.45,0]],[30,[1,.45,0]],[60,[0,.45,0]]]}]},
+               "clips":{"lean":{"duration_ticks":10,"tracks":[
+                   {"joint":"tip","translation":[[0,[0,.45,0]],[10,[-1,.45,0]]]}]}}}})
 (root / "stage.json").write_text(json.dumps(scene, indent=2) + "\n")
 (root / "flag.rgm").write_bytes(vertices)

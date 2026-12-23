@@ -2,7 +2,7 @@ version = 1
 name = "Skinning probe"
 description = "A two-joint mesh with a fixed base and a moving tip."
 entry = "stage"
-actions = []
+actions = ["lean", "wave"]
 
 [scenes]
 stage = "stage.json"
@@ -12,3 +12,4 @@ path = "flag.rgm"
 
 [tests]
 bend = "bend.json"
+lean = "lean.json"

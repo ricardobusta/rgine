@@ -463,17 +463,18 @@ impl Session {
         );
         let mut controls = self.controls.clone();
         controls.resize(&candidate.manifest);
+        let old_scene = &self.project.scenes[&frame.scene];
+        let mut animation = self.simulation.animation.reloaded(old_scene, scene);
         let update = dispatch(
             &candidate,
             &frame,
             "reload",
             (&Input::default(), &controls.rest()),
-            &self.simulation,
+            (&self.simulation, &animation),
             &[],
             &self.log,
         )?;
         ensure!(update.scene.is_none(), "reload requires a scene restart");
-        let old_scene = &self.project.scenes[&frame.scene];
         let replace_particles = scene.particles != old_scene.particles
             || scene.atlas != old_scene.atlas
             || scene.atlas_size != old_scene.atlas_size;
@@ -511,7 +512,7 @@ impl Session {
             .assets
             .reload(&self.project, &candidate, scene, &update)?;
         validate_skin_meshes(scene, &assets)?;
-        let animation = crate::animation::Animation::new(scene, self.simulation.animation.tick);
+        animation.play(scene, &update.animations);
         let replacement_presentation = if scene.presentation_capacity
             != self.project.scenes[&frame.scene].presentation_capacity
         {
@@ -600,6 +601,13 @@ impl Session {
         {
             frame["skeletons"] = poses;
         }
+        if let Some(actors) = self
+            .simulation
+            .animation
+            .actors_snapshot(&self.project.scenes[&self.frame.scene])
+        {
+            frame["animations"] = actors;
+        }
         if let Some(feet) = self
             .simulation
             .animation
@@ -625,6 +633,7 @@ impl Session {
             "blocked":frame.blocked, "state":frame.state, "poses":frame.poses,
             "inactive":frame.inactive_entities, "controls":self.controls,
             "animation":self.simulation.animation.tick,
+            "animations":self.simulation.animation.actors_snapshot(&self.project.scenes[&frame.scene]),
             "tiles":self.tilemap().map(|tiles| tiles.cells()),
         });
         #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
@@ -677,7 +686,7 @@ impl Session {
 
     /// Skinning palette and change key for a specific scene entity.
     pub fn entity_skin_palette(&self, index: usize) -> Option<(u64, &[glam::Mat4])> {
-        self.simulation.animation.feet_palette(index).or_else(|| {
+        self.simulation.animation.entity_palette(index).or_else(|| {
             let skin = self.project.scenes[&self.frame.scene]
                 .entities
                 .get(index)?
@@ -831,7 +840,7 @@ impl Session {
                 &next,
                 "step",
                 (input, &controls),
-                &self.simulation,
+                (&self.simulation, &self.simulation.animation),
                 &service_step.events,
                 &self.log,
             )?;
@@ -937,9 +946,12 @@ impl Session {
                         world.advance(update.physics, !next.suspended, save)?;
                     }
                 }
-                if !next.suspended && !scene.skeletons.is_empty() {
-                    self.simulation.animation.tick += 1;
-                    self.simulation.animation.sample(scene);
+                if !scene.skeletons.is_empty() && (!next.suspended || !update.animations.is_empty())
+                {
+                    if !next.suspended {
+                        self.simulation.animation.advance(scene);
+                    }
+                    self.simulation.animation.play(scene, &update.animations);
                     self.simulation.place_feet(scene, &next);
                 }
                 if let Some(patch) = tile_patch {
@@ -1034,7 +1046,7 @@ fn activate(
         frame,
         "enter",
         (&Input::default(), controls),
-        &simulation,
+        (&simulation, &simulation.animation),
         &[],
         log,
     )?;
@@ -1072,6 +1084,7 @@ fn activate(
     if change.checkpoint.is_some() {
         frame.checkpoint = change.checkpoint;
     }
+    simulation.animation.play(scene, &change.animations);
     simulation.place_feet(scene, frame);
     Ok(simulation)
 }
@@ -1136,7 +1149,7 @@ fn dispatch(
     frame: &Snapshot,
     phase: &str,
     (input, controls): (&Input, &Controls),
-    _simulation: &SceneSimulation,
+    (_simulation, animation): (&SceneSimulation, &crate::animation::Animation),
     service_events: &[crate::ServiceResult],
     log: &ScriptLog,
 ) -> Result<Changes> {
@@ -1148,7 +1161,7 @@ fn dispatch(
     let mut event = json!({"phase":phase,"tick":frame.tick,"seed":frame.seed,"dt":1./TICK_RATE as f64,
         "data":(phase != "step").then_some(&scene.data),
         "target":target,"input":controls,"viewport":frame.viewport,"calendar":frame.calendar,
-        "services":service_events});
+        "services":service_events,"animations":animation.actors_event(scene)});
     #[cfg(feature = "scene-inspector")]
     if let Some(target) = target {
         event["target"]["position"] = json!(frame.scene_position(target));
@@ -1237,6 +1250,13 @@ fn dispatch(
             scene.script
         );
     }
+    ensure!(
+        changes.animations.is_empty() || changes.scene.is_none(),
+        "{}: select animations in the current scene before changing scenes",
+        scene.script
+    );
+    crate::animation::validate_plays(scene, &changes.animations)
+        .with_context(|| scene.script.clone())?;
     for (id, pose) in &changes.poses {
         ensure!(
             scene.entities.iter().any(|e| e.movable && &e.id == id)

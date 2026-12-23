@@ -396,6 +396,147 @@ fn update(s,e) {
         self.write()
         self.invoke("validate", reject="cycle")
 
+    def test_m1_4_clip_blending(self):
+        import json
+        from copy import deepcopy
+
+        source = ROOT / "fixtures/animation"
+        flag = json.loads((source / "stage.json").read_text())["entities"][0]
+        (self.root / "flag.rgm").write_bytes((source / "flag.rgm").read_bytes())
+        self.manifest += '\n[assets.flag]\npath="flag.rgm"\n'
+        self.scene["required"] = ["flag"]
+
+        def hold(x, **extra):
+            return dict(duration_ticks=4, tracks=[
+                dict(joint="tip", translation=[[0, [x, 0, 0]]])], **extra)
+
+        self.scene["skeletons"] = {"flag": {
+            "joints": [{"id": "root"}, {"id": "tip", "parent": "root"}],
+            "clip": hold(0, loop=True),
+            "clips": {"right": hold(8), "up": dict(duration_ticks=4, loop=True, tracks=[
+                dict(joint="tip", translation=[[0, [0, 0, 0]], [4, [0, 4, 0]]]),
+                dict(joint="root", rotation=[[0, [0, 0, 1, 0]]])])},
+        }}
+        first, second = deepcopy(flag), deepcopy(flag)
+        first["id"], second["id"] = "first", "second"
+        self.scene["entities"] = [first, second]
+        # The replay calendar selects one command for each step.
+        commands = {
+            1: '#{first:#{clip:"right", blend_ticks:4}}',
+            2: '#{first:#{clip:"default", blend_ticks:2}}',
+            3: '#{first:#{clip:"right"}}',
+            4: '#{first:#{clip:"right", restart:true, start_tick:3}}',
+            5: '#{second:#{clip:"up", blend_ticks:2, start_tick:2}}',
+        }
+
+        def run(steps):
+            # One step gives [first x, second x, second y].
+            branches = "".join(f"if e.calendar == {key} {{ a = {value}; }}\n"
+                               for key, value in commands.items())
+            self.script = ('fn update(s,e) { let a = #{}; if e.phase == "step" {' + branches + '}\n'
+                           's.seen = e.animations; #{state:s, animations:a} }')
+            self.steps = [dict(input={"calendar": key}, expect={"/scene": "stage"}) for key in steps]
+            return self.replay()
+
+        def tip(snapshot, actor="first"):
+            return snapshot["animations"][actor]["joints"]["tip"]["worldPosition"]
+
+        # A blend starts at the current pose and leaves the other actor alone.
+        for ticks, x in [(1, 0), (2, 2), (3, 4), (5, 8), (6, 8)]:
+            snapshot = run([1] + [0] * (ticks - 1))
+            self.assertAlmostEqual(tip(snapshot)[0], x, places=5)
+            self.assertEqual(tip(snapshot, "second"), [0, 0, 0])
+        self.assertTrue(snapshot["animations"]["first"]["finished"])
+        self.assertEqual(snapshot["state"]["seen"]["first"],
+                         {"clip": "right", "tick": 4, "finished": True, "weight": 1})
+        # An interrupted blend continues from the pose on screen.
+        self.assertAlmostEqual(tip(run([1, 0, 2]))[0], 4, places=5)
+        self.assertAlmostEqual(tip(run([1, 0, 2, 0]))[0], 2, places=5)
+        self.assertAlmostEqual(tip(run([1, 0, 2, 0, 0]))[0], 0, places=5)
+        # Selecting the current clip continues it. A restart is explicit.
+        self.assertEqual(run([3, 3, 3])["animations"]["first"]["tick"], 2)
+        self.assertEqual(run([3, 0, 4])["animations"]["first"]["tick"], 3)
+        # Rotations blend too, and a zero blend switches in the same tick.
+        self.assertEqual(tip(run([3]))[0], 8)
+        half = run([5, 0])["animations"]["second"]
+        self.assertEqual((half["tick"], half["weight"]), (3, 0.5))
+        # The tip is halfway to 3 and the root is halfway to 180 degrees.
+        self.assertAlmostEqual(half["joints"]["tip"]["worldPosition"][0], -1.5, places=5)
+        self.assertAlmostEqual(half["joints"]["tip"]["worldPosition"][1], 0, places=5)
+        cooked = self.invoke("test", "--scenario", "probe", "--target", "web")["snapshot"]
+        self.assertEqual(cooked["animations"]["second"], half)
+
+        for command, message in [
+            ('#{nobody:#{clip:"right"}}', "unknown skinned entity nobody"),
+            ('#{first:#{clip:"left"}}', "unknown clip left"),
+            ('#{first:#{clip:"right", start_tick:5}}', "past the end"),
+            ('#{first:#{clip:"right", speed:2}}', "speed"),
+        ]:
+            commands[6] = command
+            self.steps = []
+            with self.assertRaises(AssertionError) as failure:
+                run([6])
+            self.assertIn(message, str(failure.exception))
+        clips = self.scene["skeletons"]["flag"]["clips"]
+        clips["default"] = hold(1)
+        self.write()
+        self.invoke("validate", reject="reserved")
+        del clips["default"]
+        clips["up"]["tracks"][0]["joint"] = "nose"
+        self.write()
+        self.invoke("validate", reject="unknown animated joint nose")
+
+    def test_m1_4_clip_foot_contacts(self):
+        import json
+
+        source = ROOT / "fixtures/animation"
+        actor = json.loads((source / "stage.json").read_text())["entities"][0]
+        (self.root / "flag.rgm").write_bytes((source / "flag.rgm").read_bytes())
+        self.manifest += '\n[assets.flag]\npath="flag.rgm"\n'
+        self.scene["required"] = ["flag"]
+        for links in actor["skin"]["weights"]:
+            for link in links:
+                link["joint"] = {"root": "hip", "tip": "foot"}[link["joint"]]
+        chain = dict(id="leg", hip="hip", knee="knee", foot="foot", pole=[0, 0, 1],
+                     probe_above=0.9, probe_below=1.2, sole_offset=0.05,
+                     clip_weight_keys={"swing": [[0, 0.0]]})
+        actor.update(id="actor", foot_ik=[chain])
+        self.scene["entities"] = [actor]
+        self.scene["skeletons"] = {"flag": {
+            "joints": [
+                {"id": "hip", "translation": [0, 1.6, 0]},
+                {"id": "knee", "parent": "hip", "translation": [0, -0.75, 0.18]},
+                {"id": "foot", "parent": "knee", "translation": [0, -0.75, -0.18]},
+            ],
+            "clip": {"duration_ticks": 1},
+            "clips": {"swing": {"duration_ticks": 1}, "stand": {"duration_ticks": 1}},
+        }}
+        self.scene["physics"] = dict(dimension="3d", gravity=[0, -9.81, 0], bodies={
+            "step": dict(desc=dict(body_type="fixed", position=[0, 0.1, 0],
+                                   shape=dict(kind="box", half_extents=[1, 0.25, 1])))})
+        self.script = '''fn update(s,e) {
+            let a = #{};
+            if "begin" in e.input.actions { a.actor = #{clip:"swing", blend_ticks:2}; }
+            if "retry" in e.input.actions { a.actor = #{clip:"stand"}; }
+            #{state:s, animations:a}
+        }'''
+        leg = "/footIk/actor/leg/grounded"
+        self.steps = []
+        # The clip releases the foot over the blend, then the next one plants it.
+        for step, height in [
+            (dict(expect={leg: True}), 0.4),
+            (dict(input={"actions": ["begin"]}, expect={leg: True}), 0.4),
+            (dict(expect={leg: True}), 0.25),
+            (dict(expect={leg: False}), 0.1),
+            (dict(input={"actions": ["retry"]}, expect={leg: True}), 0.4),
+        ]:
+            self.steps.append(step)
+            foot = self.replay()["footIk"]["actor"]["leg"]["foot"]
+            self.assertAlmostEqual(foot[1], height, places=5)
+        chain["clip_weight_keys"] = {"jump": [[0, 0.0]]}
+        self.write()
+        self.invoke("validate", reject="unknown foot IK clip jump")
+
     def test_m2_2_triangle_mesh_collision(self):
         mesh = dict(kind="trimesh", vertices=[[-4, 0, -4], [4, 0, -4], [4, 0, 4], [-4, 0, 4]],
                     triangles=[[0, 2, 1], [0, 3, 2]])

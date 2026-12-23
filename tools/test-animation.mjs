@@ -23,8 +23,8 @@ try {
             const canvas = document.querySelector("canvas");
             const game = await prepare(pack, pack.stream.bootstrap, () => {},
                 (files, index, decoded) => Player.start(canvas, files, 15, gl, index, false, decoded));
-            window.advance = ticks => {
-                for (let i = 0; i < ticks; i++) game.step("{}");
+            window.advance = (ticks, input = {}) => {
+                for (let i = 0; i < ticks; i++) game.step(JSON.stringify(input));
                 game.draw(canvas.width, canvas.height);
                 return JSON.parse(game.render_stats()).skinUploadBytes;
             };
@@ -57,13 +57,21 @@ try {
         assert.equal(await page.evaluate(() => window.advance(0)), 0);
         await page.evaluate(() => window.advance(30));
         const loop = await landmarks();
+        await page.evaluate(() => window.advance(1, {actions:["lean"]}));
+        assert.equal(await page.evaluate(() => window.advance(5)), 12 * 36);
+        const blended = await landmarks();
+        await page.evaluate(() => window.advance(5));
+        const lean = await landmarks();
+        assert.equal(await page.evaluate(() => window.advance(5)), 0, "a held clip must not upload");
         assert(before.red > 50 && before.blue > 100, JSON.stringify(before));
         assert(bent.x > before.x + 35, JSON.stringify({before,bent}));
         assert.equal(bent.red, before.red, "root geometry must stay fixed");
         assert.deepEqual(loop, before);
+        assert(lean.x < blended.x - 10 && blended.x < before.x - 5, JSON.stringify({before,blended,lean}));
+        assert.equal(lean.red, before.red, "root geometry must stay fixed");
         assert.deepEqual(errors, []);
         await page.close();
-        console.log(backend, "skinned mesh bends, retains its base, and loops");
+        console.log(backend, "skinned mesh bends, retains its base, loops, and blends to another clip");
     }
 } finally {
     await browser?.close();

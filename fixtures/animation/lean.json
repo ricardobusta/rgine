@@ -1,0 +1,12 @@
+{
+  "seed": 15,
+  "steps": [
+    {"ticks":30,"expect":{"/animations/flag/clip":"default","/animations/flag/tick":30,"/animations/flag/weight":1.0}},
+    {"input":{"actions":["lean"]},"expect":{"/animations/flag/clip":"lean","/animations/flag/tick":0,"/animations/flag/weight":0.0}},
+    {"ticks":5,"expect":{"/animations/flag/tick":5,"/animations/flag/weight":0.5,"/animations/flag/finished":false}},
+    {"input":{"lifecycle":"suspend"},"ticks":3,"expect":{"/animations/flag/tick":5,"/animations/flag/weight":0.5}},
+    {"input":{"lifecycle":"resume"},"ticks":5,"expect":{"/animations/flag/finished":true,"/animations/flag/weight":1.0,"/animations/flag/joints/tip/worldPosition/0":-1.0,"/skeletons/flag/tick":41}},
+    {"input":{"actions":["wave"]},"expect":{"/animations/flag/joints/tip/worldPosition/0":-1.0}},
+    {"ticks":30,"expect":{"/animations/flag/clip":"default","/animations/flag/tick":30,"/animations/flag/joints/tip/worldPosition/0":1.0}}
+  ]
+}

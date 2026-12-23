@@ -1,5 +1,5 @@
 {
-  "fixtures/animation": {"bend": 5},
+  "fixtures/animation": {"bend": 5, "lean": 19},
   "fixtures/lod": {"distances": 5},
   "fixtures/contracts": {
     "reflow": 10,

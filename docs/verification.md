@@ -217,7 +217,13 @@ rejection, and verifies that expired cues release the slot. See the
 The [animation fixture](../fixtures/animation/bend.json) exercises joint
 inheritance, suspension and clip looping. The [packaged browser test](../tools/test-animation.mjs)
 tracks the colored tip through deformation and checks that the fixed base
-stays in place. It also checks the vertex upload size and confirms that
+stays in place. It then blends to a second clip and checks an intermediate pose,
+the held end pose and that the held pose performs no skin upload. The
+[blend replay](../fixtures/animation/lean.json) checks clip ticks and weights
+through suspension. Acceptance cases cover interrupted blends, two entities on
+one skeleton, rejected selections and foot contacts per clip. The blend passed in
+Chrome on WebGL2 on Linux. Its WebGPU run is pending because that machine has
+no WebGPU adapter. The browser test also checks the vertex upload size and confirms that
 redrawing an unchanged pose performs no skin upload. Native unit coverage
 checks bind pose, quaternion interpolation, hierarchy and weighted vertices.
 An Apple M3 Max Metal release profile of the same scene at 1280 × 720

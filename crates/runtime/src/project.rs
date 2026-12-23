@@ -586,6 +586,7 @@ pub fn schemas() -> Value {
         "inputSettings": schema_for!(crate::InputSettings),
         "serviceRequest": schema_for!(crate::ServiceRequest),
         "serviceResult": schema_for!(crate::ServiceResult),
+        "clipPlay": schema_for!(crate::ClipPlay),
         "entityActivation": schema_for!(std::collections::BTreeMap<String, bool>),
         "presentationCue": schema_for!(crate::presentation_pool::PresentationCue),
         "audioCue": schema_for!(crate::AudioCue),

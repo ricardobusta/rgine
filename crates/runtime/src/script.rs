@@ -66,6 +66,9 @@ pub struct Changes {
     pub emit_particles: Vec<crate::ParticleBurst>,
     #[serde(default)]
     pub poses: std::collections::BTreeMap<String, [f64; 4]>,
+    /// Clip selections by entity ID. Entities left out keep their clip.
+    #[serde(default)]
+    pub animations: std::collections::BTreeMap<String, crate::ClipPlay>,
     #[serde(default)]
     pub active: std::collections::BTreeMap<String, bool>,
     pub camera: Option<[f64; 5]>,

@@ -45,7 +45,7 @@ cases and platform gates.
 | Simulation and physics | `Session::step`, Rhai `update`, `scene.physics`, and CLI `test` or MCP `test_run` | Long-running checkpoint cost, device replay equivalence, and broader collider assets |
 | Input and UI | `input` and `localization` in `game.toml`, replay `Input`, HTML HUD bindings, `crates/runtime/src/input_map.rs` for devices and mappings, and a controls menu in browser and native players | Packaged fonts, and physical touch/controller coverage |
 | 2D and effects | Scene sprite atlas, tilemap, lighting and particles, Rhai tile edits and `emit_particles`, and staged CLI/MCP scene edits | Effect timing and GPU memory budgets, then authored GPU emitters with a portable fallback |
-| 3D and animation | Scene cameras and lights, mesh and LOD components, skeleton/clip/skin assets, and `foot_ik` | Clip blending and GPU skinning, scalable visibility and residency, and pilot-driven lighting and post-processing passes |
+| 3D and animation | Scene cameras and lights, mesh and LOD components, skeleton/clip/skin assets with [clip blending](#clip-selection-and-blending), and `foot_ik` | GPU skinning, scalable visibility and residency, and pilot-driven lighting and post-processing passes |
 | Audio | Manifest `audio_cues`, Rhai `sound` and spatial cue payloads, native PCM mixer and live spatial voice updates | Physical playback and compressed streaming |
 | Content and migration | Explicit manifest assets and leases, CLI `import`/`cook`, and MCP `assets` and `asset_cook` | Broader skeletal and material conversion, additional source adapter coverage, and high-volume cooking |
 | Saves and platform services | Versioned SQLite and IndexedDB checkpoint slots and `services` capabilities, with an isolated fake reward provider | Installed native data upgrades and game-selected SDK providers |
@@ -287,7 +287,7 @@ A scene script can define `view(state, view, event)` beside `update(state, event
 | --- | --- | --- |
 | Holds | The match, equal for every player | What one screen shows and plays |
 | Reads | `state`, controls, scene data, seed, tick, saves, physics and services | The new `state`, and its own `view` map from the last tick. The event adds `viewport`, `calendar`, `target`, `locale`, `local_player`, `input.pointers` and `input.touch` |
-| Returns | `state`, `poses`, `active`, `tiles`, `physics`, `scene`, `checkpoint`, asset leases and services | `view`, `camera`, `sprites`, `tilemap_offset`, `emit_particles`, `present`, `sound` and `spatial_sound` |
+| Returns | `state`, `poses`, `animations`, `active`, `tiles`, `physics`, `scene`, `checkpoint`, asset leases and services | `view`, `camera`, `sprites`, `tilemap_offset`, `emit_particles`, `present`, `sound` and `spatial_sound` |
 
 - `update` runs first. An attempt to read a screen value there, or to return a camera or sound from it, is a script error.
 - `view` receives a copy of the state. Changing the copy has no effect, and returning `state` is an error. To play a sound when the score changes, keep the last shown score in the `view` map and compare.
@@ -1340,7 +1340,7 @@ and on-demand residency remain open.
 Declare `skeletons` by ID in a scene. Each skeleton contains a list of joints
 with stable IDs, optional parents, and local bind translations and rotations.
 Rotations use `[x,y,z,w]` quaternions. Joint declarations can appear in any
-order. Each skeleton has one clip with a duration in simulation ticks, an
+order. Each skeleton has a `clip` with a duration in simulation ticks, an
 optional `loop` flag and tracks keyed by joint name. Tracks contain
 `[tick,value]` keys for translation and rotation. Sampling uses linear
 translation and spherical quaternion interpolation. Missing channels use
@@ -1360,8 +1360,51 @@ Snapshots expose joint positions in rig space and sample ticks under
 `skeletons`. The entity pose is applied separately by the renderer.
 
 The original [animation fixture](../fixtures/animation/stage.json) exercises
-joint inheritance and weighted deformation. Clip switching, blending,
+joint inheritance, weighted deformation and a blend between two clips.
 glTF skin import and a GPU path remain open.
+
+#### Clip selection and blending
+
+A skeleton can declare up to 64 more clips by name under `clips`. They use the
+format of `clip` and share its limit of 16,384 keys. Each skinned entity of
+that skeleton then has its own clip and clock, even when several entities share
+the skeleton. It starts with `clip`, which scripts select as `default`.
+
+```rhai
+#{state: state, animations: #{hero: #{clip: "run", blend_ticks: 8}}}
+```
+
+`update` returns `animations`, a map from entity ID to a selection:
+
+| Field | Meaning |
+| --- | --- |
+| `clip` | A name from `clips`, or `default` |
+| `blend_ticks` | Ticks to blend from the current pose. The default of 0 switches at once |
+| `start_tick` | Clip tick to start at, up to its duration. The default is 0 |
+| `restart` | Start again even if the clip is already selected |
+
+- An entity left out keeps its clip. Selecting the current clip again changes
+  nothing without `restart`, so a script can return its selection on every tick.
+- The new clip shows its start tick in the frame that selects it. With a blend,
+  that frame still shows the old pose. The new clip has full weight after
+  `blend_ticks` more ticks.
+- The old clip keeps playing during a blend. A new selection during a blend
+  starts from the pose on screen, so the motion has no jump.
+- `event.animations[id]` holds `clip`, `tick`, `finished` and `weight` from the
+  end of the previous tick. `finished` is true once a clip without `loop`
+  reaches its end. `weight` is the share of the selected clip and is 1 outside
+  a blend. Entities whose skeleton has no `clips` are absent. Snapshots add the
+  joint positions in rig space under `animations`.
+- Selections work on `enter`, `step` and `reload`, and pause with the
+  simulation. An unknown entity or clip rejects the tick, as does a selection
+  in the tick that leaves the scene.
+- A compatible reload keeps clips, clocks and blends. An entity whose clip was
+  removed returns to `default`.
+
+`skeletons` in the snapshot always shows `clip` on the scene clock, without
+selections. Saves do not include selections, so select the clip again on `enter`.
+Playback speed, weighted mixes of clips that stay active, joint masks and root
+motion remain open.
 
 #### Foot placement
 
@@ -1389,7 +1432,10 @@ triangles, slopes and stairs. It preserves both segment lengths, clamps
 unreachable targets, and keeps the sampled ankle orientation. `weight`
 defaults to 1 and can be set to 0 to preserve the authored animation.
 Optional `weight_keys` multiply that weight at clip ticks so a swinging foot
-can release contact. A missing ground hit keeps the sampled pose. Each
+can release contact. They apply to the skeleton's `clip`. Give other clips their
+own keys with `clip_weight_keys`, such as `{"run": [[0, 1], [6, 0]]}`. A clip
+without keys has weight 1, and a blend between clips also blends their weights.
+A missing ground hit keeps the sampled pose. Each
 actor gets its own solved palette even when it shares a rig with other
 actors.
 

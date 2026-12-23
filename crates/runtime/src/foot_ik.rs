@@ -1,10 +1,10 @@
 //! Two-bone placement against bounded downward ground probes.
-use crate::animation::Rig;
+use crate::animation::{DEFAULT_CLIP, Rig, sample_weight};
 use anyhow::{Context, Result, ensure};
 use glam::{Mat4, Quat, Vec3};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -22,6 +22,21 @@ pub struct FootIk {
     pub weight: f32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub weight_keys: Vec<(u32, f32)>,
+    /// The same as `weight_keys` for the skeleton's named `clips`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub clip_weight_keys: BTreeMap<String, Vec<(u32, f32)>>,
+}
+
+impl FootIk {
+    /// Contact weight from the keys of one clip. A clip without keys gives 1.
+    pub(crate) fn clip_weight(&self, clip: &str, tick: u32) -> f32 {
+        let keys = if clip == DEFAULT_CLIP {
+            Some(&self.weight_keys)
+        } else {
+            self.clip_weight_keys.get(clip)
+        };
+        keys.map_or(1., |keys| sample_weight(keys, tick))
+    }
 }
 
 fn full_weight() -> f32 {
@@ -96,18 +111,21 @@ pub(crate) fn compile(
             (0.0..=1.0).contains(&settings.weight),
             "invalid foot IK weight"
         );
-        ensure!(
-            settings.weight_keys.len() <= 256,
-            "too many foot IK weight keys"
-        );
-        crate::animation::validate_keys(
-            &settings.weight_keys,
-            skeleton.clip.duration_ticks,
-            |weight| {
+        let validate = |keys: &[(u32, f32)], duration| {
+            ensure!(keys.len() <= 256, "too many foot IK weight keys");
+            crate::animation::validate_keys(keys, duration, |weight| {
                 ensure!((0.0..=1.0).contains(weight), "invalid foot IK key weight");
                 Ok(())
-            },
-        )?;
+            })
+        };
+        validate(&settings.weight_keys, skeleton.clip.duration_ticks)?;
+        for (name, keys) in &settings.clip_weight_keys {
+            let clip = skeleton
+                .clips
+                .get(name)
+                .with_context(|| format!("unknown foot IK clip {name}"))?;
+            validate(keys, clip.duration_ticks)?;
+        }
         chains.push(Chain {
             joints,
             settings: settings.clone(),

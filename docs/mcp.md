@@ -49,6 +49,10 @@ configuration or pass null to remove it. Use `preview_snapshot` or
 `test_run` to inspect `particlePool` and `particleFirst`. `profile_run`
 reports sampled occupancy and overflow after the warmup.
 
+For [clip blending](architecture.md#clip-selection-and-blending), inspect
+`scene.skeletons` and the `clipPlay` schema. Read the selected clip, tick and
+blend weight of each entity in `animations` of a preview or test snapshot.
+
 For [scene physics](architecture.md#physics-module-contract), inspect `scene` and
 `physicsCommands` in the schemas resource. The capabilities resource includes
 `physics.buildWeb` for the current scene set. Read `physics.bodies`,

@@ -40,7 +40,7 @@ mod session;
 mod spatial_audio;
 mod tilemap;
 
-pub use animation::{Clip, Influence, Joint, Skeleton, Skin, Track, VertexWeights};
+pub use animation::{Clip, ClipPlay, Influence, Joint, Skeleton, Skin, Track, VertexWeights};
 pub use assets::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use audio::*;

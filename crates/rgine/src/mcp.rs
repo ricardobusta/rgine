@@ -164,6 +164,8 @@ impl Server {
                         "separateSession":true,"pollIntervalMs":100}},
                 "scripts":"rhai",
                 "entityActivation":{"scriptField":"active","snapshotField":"inactiveEntities"},
+                "animationClips":{"sceneField":"skeletons.ID.clips","scriptField":"animations",
+                    "eventField":"animations","snapshotField":"animations"},
                 "audioCues":{"manifestField":"audio_cues","scriptField":"sound",
                     "snapshotFields":["sound","soundPlayback"]},
                 "services":project.manifest.services,

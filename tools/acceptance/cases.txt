@@ -16,6 +16,8 @@ gpu m1_4_pixel_capture_hud
 native-ios-sim m1_4_ios_safe_area_viewport
 native-ios-sim m1_4_ios_pixel_grid_hud
 quick m1_4_skeletal_sampling
+quick m1_4_clip_blending
+quick m1_4_clip_foot_contacts
 web m1_5_rejected_payload_survives_restart
 web m1_5_newer_checkpoint_survives_restart
 web m1_5_checkpoint_upgraded_during_play_survives_restart

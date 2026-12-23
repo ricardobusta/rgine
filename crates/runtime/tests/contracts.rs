@@ -399,6 +399,64 @@ fn act(game: &mut Session, action: &str) -> Result<()> {
 }
 
 #[test]
+fn clip_selection_survives_reload_and_rejected_ticks() -> Result<()> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/animation");
+    let load = |from: &str, to: &str| {
+        Project::read(|path| {
+            let bytes = fs::read(root.join(path))?;
+            Ok(if path.ends_with(".rgm") {
+                bytes
+            } else {
+                String::from_utf8(bytes)?.replace(from, to).into_bytes()
+            })
+        })
+    };
+    let mut game = Session::start(load("", "")?, 1)?;
+    act(&mut game, "lean")?;
+    for _ in 0..5 {
+        game.step(&Input::default())?;
+    }
+    let before = game.snapshot();
+    assert_eq!(before["animations"]["flag"]["weight"], 0.5);
+    let mut other = Session::start(load("", "")?, 1)?;
+    for _ in 0..6 {
+        other.step(&Input::default())?;
+    }
+    assert_ne!(game.shared_state(), other.shared_state());
+
+    // The pose that an interrupted blend starts from survives a reload.
+    act(&mut game, "wave")?;
+    let before = game.snapshot();
+    let (_, palette) = game.entity_skin_palette(0).unwrap();
+    let palette = palette.to_vec();
+    game.reload(load("\"seed\"", "\"seed\"")?)?;
+    assert_eq!(before["animations"], game.snapshot()["animations"]);
+    assert_eq!(game.entity_skin_palette(0).unwrap().1, palette);
+
+    act(&mut game, "lean")?;
+    let before = game.snapshot();
+    let invalid = load("clip:\"default\"", "clip:\"missing\"")?;
+    game.reload(invalid)?;
+    assert!(act(&mut game, "wave").is_err());
+    assert_eq!(before["animations"], game.snapshot()["animations"]);
+
+    // Without the selected clip, the entity returns to the default one.
+    game.reload(load("\"lean\": {", "\"tilt\": {")?)?;
+    let after = game.snapshot();
+    assert_eq!(after["animations"]["flag"]["clip"], "default");
+    assert_eq!(
+        after["animations"]["flag"]["tick"],
+        after["skeletons"]["flag"]["tick"]
+    );
+    // Adding a clip keeps the selection.
+    game.reload(load(
+        "\"clips\": {",
+        "\"clips\": {\"extra\": {\"duration_ticks\": 1},",
+    )?)?;
+    game.step(&Input::default())
+}
+
+#[test]
 fn script_ownership_is_atomic_and_bounded_across_transitions() -> Result<()> {
     let mut game = Session::start(lease_fixture(100)?, 1)?;
     for cycle in 0..100 {
