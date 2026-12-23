@@ -6,17 +6,48 @@ Status **Draft for interview** · A requirement comes from the project brief. A 
 
 - **AI-first development.** Use agents to build the engine and make agent-driven game development a supported workflow. A game exposes its conventions, scenes, module APIs, tests, and build targets through MCP. Engine interfaces should favor explicit schemas, examples, actionable diagnostics, and small changes that an agent or human can review.
 - **Fast gameplay iteration.** Developers can change scripts, UI, and common scene properties during a running preview. The workflow can inspect live state, advance the simulation, replay inputs, and capture visual evidence. Engine changes can use the same CLI and automated verification.
+- **Loud failures in development.** Treat this as a core engine behavior for the engine and its games. During development a failure crashes the game and produces readable logs, so errors cannot go unnoticed. "Loud" means impossible to miss, not audible. Never handle an error silently.
+- **Graceful failures in release.** Release builds still track failures, and show the player an error message instead of closing without explanation. [Failure handling](architecture.md#failure-handling).
+- **Error window.** On desktop, mobile and web, capture errors in logs and show them in a window the user can dismiss. Dismissing it resumes the game, which suits an isolated failure. If the failure persists, the window appears again. Its text can be copied to find the cause. Release builds may lack code metadata and should still identify the error as far as possible.
+- **Performance before logging.** Game performance comes first. Logging must not add noticeable overhead.
 - **Efficient and composable runtime.** Favor a Rust core, GPU backends appropriate to each target, and explicit CPU, GPU, memory, and package-size measurements. Games select the modules and quality profiles they ship. Plan for simple casual games and high-end 3D production workloads on the same project model.
 - **Separate engine and game repositories.** A project pins the engine by canonical repository plus full Git commit ID. For development, the engine and game can be sibling checkouts, with Codex connected to the engine MCP server for that explicit project path. Machine-local checkout paths stay out of the portable project; exported games bundle their selected runtime and modules.
 - **Commercial-friendly open source.** Prefer open-source dependencies under permissive licenses that allow commercial use and modification without requiring games or downstream changes to adopt a free-software license. Keep license metadata and required notices with each shipped target.
 - **Cross-platform exports.** Target Windows, macOS, Linux, Android, iOS, and web. Validate practical device and browser coverage. Allow each target profile to declare capabilities, asset formats, and budgets.
 - **Web distribution.** Produce a self-contained HTML5 ZIP that can be uploaded to itch.io and played in the browser, with relative asset paths, a root `index.html`, capability fallbacks, and a tested startup path.
+- **itch.io first on web.** Treat itch.io as the foremost web publishing destination.
+- **Consoles.** Support game consoles in addition to desktop, mobile and web. No console target exists yet. [Approach](architecture.md#closed-platforms).
+- **2D and 3D range.** Support games from 2D pixel art with a pixel-perfect camera to realistic 3D with global illumination and sophisticated shaders. [Tiers](architecture.md#rendering-tiers).
+- **Local play.** Support local games played with mouse, keyboard and controllers.
+- **Global and per-player input.** Let a game read input from all players together, for example to control menus, and read each player separately, so each controller drives its own elements in a local multiplayer game.
+- **Virtual controller.** Let each game define what each input does and map those inputs to real devices such as a joystick or keyboard. Support at least two remapping styles. The "PC" style can map any input to any key or button. The "console" style supports one or more specific controllers and lets the player swap inputs between positions. [Contract](architecture.md#virtual-controller-and-remapping).
+- **Online multiplayer.** Support online games over peer-to-peer connections and with dedicated servers. Implementation is [deferred until a game needs it](#deferred-until-a-game-needs-them). [Groundwork](architecture.md#players-and-online-readiness).
 - **Game systems.** Grow support for 2D and 3D rendering, lighting, input, UI, physics, audio, animation, effects, save data, and production content workflows. Provide optional engine-managed adapters for services such as Steamworks and mobile ads.
 - **Scene and UI authoring.** Make scene composition easy to write, inspect, and live-preview. Use HTML and CSS concepts and source syntax for UI so agents can reuse familiar authoring patterns. Scenes declare required and streamed assets, lighting, and scene composition.
 - **Predictable asset lifetime.** Release unused scene and dynamically loaded assets automatically. Make intentional retention explicit, inspectable, and subject to memory budgets.
+- **No garbage collection.** Engine and game code run without a tracing garbage collector. The browser's own collector for host JavaScript is outside the engine's control.
+- **No leaks.** Memory and loaded resources must not leak. Release resources when they are no longer used, and allow longer retention to optimize loading flows. [Rules](architecture.md#memory-rules).
 - **Local generated data.** Keep imported/cooked caches, temporary files, profiles, logs, captures, and builds in a per-game ignored `.rgine/` workspace. Preserve originals and all settings needed to regenerate those outputs in version control.
 - **Build protection.** Make shipped code and data harder to inspect through platform-appropriate stripping, obfuscation, and selective encryption, while documenting that client builds cannot be made impossible to reverse engineer.
 - **Migration.** Import standard asset formats and build versioned routes from Unity, Godot, and Unreal. Use AI to assist mapping and rewriting project-specific behavior, with conversion reports and tests that show what survived the port.
+
+### Accepted decisions
+
+- **Consoles.** Define the platform interfaces now. Port to each console after an agreement with its vendor, with platform SDK code in private repositories. [Contract](architecture.md#closed-platforms).
+- **Global illumination.** Use precomputed lighting on web and mobile, and dynamic global illumination on desktop and consoles. [Tiers](architecture.md#rendering-tiers).
+- **Material shaders.** Games can supply their own material shaders. The engine still owns render passes, and user-scriptable render pipelines stay out of scope.
+- **Native game modules.** Games can use Rust modules in addition to scripts. [Contract](architecture.md#native-game-modules).
+- **Players and match state.** Key input by player and separate shared match state from what belongs to each screen. [Contract](architecture.md#players-and-online-readiness).
+- **Failures and logs.** Follow the [failure handling contract](architecture.md#failure-handling). Rejected live edits show the error window and keep the last working version. Release logs stay on the device unless the game enables sending and the player consents.
+- **Memory.** Set asset limits per platform, end conditions for retained assets and protection from script reference cycles, and run a 30-minute leak test. [Rules](architecture.md#memory-rules).
+- **Sprites.** Support rotation, scale, flip, tint, opacity and multiple atlases per scene. [Contract](architecture.md#sprite-contract).
+- **Realistic materials.** Support smooth normals, normal maps, multiple PBR materials per scene, HDR with tone mapping and shadows for local lights. [Contract](architecture.md#realistic-materials).
+- **itch.io acceptance.** Count a web feature as complete only after it runs in a hosted itch.io draft on WebGPU and the WebGL2 fallback. Reject packages that contain a file above 200 MB.
+
+### Open requirement details
+
+- Choose which console families to support and in what order.
+- Review the [adopted input defaults](architecture.md#virtual-controller-and-remapping), which can still change.
 
 ## Standalone engine sample
 
@@ -96,6 +127,8 @@ features.
   state synchronization, prediction and rollback, dedicated and listen servers,
   peer hosting, lobbies, matchmaking, leaderboards, and voice chat. Use an online
   game to define the first transport, authority model and determinism targets.
+  Both peer-to-peer and dedicated-server play are required capabilities once this
+  work starts. The first game chooses which one ships first.
 
 ### Build and debug tooling
 

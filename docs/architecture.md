@@ -188,6 +188,84 @@ Only remove generated workspace data while the project is not building or editin
 - Hot reload compiles and validates the candidate script, UI, or data revision before activation. Transfer versioned, serializable script instance state at a safe boundary. A failed validation or state migration keeps the previous live revision and reports the failing location. Structural changes can request a scene restart with a clear diagnostic. Keep per-session applied revisions and distinguish the last valid preview from current source files.
 - The runner can pause, advance a fixed number of ticks, inject input, and export a bounded view of state. Preview and headless test runners execute the same gameplay schedule. Include test controls in development runners and bundle gameplay scripts with the normal runtime bindings for release builds.
 
+### Players and online readiness
+
+Online play is [deferred](design.md#deferred-until-a-game-needs-them). Today a tick accepts one `Input` with a single set of actions, movement and look values. The browser player reads controllers and merges them into that input. Native players bind keyboard and pointer input and do not read controllers.
+
+**Accepted, not implemented.** Settle these two contracts before more games and replays depend on the current format:
+
+- Key each tick's input by a stable player ID, with one player as the default. Local devices, replays, peers and servers then supply [virtual controller](#virtual-controller-and-remapping) values through the same path. A global view combines all players.
+- Separate shared simulation state from per-player presentation, including viewport, camera, locale and audio. Shared outcomes must not depend on one device's screen or clock.
+
+These choices can wait for the first online game:
+
+- Transport. Browser games need WebRTC for peer connections and WebSocket or WebTransport for servers. Peer connections also need a signaling service, and some need a relay. itch.io's HTML5 hosting serves the game files, so these services run elsewhere.
+- Authority model, matchmaking and server hosting. The headless runtime is the starting point for a dedicated server build.
+- State capture for prediction and rollback. Physics restore currently replays commands from scene entry, which suits saves and is too slow to repeat every frame in long scenes.
+
+### Failure handling
+
+[Development builds fail loudly and release builds fail gracefully](design.md#requirements). The engine does not meet this requirement yet. Players do not change their failure behavior between development and release builds. These paths hide or lose errors today:
+
+- The script host discards Rhai `print` and `debug` output.
+- Reading a missing property of a script map returns an empty value. A misspelled state key therefore passes unnoticed. The host does not enable Rhai's check for this.
+- A HUD `data-bind` key missing from scene state displays empty text in the browser.
+- Native players ignore undeclared actions and drop pointer events when their queue is full.
+- Full particle and presentation pools drop entries. Profiles count them, but play does not report them.
+- Native audio failures print one line to standard error and play continues. Browser save failures show a small notice and a console warning.
+- Native players have no log file, panic hook or error window. A fatal error prints to standard error and closes the game.
+- The browser player shows the raw error text in every build. It installs no panic hook, so a Rust panic loses its message.
+
+**Accepted, not implemented.** Classify each failure, then apply the build mode:
+
+| Failure | Development | Release |
+| --- | --- | --- |
+| Defect, such as a script error, missing asset or invalid state | Stop the simulation and open the error window | Stop the simulation and open the error window with a plain message and copyable details |
+| Rust panic or lost graphics device | Same as a defect, but resuming may be unavailable | Same as a defect, but resuming may be unavailable |
+| Dropped work, such as a full pool or queue | Same as a defect, unless the project marks that pool as allowed to overflow | Count it, log it with a rate limit and continue |
+| Environment condition, such as no audio device or denied storage | Log it and show a visible warning | Use the documented fallback and tell the player when it affects them, such as unsaved progress |
+| Rejected live edit | Open the error window over the preview while the last working revision stays loaded | Not applicable |
+
+#### After the error window is dismissed
+
+Dismissing the window resumes the game in development and release builds. This is a [requirement](design.md#requirements).
+
+- **Resume point.** Play resumes from the last committed tick, because a failed tick does not commit. The failed update is tried again and is never skipped silently.
+- **Repeated failure.** If the failure persists, the window returns. A repeat of the same error reuses one window and shows a count, so a failure on every frame does not stack windows.
+- **Way out.** Restart and quit are available every time the window is open, and closing the application always works. Input goes to the window while it is open.
+- **No safe state.** After a Rust panic or a graphics device that cannot be recreated, resuming is unavailable and the window explains why. Restart and quit remain.
+- **Rejected live edit.** Play continues on the last working revision, with a visible marker until the edit is fixed.
+- **Development record.** Every dismissed error stays in the log and in a visible error count. Quitting after a defect returns a nonzero exit code.
+- **Headless runs.** Tests, CLI and MCP runs open no window. They write the log and fail immediately with a nonzero exit code or a structured error.
+
+The window does not depend on game scripts, assets or the HUD. Native players fall back to a system dialog if the renderer failed. A crash that kills the process cannot show a window, so the next launch offers the saved log. An error never overwrites the last valid save.
+
+#### Finding the cause in release builds
+
+- Every error has a stable code, build ID, engine and project revision, platform, graphics backend, scene, tick and seed. This is enough to group reports without code metadata.
+- The exporter writes debug symbols and a script line map to a separate archive for each release, keyed by build ID. The archive stays with the developer and is never packaged. Keep it outside the disposable `.rgine/` workspace for every published release.
+- A CLI and MCP command takes the copied text and the matching archive and returns function names, script files and lines.
+- Optionally keep the most recent inputs in a fixed-size buffer, so a report can help reproduce the failure as a replay.
+- Logs exclude save contents and personal data. They stay on the device by default. Sending reports to a service is an optional provider that needs the player's consent.
+
+#### Logging cost
+
+- Verbose levels are removed from release builds at compile time. A disabled level does not build its message.
+- Records go to a preallocated ring buffer. The simulation, render and audio threads do no file access. Native players write from a background thread, and browser builds keep records in memory until an error or an idle moment.
+- Repeated records are merged with a count. Files have a fixed size limit and rotate.
+- Stack traces are collected only when a failure occurs.
+- Compare each release sample with logging on and off. Logging may cost at most 1% of p95 frame time and makes no per-frame allocations.
+
+Engine code does not discard an error without a logged reason. Enforce this with a lint or review check.
+
+### Script limits
+
+The current script host allows 60,000 operations, 32 call levels, strings of 65,536 bytes, arrays of 4,096 items, maps of 2,048 entries and 256 KiB of serialized state per call.
+
+### Native game modules
+
+Status **Accepted, not implemented** · Games can write performance-critical systems as Rust modules compiled into the player. Scripts remain the default for game rules. Modules live in the game repository, run inside the fixed tick and follow the same replay, save and failure contracts as scripts. The module interface needs a design before implementation.
+
 ### Physics module contract
 
 Compound colliders, authorable joints and constraints, general shape casts
@@ -395,6 +473,44 @@ Set `max_uncompressed_bytes` under the desktop target budget to cap the
 staged package size. Release export requires a clean pinned checkout and a matching player
 receipt. Developer ID signing, notarization, and an OS and architecture
 support matrix are separate release gates.
+
+### Closed platforms
+
+Status **Accepted, not implemented** · Define these interfaces now. Port to a console only after an agreement with its vendor.
+
+Define graphics, window, input, audio, storage and lifecycle host interfaces in the public repository. A console port implements them in a private repository pinned to an engine commit, because platform SDKs are available only under agreement with each vendor. wgpu does not document a console backend. The renderer would reach the GPU through an engine-owned interface so a console backend can replace wgpu without changing games. All shaders must be compilable at build time. Scripts stay interpreted, with no native code generation at runtime.
+
+### Rendering tiers
+
+Status **Accepted, not implemented** · Global illumination is precomputed on web and mobile and dynamic on desktop and consoles. Today the renderer requests WebGL2-level device limits on every platform, including native desktop. Those limits exclude compute shaders. No tier setting exists in `game.toml`.
+
+| Tier | Device requirements | Global illumination |
+| --- | --- | --- |
+| Portable | WebGL2 limits | Baked lightmaps and light probes |
+| Standard | WebGPU or native with compute | Baked lighting, reflection probes and screen-space effects |
+| Advanced | Native desktop and current consoles | Dynamic global illumination, with the algorithm chosen in the M3.1 pilot |
+
+Request device limits from the selected tier. A project declares its minimum tier, and the exporter rejects targets that cannot meet it. Games can add WGSL material shaders with declared inputs and a fallback per tier. The engine keeps ownership of render passes.
+
+### Sprite contract
+
+Status **Accepted, not implemented** · A sprite is currently six integers: source position, size and destination. It has no transform or tint, and a scene uses one atlas.
+
+- Each sprite can set rotation around a pivot, scale on both axes, horizontal and vertical flip, tint and opacity. Omitted values keep the current appearance.
+- A sprite names its atlas from the scene's declared assets. Draw order is preserved across atlases, and the renderer batches neighboring sprites that share one.
+- Existing six-integer sprites remain valid.
+- In pixel-grid projects, camera scrolling moves in whole logical pixels. Rotated and scaled sprites are drawn on the logical grid, before enlargement to the display.
+- Atlases choose nearest or linear filtering. Nearest stays the default.
+
+### Realistic materials
+
+Status **Accepted, not implemented** · RGM meshes currently store position, color and UV without normals, lighting uses face normals, and a scene has one material atlas. This work comes before global illumination.
+
+- A new mesh format version stores normals, tangents and a material ID per mesh section. RGM1 and RGM2 remain supported.
+- A scene can use multiple PBR materials with base color, normal, metallic-roughness, occlusion and emissive textures. Model import preserves them and reports what it cannot convert.
+- Lighting is computed in HDR and converted for display by a configurable tone mapping step.
+- Point and spot lights can cast shadows, with a limit set by the rendering tier.
+- Tiers that cannot provide a feature use a documented substitute and report it.
 
 ### Rendering authoring and planned capabilities
 
@@ -633,6 +749,16 @@ Rgine uses the MIT license. Runtime, toolchain and platform dependencies must us
 - When the final lease ends, cancel irrelevant pending work and release CPU memory promptly. Retire GPU resources after submitted work completes and audio resources after last use. Use generation checks to discard stale asynchronous completions. Invalidate and replace cooked versions during reload while live consumers finish with the previous revision. A disk cook cache is distinct from memory residency.
 - Instrument resident, pending retirement, staging, and explicitly retained bytes. When a transition temporarily needs both scenes, account for peak memory and either admit the load, stage it within budget, or fail with an explanation while preserving the current scene. Test shared, dynamic, retained, failed-load, and repeated-transition cases.
 
+### Memory rules
+
+Status **Accepted, not implemented** · Today an omitted `asset_budget_bytes` means no limit, a retained asset lasts until its tag is released, and the script host permits closures that capture shared values. A closure stored in the object it captures can form a reference cycle that is never freed.
+
+- Give every target profile an asset budget, with an engine default when a project omits it. Account for CPU, GPU and audio memory separately.
+- Require an end condition for each retained asset: a release tag, a number of scene changes, or `evictable`. Under budget pressure, drop the least recently used evictable assets first.
+- Let scenes list assets to preload for likely next scenes. Preloads stay evictable until the scene activates.
+- Prevent script reference cycles by disabling closure capture or rejecting shared values that outlive a call.
+- Have the renderer report submitted and completed GPU work to the residency tracker.
+
 ## Release protection and threat model
 
 Use `rgine export --harden` or set `harden: true` in the MCP
@@ -796,6 +922,49 @@ preferences slot. If storage is unavailable, the active session retains
 its changes. Refresh live preview after editing the project's defaults.
 Native desktop remapping and a physical device compatibility matrix remain
 open.
+
+### Virtual controller and remapping
+
+Status **Required, not implemented** · The [design](design.md#requirements) requires global and per-player input, a virtual controller defined by each game, and the free and fixed-layout remapping styles. Today the browser player offers free remapping of keyboard keys and controller buttons for one combined player. Mouse buttons cannot be remapped, and only the left stick is read as an axis. Native players use keyboard bindings and do not read controllers.
+
+Input passes through three layers. Game scripts see only the last one.
+
+1. **Devices.** Keyboard, mouse, touch controls, controllers and joysticks report physical state.
+2. **Mapping.** The project's defaults and the player's changes connect physical inputs to virtual controls. Each player has a separate mapping.
+3. **Virtual controller.** The game reads named controls for one player or for all players.
+
+| Read | Source | Typical use |
+| --- | --- | --- |
+| Player | Devices assigned to that player | Gameplay in local multiplayer |
+| Global | Every connected device, including unassigned ones, with the source device reported | Menus and joining a match |
+
+| Style | What the player can change | Rules |
+| --- | --- | --- |
+| Free ("PC") | Any virtual control to any key, mouse button, controller button or axis | Conflicts within one player are reported. A control can be left unassigned |
+| Fixed layout ("console") | Which virtual control sits on each position of a supported controller | Assigning an occupied position swaps the two. Every control stays assigned |
+
+**Adopted defaults.** These details were chosen to make the requirement concrete. They are not requirements themselves and can change after review. The syntax below illustrates the contract and is not accepted by the current loader.
+
+```toml
+[input]
+remap = "fixed-layout"        # or "free"
+max_players = 4
+layouts = ["standard-gamepad"]
+
+[input.controls.jump]
+kind = "button"
+
+[input.controls.aim]
+kind = "axis2d"
+```
+
+- A control is a button, an axis or a two-axis stick. Buttons report pressed, held and released states. A swap is allowed only between controls of the same kind.
+- A project can offer both styles, for example free on desktop and fixed layout on consoles. Existing `[input.bindings]` files keep working as the free style with one player.
+- The same physical button can serve different players on different controllers. Two players can share one keyboard with separate keys.
+- A game can assign devices automatically or when a player presses a button to join. If an assigned controller disconnects, the engine notifies the game and keeps that player's place until a device is assigned again.
+- Menu navigation keeps a default mapping that cannot be removed, so a player cannot lock themselves out of the settings.
+- Mappings are saved per player profile and device type. The game can ask for the current physical input of a control to show the correct button prompt.
+- Replays record virtual controller values by player, so changing a mapping does not invalidate a replay.
 
 ## Pixel grid, touch controls and scripted 3D
 

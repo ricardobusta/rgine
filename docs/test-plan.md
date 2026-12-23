@@ -173,6 +173,7 @@ work that requires source fixtures, a product decision or physical hardware.
 | M0.6 | Contracts reflow and offline routes, SQLite and IndexedDB tests | Physical mobile validation under M0.3 |
 | M0.7 | CLI pin, override, stale build, release receipt and module tests | Recheck the optional linked checkout workflow at a clean revision |
 | M0.8 | Cold/warm cooking, generated workspace, ZIP checks and local iframe | Hosted itch.io draft using authorized access |
+| M0.9 | Local iframe checks and package limits for file count, path length and total size | Hosted draft on desktop and mobile browsers, and rejection of an oversized file |
 | M1.1 | Runtime schemas, CLI and MCP edits, stale updates and journal recovery | Add a fixture for each new schema branch |
 | M1.2 | All replays, malformed input, seeded repetition, step and reload failure recovery | Extend every new gameplay command with atomic failure cases |
 | M1.3 | Native six-profile replay, cache invalidation, lifetime, cancellation and decode tests. BC3 KTX2 cook, packaged sprite variants and native PNG fallback replay. `web` checks a live packaged BC3 upload and rejected optional transfer on a BC-capable Chrome WebGPU adapter, plus PNG rendering on WebGL2 | Verify WebGPU fallback on an adapter without BC support. Native UI, material texture compression and more codecs remain |
@@ -201,12 +202,20 @@ work that requires source fixtures, a product decision or physical hardware.
 | M2.17 | Synthetic ADB device selection, process-scoped probes, and partial diagnostics | Verify physical and emulator runs and add engine frame timing |
 | M2.18 | Named CLI profile discovery, atomic multi-target publication, per-target flags, release pin enforcement and MCP revision and retry checks. Build-manager catalog and HTTP checks, plus a macOS window smoke test that opens a project, builds a profile and runs the native artifact | Verify the desktop workflow on Windows and Linux |
 | M2.19 | Feature-gated runtime tests for hierarchy, position, activation, targeting and scene changes. Package isolation tests and local WebKit control and draw-count probes on WebGL2 and WebGPU | Add Rapier body controls and broaden browser and device coverage |
+| M2.20–M2.24 | None yet | Fault injection on each player for script, asset, pool and panic failures, resume and repeat behavior, script output capture, and release lookup with a separate symbol archive |
+| M2.25–M2.27 | Browser controller tests cover one player | Logging cost comparison, native controllers on hardware, global and per-player reads, both remapping styles, disconnects and unchanged single-player replays |
+| M2.28–M2.30 | None yet | Shared state equality across different screens, a mock console host, and an engine-owned Rust module fixture |
+| M2.31–M2.32 | Budget rejection and 100-cycle lease tests | Default limits, retention expiry and eviction, cyclic script protection, GPU and audio accounting, and a 30-minute soak |
+| M2.33 | Sprite order, lighting and pixel-grid presentation checks | Transform, tint, opacity and multiple-atlas captures on each backend, and whole-pixel scrolling |
 | M3.1 | Instance Grid and Verdant are baseline workloads | Define the production pilot and measurable budgets before claiming scale |
 | M3.2 | Profile counters, streamed transitions, draw batching, distance-based LOD, and screen-space LOD. Screen-space probes cover bounds, field of view and hysteresis | Add pilot throughput and residency limits, production-scale cooking and streaming coverage |
 | M3.3 | Shared CLI/MCP editing and replay coverage | Choose pilot workflows. Require editor output to round-trip through the same schemas if built |
 | M3.4 | Shadow, reflection and atmosphere reference scenes | Add reproducible light and probe bakes, area light and GI captures, and measured post-processing passes |
 | M3.5 | Mesh instancing and distance LOD checks | Add occlusion rejection and camera reappearance checks, static and dynamic batching parity, and draw/upload counters |
 | M3.6 | Bounded transient presentation cues | Add authored GPU particle and VFX fixtures, backend fallback, bounds and lifetime checks, and GPU timing |
+| M3.7 | None yet | Game-supplied material fixture, tier fallback and compile diagnostics |
+| M3.8 | None yet | Tier selection and export rejection, precomputed lighting captures on web and mobile, and dynamic lighting captures on desktop |
+| M3.9 | Reference scenes for GGX lighting and directional shadows | Smooth normal, normal map, multiple material, tone mapping and local shadow captures, with import coverage and tier substitutes |
 
 ## External verification protocol
 

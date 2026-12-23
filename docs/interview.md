@@ -50,6 +50,24 @@ configuration and MCP. User-scriptable pipelines and dedicated graphical
 shader, pipeline and VFX graph editors are out of scope. Choose specific
 algorithms and quality tiers using the pilot and target devices.
 
+**Platform, rendering and extension decisions.** Define console interfaces
+now and port after vendor agreements. Precompute global illumination on web
+and mobile, and make it dynamic on desktop and consoles. Allow game-supplied
+material shaders within engine-owned passes. Allow Rust game modules alongside
+scripts. Key input by player and separate match state from each screen.
+
+**Failure decision.** Show failures in a dismissible error window with
+copyable text on every platform. Dismissing it resumes play, and a persistent
+failure brings it back. Keep release logs on the device unless sending is
+enabled by the game and accepted by the player. Limit logging to 1% of frame
+time. [Contract](architecture.md#failure-handling).
+
+**Memory, sprite, material and itch.io decisions.** Adopt the
+[memory rules](architecture.md#memory-rules), [sprite contract](architecture.md#sprite-contract)
+and [realistic materials](architecture.md#realistic-materials). Complete the
+materials before global illumination. Accept web features only after a hosted
+itch.io check.
+
 **CPU particle scope.** Use the fixed simulation tick and the scene's
 sprite atlas for [2D emitters](architecture.md#cpu-particle-emitters).
 Draw them between script sprites and foreground tiles. Choose particle

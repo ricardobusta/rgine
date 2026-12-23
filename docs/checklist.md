@@ -16,6 +16,7 @@ to find the executable cases for a planned change.
 - [x] **M0.6** The engine-owned pointer/reflow and controlled-time claim fixtures cover suspend/resume and idempotent persistence through native or browser tests. The physical mobile runtime check remains under M0.3.
 - [x] **M0.7** Full Git pins, linked checkout and CLI identity, machine-local paths, separate Codex entries and explicit dirty overrides pass [standalone verification](verification.md#pinned-engine-and-browser-runtime). The Codex app-server opened a trusted project against an isolated clone of the engine. CLI and MCP release exports check the source pin and browser host. Incorrect pins, dirty source, stale builds and modified Wasm fail before publication.
 - [ ] **M0.8** Use each game's ignored `.rgine/` directory as its Unity `Library`-style generated workspace for caches, builds, captures, logs, profiles, temporary staging, and edit journals. The default web and itch package paths live there. A clean rebuild of the standalone media fixture matches a warm export byte for byte. The arcade package passed browser automation. Validation in an itch.io draft remains open.
+- [ ] **M0.9** itch.io acceptance. Play a hosted draft on desktop and mobile browsers with WebGPU and WebGL2, and reject any packaged file above itch.io's 200 MB per-file limit.
 
 **Exit gate.** One small reproducer and recorded result per high-risk surface. Decisions identify any capability still dependent on missing hardware or data.
 
@@ -57,6 +58,20 @@ to find the executable cases for a planned change.
 - [ ] **M2.17** [Android device inspection](verification.md#android-device-inspection) exposes ADB discovery, PID-filtered logs and CPU, memory, and Android UI frame snapshots through CLI and MCP. Physical and emulator app runs and engine GPU frame timing remain open.
 - [ ] **M2.18** [Named build profiles](architecture.md#named-build-profiles) configure targets, development or release mode, and per-target options. CLI exports can publish a whole set, and MCP queues a revision-checked target. The [desktop build manager](architecture.md#desktop-build-manager) opens projects, lists published builds, supports named and custom builds, and launches compatible artifacts. macOS desktop and local web HTTP checks pass. Windows and Linux desktop verification remain open.
 - [ ] **M2.19** [Development scene inspector](architecture.md#development-scene-inspector) adds a live hierarchy, object data, and temporary world position and activation controls to explicit web builds. Runtime and packaging checks cover hierarchy, targeting, scene bounds, reset, and exclusion from ordinary builds. A local WebKit probe passes on WebGL2 and WebGPU. Rapier body inspection remains open.
+- [ ] **M2.20** Script logging. Send Rhai `print` and `debug` output to the CLI, MCP and development logs with the script name and line.
+- [ ] **M2.21** Loud development failures. Inject a script error, misspelled state key, missing asset, full pool and Rust panic on each player. Each one stops the simulation, opens the error window and leaves a readable log with its source location.
+- [ ] **M2.22** Graceful release failures. Inject the same defects in release builds. The player sees a dismissible error window with copyable text on desktop, mobile and web, and the last valid save still loads.
+- [ ] **M2.23** Resume after an error. Dismiss the window after a one-time failure and confirm that play resumes. With a failure on every tick, confirm that one window returns with a count and that restart and quit still work.
+- [ ] **M2.24** Release error lookup. Copy the text from a release error and recover its function, script file and line using the archive for that build ID. Verify that the package contains no symbols or line map.
+- [ ] **M2.25** Logging cost. Profile a release sample with logging on and off and enforce the accepted limit.
+- [ ] **M2.26** Native controllers. Read controllers in the desktop and mobile players using the project's existing bindings.
+- [ ] **M2.27** Player-keyed input and [virtual controller](architecture.md#virtual-controller-and-remapping). Read controls for one player and for all players. Two controllers move separate elements while either one operates a menu. Free remapping accepts any supported input, and fixed-layout remapping swaps controls without leaving one unassigned. Cover disconnects, saved mappings and unchanged single-player replays.
+- [ ] **M2.28** Match state separation. Separate shared match state from per-player presentation. Two sessions with the same inputs and different viewports, cameras and locales reach the same shared state.
+- [ ] **M2.29** Console boundary. Define the [closed platform](architecture.md#closed-platforms) interfaces. Run a headless mock console host against the public interfaces to show that no desktop dependency is required.
+- [ ] **M2.30** Native game modules. Design the [Rust module](architecture.md#native-game-modules) interface, then run one engine-owned module through replay, save and failure tests on native and web.
+- [ ] **M2.31** [Memory rules](architecture.md#memory-rules). Enforce default asset limits per platform, retention end conditions and eviction, and stop scripts from creating reference cycles. Account for CPU, GPU and audio memory separately.
+- [ ] **M2.32** Memory soak. Cycle scenes for 30 minutes. Process and GPU memory stay within a provisional 5% of the level reached after warmup, and a cyclic script does not leak.
+- [ ] **M2.33** [Sprite contract](architecture.md#sprite-contract). Verify transforms, tint, opacity, multiple atlases and draw order on each backend, and whole-pixel camera scrolling in pixel-grid projects.
 
 **Exit gate.** Each supported target launches a standalone production-style sample, saves and reloads progress, reports actual feature availability, and has documented size/capability limits. The sample suite covers mobile usability, scheduled action, time-based progression, full interaction routes, persistence, and measured portable rendering costs.
 
@@ -68,6 +83,9 @@ to find the executable cases for a planned change.
 - [ ] **M3.4** Deliver baked lightmaps, light and reflection probes, global illumination, area lights and configurable post-processing. Verify visual reference scenes and measure pass costs on the profiles that enable them.
 - [ ] **M3.5** Add occlusion culling and additional static and dynamic batching modes. Verify visible output, draw counts, update costs and behavior across scene changes.
 - [ ] **M3.6** Add GPU particle emitters and VFX with portable fallbacks. Verify capacity, reuse, effect lifetime, visual output and GPU/frame costs. Expose authoring through project data and MCP.
+- [ ] **M3.7** Material shaders. Compile a game-supplied WGSL material with declared inputs for each supported tier, and use its declared fallback where a tier is unavailable. A compile error reports the shader file and line.
+- [ ] **M3.8** Rendering tiers. Add the [tier](architecture.md#rendering-tiers) setting, request matching device limits and reject unsupported exports. Verify precomputed lighting on web and mobile and dynamic global illumination on desktop.
+- [ ] **M3.9** [Realistic materials](architecture.md#realistic-materials). Complete the mesh format, materials, HDR and local shadows before starting global illumination in M3.4.
 
 **Exit gate.** The high-end pilot meets its stated frame, memory, and content iteration budgets. The portable sample still meets its own export and runtime budgets. Before claiming competitive performance, run equivalent engine-owned workloads against comparable engines on matched hardware and quality settings, record CPU, GPU, memory and package costs, and investigate material gaps.
 
