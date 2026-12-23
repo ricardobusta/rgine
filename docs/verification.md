@@ -697,7 +697,7 @@ node tools/test-views.mjs
 
 - The GPU tests need a graphics adapter. One draws a pixel-perfect camera alone and then beside a realistic one, and compares its output. One puts pixel sprites over a realistic backdrop. One switches scenes 20 times and expects the starting asset and target bytes.
 - The browser probe checks that each logical pixel of the map in [Two Views](../samples/gallery/game/two-views/README.md) covers an even 4 × 4 block while the main view uses the full 1280 × 720. It then switches styles repeatedly and compares the GPU counters. It passed on WebGL2 with software rendering.
-- The arcade and streaming probes passed on WebGL2 after the move. The container's headless Chrome loses its WebGPU device with the previous engine version too, so WebGPU still needs a run on a machine with a GPU. Metal, Windows and mobile players were not run.
+- `tools/check`, the packaged Linux player cases and every web probe that has a WebGL2 mode passed after the change. The gallery was also played in the Linux player, switching between both scenes of Two Views and the arcade. The container's headless Chrome loses its WebGPU device with the previous engine version too, so WebGPU still needs a run on a machine with a GPU. Metal, Windows and mobile players were not run.
 
 `rgine profile --render` now draws a pixel-perfect scene at its logical resolution. Earlier versions drew it at 1280 × 720, so their GPU times are not comparable.
 
