@@ -665,9 +665,26 @@ The [meadow scene](../samples/gallery/game/verdant-walk/scenes/meadow.json) enab
 - `components.pbr` on solid meshes or coloured boxes switches to GGX metal/roughness lighting. Specify `roughness` and optionally `metallic` and `relief` (both default to zero). All three range from zero to one and use eight bits each. Relief estimates a normal perturbation from albedo gradients. Ambient specular uses the sky gradient. This first version supports neither normal maps nor filtered environment probes.
 - Scene-level `atmosphere` requires `sky`. Set `scattering` and `clouds` independently in [0,1]. The sky and water evaluate the same approximation for single scattering and the same drifting plane of procedural clouds using simulation time. Setting both to zero preserves the gradient and sun without atmospheric effects.
 
-A scene can name one PNG `material_atlas`. RGM2 coordinates select texels and vertex RGB applies a linear tint. RGM1 geometry and generated boxes keep vertex colour alone. `material_mips` requests 0–8 extra levels, default 0. The renderer stops when either dimension cannot be halved evenly. Downsampling averages alpha and weights linear RGB by alpha. Atlas authors must inset UVs by at least half a texel at the coarsest sampled level to prevent tile bleed.
+A scene can name one PNG `material_atlas`. RGM2 coordinates select texels and vertex RGB applies a linear tint. RGM1 geometry and generated boxes keep vertex colour alone. `material_mips` requests 0–8 extra levels, default 0. The renderer stops when either dimension cannot be halved evenly. Downsampling averages alpha and weights linear RGB by alpha. `material_filter` is `linear` by default. `nearest` keeps hard texel edges under magnification and leaves minification filtered. Atlas authors must inset UVs by at least half a texel at the coarsest sampled level to prevent tile bleed.
 
 The `foliage` material uses alpha cutouts. Scene `foliage_wind` controls lateral motion in world units and defaults to zero. Static `cascade` meshes use U across the sheet and V increasing in travel time. Static `water` meshes use linear vertex tint for pool colour. Setting `water_reflection_y` enables a single horizontal reflection plane shared by the scene. A mirrored camera renders geometry above that plane at half width and height, excluding the water and UI. Surface waves perturb projected coordinates and the shader uses the sky where reflected geometry is absent. The extra colour and depth targets exist only when the plane is enabled and water geometry is visible.
+
+Give a `water` mesh a `water` component to replace that reflective surface with an unlit, translucent pattern. Two layers of cellular noise drift by `flow` and select from three linear `colors`. `opacity` blends the result over the solid scene. `cells` sets noise density per surface unit, `contrast` narrows the highlights, `steps` divides the gradient into bands and `pixels` snaps the pattern to square blocks. Mesh coordinates times `size` give the surface units, so a vertical sheet can flow down. RGM1 meshes use world X and Z. Surfaces draw from the farthest centre to the nearest and receive fog. They take no lights, shadows or reflections and stay out of the reflection pass. A scene can use eight distinct patterns.
+
+```json
+{"id":"river","position":[0,0,0],"components":{"asset":"river","material":"water",
+ "water":{"colors":[[0.01,0.06,0.16],[0.0,0.27,0.53],[0.0,0.78,1.0]],"opacity":0.7,
+          "size":[60,46],"cells":1.3,"flow":[[-0.25,0.1],[-0.75,-0.1]],"contrast":2,"steps":3,"pixels":10}}}
+```
+
+Scene `view_volumes` lists boxes that change the finished world image while the camera is inside one, such as deep water. Each has a `center`, `size` and `yaw` in degrees, with an optional linear `tint`, a `hue_shift` in degrees and a `blur` that grows between two distances. Blur `radius` is in pixels on a view 1080 pixels high. The first matching volume applies and the HUD stays unaffected. The extra colour and depth targets exist only while a volume is active.
+
+```json
+"view_volumes":[{"center":[0,-2,0],"size":[20,4,20],"tint":[0.01,0.3,0.6],
+                 "blur":{"start":1,"end":3,"radius":8}}]
+```
+
+Scene `vertical_fov` sets the camera's vertical field of view in degrees and defaults to 65. `min_horizontal_fov` can still widen it on narrow screens.
 
 An illustrative scene uses stable IDs defined in the project catalog. `required` assets load before activation and `streamed` assets can be requested after activation.
 
@@ -917,6 +934,17 @@ advancing a random generator. The snapshot carries the chosen asset as
 only the selected clip for that tick. Browser variation playback releases
 its decoded buffer after the source finishes. Cues apply to ordinary
 one-shot sounds.
+
+#### Scene music
+
+Set `"music": {"asset": "theme", "gain": 0.8}` in a scene to loop a WAV asset
+while that scene is active. Gain ranges from 0 to 4 and defaults to 1. The
+asset joins the scene's `required` list. A change to a scene naming the same
+asset continues the track, a different asset replaces it and a scene without
+music stops it. Suspension pauses the track in place. Snapshots report the
+active scene's setting under `music`. The browser starts it after the first
+input that allows audio. The whole track is decoded, at 8 bytes per sample
+frame on native, and counts toward the 128 MiB mixer limit.
 
 #### Spatial sounds
 

@@ -19,6 +19,58 @@ struct Voice {
     left: f32,
     right: f32,
     spatial_id: Option<u64>,
+    music: bool,
+    paused: bool,
+}
+
+/// The looping track a host should be playing now.
+#[derive(Clone, Copy)]
+pub struct MusicTrack<'a> {
+    /// The track restarts when this changes.
+    pub id: &'a str,
+    pub bytes: &'a [u8],
+    pub gain: f32,
+    pub paused: bool,
+}
+
+/// What the last music update asked for, so an unchanged track costs nothing.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct MusicState {
+    id: Option<String>,
+    gain: f32,
+    paused: bool,
+}
+
+impl MusicState {
+    fn of(track: Option<&MusicTrack>) -> Result<Self> {
+        let Some(track) = track else {
+            return Ok(Self::default());
+        };
+        ensure!(
+            track.gain.is_finite() && (0.0..=4.0).contains(&track.gain),
+            "invalid music gain"
+        );
+        Ok(Self {
+            id: Some(track.id.to_owned()),
+            gain: track.gain,
+            paused: track.paused,
+        })
+    }
+}
+
+fn music_voice(track: &MusicTrack, output_rate: u32) -> Result<Voice> {
+    let (rate, samples) = decode_wav(track.bytes, crate::pcm::MAX_WAV_FRAMES)?;
+    let [left, right] = stereo_gains(track.gain, 0.);
+    Ok(Voice {
+        samples,
+        cursor: 0.,
+        step: f64::from(rate) / f64::from(output_rate),
+        left,
+        right,
+        spatial_id: None,
+        music: true,
+        paused: track.paused,
+    })
 }
 
 const MAX_SPATIAL_MIXES: usize = 32;
@@ -63,6 +115,7 @@ pub struct AudioMixer {
     max_decoded_bytes: usize,
     master_gain: f32,
     voices: Vec<Voice>,
+    music: MusicState,
 }
 
 impl AudioMixer {
@@ -83,6 +136,7 @@ impl AudioMixer {
             max_decoded_bytes: 128 * 1024 * 1024,
             master_gain: 1.0,
             voices: Vec::with_capacity(max_voices),
+            music: MusicState::default(),
         })
     }
 
@@ -164,8 +218,69 @@ impl AudioMixer {
             left,
             right,
             spatial_id,
+            music: false,
+            paused: false,
         });
         Ok(())
+    }
+
+    /// Play one looping track beside the other voices. Call this every tick.
+    /// An unchanged track keeps playing and `None` stops it.
+    pub fn sync_music(&mut self, track: Option<MusicTrack>) -> Result<()> {
+        let next = MusicState::of(track.as_ref())?;
+        if next == self.music {
+            return Ok(());
+        }
+        let restart = next.id != self.music.id;
+        // Recorded first, so a track that cannot play reports once.
+        self.music = next;
+        let Some(track) = track else {
+            self.stop_music();
+            return Ok(());
+        };
+        if !restart {
+            self.mix_music(track.gain, track.paused);
+            return Ok(());
+        }
+        self.stop_music();
+        let voice = music_voice(&track, self.rate)?;
+        ensure!(self.queue_music(voice), "music exceeds the audio limits");
+        Ok(())
+    }
+
+    /// Returns the freed sample bytes.
+    fn stop_music(&mut self) -> usize {
+        let mut removed = 0;
+        self.voices.retain(|voice| {
+            if voice.music {
+                removed += voice.samples.len() * 8;
+            }
+            !voice.music
+        });
+        removed
+    }
+
+    fn queue_music(&mut self, voice: Voice) -> bool {
+        let resident = self
+            .voices
+            .iter()
+            .map(|v| v.samples.len() * 8)
+            .sum::<usize>();
+        let fits = self.voices.len() < self.max_voices
+            && resident.saturating_add(voice.samples.len() * 8) <= self.max_decoded_bytes;
+        if fits {
+            self.voices.push(voice);
+        }
+        fits
+    }
+
+    fn mix_music(&mut self, gain: f32, paused: bool) {
+        let [left, right] = stereo_gains(gain, 0.);
+        for voice in self.voices.iter_mut().filter(|voice| voice.music) {
+            voice.left = left;
+            voice.right = right;
+            voice.paused = paused;
+        }
     }
 
     /// Apply a simulation snapshot to active spatial cues. Cues absent from the
@@ -197,13 +312,21 @@ impl AudioMixer {
     /// Mix one interleaved stereo block. This method does not allocate.
     pub fn render(&mut self, output: &mut [[f32; 2]]) {
         output.fill([0.0; 2]);
-        for voice in &mut self.voices {
+        for voice in self.voices.iter_mut().filter(|voice| !voice.paused) {
+            let length = voice.samples.len();
             for frame in output.iter_mut() {
+                if voice.music && voice.cursor >= length as f64 {
+                    voice.cursor %= length as f64;
+                }
                 let index = voice.cursor as usize;
-                if index >= voice.samples.len() {
+                if index >= length {
                     break;
                 }
-                let next = (index + 1).min(voice.samples.len() - 1);
+                let next = if voice.music {
+                    (index + 1) % length
+                } else {
+                    (index + 1).min(length - 1)
+                };
                 let fraction = (voice.cursor - index as f64) as f32;
                 let a = voice.samples[index];
                 let b = voice.samples[next];
@@ -219,7 +342,7 @@ impl AudioMixer {
             frame[1] = frame[1].clamp(-1.0, 1.0);
         });
         self.voices
-            .retain(|voice| voice.cursor < voice.samples.len() as f64);
+            .retain(|voice| voice.music || voice.cursor < voice.samples.len() as f64);
     }
 
     pub fn active_voices(&self) -> usize {
@@ -228,6 +351,7 @@ impl AudioMixer {
 
     pub fn clear(&mut self) {
         self.voices.clear();
+        self.music = MusicState::default();
     }
 
     pub fn set_master_gain(&mut self, gain: f32) -> Result<()> {
@@ -250,6 +374,7 @@ pub struct AudioOutput {
     rate: u32,
     dropped: Arc<AtomicUsize>,
     failure: Arc<std::sync::Mutex<Option<String>>>,
+    music: MusicState,
     _stream: cpal::Stream,
 }
 
@@ -261,6 +386,12 @@ pub struct AudioOutput {
 enum DeviceCommand {
     Play(Voice),
     SyncSpatial([SpatialMix; MAX_SPATIAL_MIXES], usize),
+    /// Replace the looping track.
+    Music(Option<Voice>),
+    MixMusic {
+        gain: f32,
+        paused: bool,
+    },
     Clear,
 }
 
@@ -344,6 +475,7 @@ impl AudioOutput {
             rate,
             dropped,
             failure,
+            music: MusicState::default(),
             _stream: stream,
         })
     }
@@ -409,25 +541,7 @@ impl AudioOutput {
         if mono {
             downmix(&mut samples);
         }
-        let bytes = samples.len() * 8;
-        let mut used = self.decoded_bytes.load(Ordering::Acquire);
-        loop {
-            let Some(next) = used
-                .checked_add(bytes)
-                .filter(|next| *next <= 128 * 1024 * 1024)
-            else {
-                return Err(full("audio memory limit reached"));
-            };
-            match self.decoded_bytes.compare_exchange_weak(
-                used,
-                next,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            ) {
-                Ok(_) => break,
-                Err(actual) => used = actual,
-            }
-        }
+        self.reserve(samples.len() * 8)?;
         let [left, right] = stereo_gains(gain, pan);
         let voice = Voice {
             samples,
@@ -436,6 +550,8 @@ impl AudioOutput {
             left,
             right,
             spatial_id,
+            music: false,
+            paused: false,
         };
         match self.sender.try_send(DeviceCommand::Play(voice)) {
             Ok(()) => Ok(()),
@@ -453,6 +569,73 @@ impl AudioOutput {
         }
     }
 
+    /// Play one looping track beside the other voices. Call this every tick.
+    /// An unchanged track keeps playing and `None` stops it.
+    pub fn sync_music(&mut self, track: Option<MusicTrack>) -> Result<()> {
+        let next = MusicState::of(track.as_ref())?;
+        if next == self.music {
+            return Ok(());
+        }
+        let mut bytes = 0;
+        let command = match &track {
+            Some(track) if next.id == self.music.id => DeviceCommand::MixMusic {
+                gain: track.gain,
+                paused: track.paused,
+            },
+            Some(track) => {
+                let voice = music_voice(track, self.rate).and_then(|voice| {
+                    self.reserve(voice.samples.len() * 8)?;
+                    Ok(voice)
+                });
+                match voice {
+                    Ok(voice) => {
+                        bytes = voice.samples.len() * 8;
+                        DeviceCommand::Music(Some(voice))
+                    }
+                    Err(error) => {
+                        // Report a track that cannot play once, and stop the old one.
+                        if self.sender.try_send(DeviceCommand::Music(None)).is_ok() {
+                            self.music = next;
+                        }
+                        return Err(error);
+                    }
+                }
+            }
+            None => DeviceCommand::Music(None),
+        };
+        if let Err(error) = self.sender.try_send(command) {
+            // Keep the old state so the next tick tries again.
+            self.decoded_bytes.fetch_sub(bytes, Ordering::AcqRel);
+            return Err(match error {
+                TrySendError::Full(_) => full("audio command queue is full"),
+                TrySendError::Disconnected(_) => anyhow::anyhow!("audio output stopped"),
+            });
+        }
+        self.music = next;
+        Ok(())
+    }
+
+    fn reserve(&self, bytes: usize) -> Result<()> {
+        let mut used = self.decoded_bytes.load(Ordering::Acquire);
+        loop {
+            let Some(next) = used
+                .checked_add(bytes)
+                .filter(|next| *next <= 128 * 1024 * 1024)
+            else {
+                return Err(full("audio memory limit reached"));
+            };
+            match self.decoded_bytes.compare_exchange_weak(
+                used,
+                next,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return Ok(()),
+                Err(actual) => used = actual,
+            }
+        }
+    }
+
     pub fn set_master_gain(&self, gain: f32) -> Result<()> {
         ensure!(
             gain.is_finite() && (0.0..=1.0).contains(&gain),
@@ -463,13 +646,17 @@ impl AudioOutput {
     }
 
     /// Stop active and already queued voices at the next audio callback.
-    pub fn clear(&self) -> Result<()> {
-        self.sender.try_send(DeviceCommand::Clear).map_err(|error| {
-            anyhow::anyhow!(match error {
-                TrySendError::Full(_) => "audio command queue is full",
-                TrySendError::Disconnected(_) => "audio output stopped",
-            })
-        })
+    pub fn clear(&mut self) -> Result<()> {
+        self.sender
+            .try_send(DeviceCommand::Clear)
+            .map_err(|error| {
+                anyhow::anyhow!(match error {
+                    TrySendError::Full(_) => "audio command queue is full",
+                    TrySendError::Disconnected(_) => "audio output stopped",
+                })
+            })?;
+        self.music = MusicState::default();
+        Ok(())
     }
 }
 
@@ -500,6 +687,17 @@ fn apply_device_command(
             let removed = mixer.sync_spatial(&mixes[..len]);
             decoded_bytes.fetch_sub(removed, Ordering::AcqRel);
         }
+        DeviceCommand::Music(voice) => {
+            let mut removed = mixer.stop_music();
+            if let Some(voice) = voice {
+                let bytes = voice.samples.len() * 8;
+                if !mixer.queue_music(voice) {
+                    removed += bytes;
+                }
+            }
+            decoded_bytes.fetch_sub(removed, Ordering::AcqRel);
+        }
+        DeviceCommand::MixMusic { gain, paused } => mixer.mix_music(gain, paused),
         DeviceCommand::Clear => {
             let removed = mixer
                 .voices
@@ -619,6 +817,50 @@ fn decode_wav(bytes: &[u8], max_frames: usize) -> Result<(u32, Vec<[f32; 2]>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn music_loops_pauses_and_survives_other_voices() -> Result<()> {
+        let clip = wav(16_000, 16, 1, &[8192, 16384]);
+        let track = MusicTrack {
+            id: "theme",
+            bytes: &clip,
+            gain: 1.,
+            paused: false,
+        };
+        let mut mixer = AudioMixer::new(16_000, 4)?;
+        mixer.sync_music(Some(track))?;
+        let mut block = [[0.; 2]; 5];
+        mixer.render(&mut block);
+        let [low, high] = [block[0][0], block[1][0]];
+        assert!(low > 0. && high > low);
+        assert_eq!(block.map(|f| f[0]), [low, high, low, high, low]);
+        // An unchanged track continues instead of restarting.
+        mixer.sync_music(Some(track))?;
+        mixer.render(&mut block[..1]);
+        assert_eq!(block[0][0], high);
+        mixer.sync_music(Some(MusicTrack {
+            paused: true,
+            ..track
+        }))?;
+        mixer.render(&mut block[..2]);
+        assert_eq!(block[..2], [[0.; 2]; 2]);
+        mixer.sync_music(Some(MusicTrack { gain: 0.5, ..track }))?;
+        mixer.render(&mut block[..1]);
+        assert!((block[0][0] - low * 0.5).abs() < 1e-6);
+        // A track that cannot play fails once and leaves silence.
+        let broken = MusicTrack {
+            id: "broken",
+            bytes: b"RIFF",
+            ..track
+        };
+        assert!(mixer.sync_music(Some(broken)).is_err());
+        assert!(mixer.sync_music(Some(broken)).is_ok());
+        assert_eq!(mixer.active_voices(), 0);
+        mixer.sync_music(Some(track))?;
+        mixer.sync_music(None)?;
+        assert_eq!(mixer.active_voices(), 0);
+        Ok(())
+    }
 
     #[test]
     fn spatial_mixer_downmixes_stereo_and_applies_snapshot_gains() -> Result<()> {

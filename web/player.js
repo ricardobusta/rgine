@@ -282,6 +282,7 @@ async function start() {
     let viewport;
     let audio;
     let lastSoundEvent;
+    let music;
     let scene;
     if (project.localization) game.set_hud_locale(selectedLocale);
     let canvasHud = game.canvas_hud();
@@ -444,6 +445,36 @@ async function start() {
             spatialSources.delete(id);
             if (!assets.has(voice.mix.asset)) decodedSounds.delete(voice.mix.asset);
         }
+    }
+    function syncMusic(frame) {
+        const track = frame.music;
+        const hash = track && project.files[project.assets[track.asset]?.path];
+        if (music && (music.asset !== track?.asset || music.hash !== hash)) {
+            music.source?.stop();
+            music.source?.disconnect();
+            music.gain.disconnect();
+            music = undefined;
+        }
+        if (!track || !audio) return;
+        if (!music) {
+            const started = music = {asset:track.asset, hash, gain:audio.createGain()};
+            started.gain.connect(audio.destination);
+            // The playing source owns the decoded track, so skip the shared cache.
+            decodedSound(track.asset, false).buffer.then(buffer => {
+                if (music !== started) return;
+                started.source = audio.createBufferSource();
+                started.source.buffer = buffer;
+                started.source.loop = true;
+                started.source.playbackRate.value = Number(!started.paused);
+                started.source.connect(started.gain);
+                started.source.start();
+                canvas.dataset.music = started.asset;
+            }).catch(fail);
+        }
+        music.gain.gain.value = track.gain;
+        music.paused = frame.suspended;
+        // A zero rate holds the position until play resumes.
+        if (music.source) music.source.playbackRate.value = Number(!music.paused);
     }
     window.addEventListener("keydown", event => {
         if (errors.open || host.stopped) return;
@@ -622,6 +653,7 @@ async function start() {
         const frame = JSON.parse(game.snapshot());
         show(frame);
         if (frame.audio || spatialSources.size) syncSpatialAudio(frame);
+        if (frame.music || music) syncMusic(frame);
         if (frame.sound) {
             const key = project.revision + ":" + frame.tick + ":" + frame.sound;
             if (key !== lastSoundEvent) {

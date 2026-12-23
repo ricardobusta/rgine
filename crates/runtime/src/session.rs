@@ -469,6 +469,9 @@ impl Session {
         if let Some(grid) = self.project.manifest.pixel {
             frame["presentation"] = json!(grid.layout(self.surface));
         }
+        if let Some(music) = &self.project.scenes[&self.frame.scene].music {
+            frame["music"] = json!(music);
+        }
         frame["appliedRevision"] = json!(self.project.revision);
         frame["assets"] = self.assets.report();
         if !self.project.manifest.services.is_empty() {

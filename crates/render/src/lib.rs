@@ -63,12 +63,14 @@ mod web;
 pub use capture::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod timings;
+mod view_effect;
+mod water_pattern;
 #[cfg(not(target_arch = "wasm32"))]
 pub use timings::{AdapterUnavailable, Offscreen};
 
 use anyhow::Result;
 use glam::{Mat4, Vec3};
-use rgine_runtime::{Image, Material, Session};
+use rgine_runtime::{Image, Material, MaterialFilter, Session};
 use std::collections::HashMap;
 use wgpu::util::DeviceExt;
 
@@ -138,7 +140,12 @@ impl MaterialTexture {
         camera: &wgpu::Buffer,
         atlas: Option<&Image>,
         extra_mips: u8,
+        filter: MaterialFilter,
     ) -> Self {
+        let mag_filter = match filter {
+            MaterialFilter::Linear => wgpu::FilterMode::Linear,
+            MaterialFilter::Nearest => wgpu::FilterMode::Nearest,
+        };
         let fallback;
         let image = if let Some(image) = atlas {
             image
@@ -174,7 +181,7 @@ impl MaterialTexture {
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             address_mode_u: wgpu::AddressMode::ClampToEdge,
             address_mode_v: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
+            mag_filter,
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::FilterMode::Linear,
             ..Default::default()
@@ -290,6 +297,8 @@ struct Renderer {
     vertices: Option<wgpu::Buffer>,
     water_vertices: Option<wgpu::Buffer>,
     water_count: u32,
+    patterned_water: water_pattern::PatternedWater,
+    view_effect: Option<view_effect::ViewEffect>,
     static_count: u32,
     poses: Option<wgpu::Buffer>,
     transforms: Vec<[f32; 5]>,
@@ -311,10 +320,12 @@ struct Renderer {
     timestamps: Option<wgpu::QuerySet>,
 }
 
+const FAR: f32 = 500.;
+
 impl Renderer {
     fn submitted_triangles(&self) -> u32 {
         let passes = 1 + u32::from(self.reflection.is_some()) + u32::from(self.caster.is_some());
-        (passes * self.count + self.water_count) / 3
+        (passes * self.count + self.water_count + self.patterned_water.count()) / 3
             + self.sprites.as_ref().map_or(0, sprites::Batch::triangles)
     }
 
@@ -323,7 +334,8 @@ impl Renderer {
             self.sprites.as_ref().map_or((0, 0), sprites::Batch::sizes);
         GpuAssets {
             geometry_bytes: self.vertices.as_ref().map_or(0, wgpu::Buffer::size)
-                + self.water_vertices.as_ref().map_or(0, wgpu::Buffer::size),
+                + self.water_vertices.as_ref().map_or(0, wgpu::Buffer::size)
+                + self.patterned_water.bytes(),
             pose_bytes: self.poses.as_ref().map_or(0, wgpu::Buffer::size),
             sprite_bytes,
             atlas_bytes: atlas_bytes + self.material.bytes,
@@ -438,7 +450,15 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let material = MaterialTexture::new(&device, &queue, &pipeline, &camera, None, 0);
+        let material = MaterialTexture::new(
+            &device,
+            &queue,
+            &pipeline,
+            &camera,
+            None,
+            0,
+            MaterialFilter::Linear,
+        );
         let depth = Self::make_depth(&device, size);
         let water_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("water"),
@@ -486,6 +506,7 @@ impl Renderer {
             cache: None,
             multiview: None,
         });
+        let patterned_water = water_pattern::PatternedWater::new(&device, format, &camera);
         let shadows = ShadowMap::new(&device, &pipeline, &water_pipeline, 1);
         let water_bind_group = MaterialTexture::bindings(
             &device,
@@ -557,6 +578,8 @@ impl Renderer {
             vertices: None,
             water_vertices: None,
             water_count: 0,
+            patterned_water,
+            view_effect: None,
             static_count: 0,
             poses: None,
             transforms: Vec::new(),
@@ -766,13 +789,19 @@ impl Renderer {
                     &self.camera,
                     image,
                     scene.material_mips,
+                    scene.material_filter,
                 );
                 self.reflection = None;
             }
             let mut vertices = Vec::new();
             let mut water_vertices = Vec::new();
+            self.patterned_water
+                .rebuild(&self.device, &self.queue, game, &hidden);
             for entity in &scene.entities {
-                if entity.movable || hidden.contains(&entity.id) {
+                if entity.movable
+                    || entity.components.water.is_some()
+                    || hidden.contains(&entity.id)
+                {
                     continue;
                 }
                 if let Some(mesh) = entity
@@ -933,7 +962,7 @@ impl Renderer {
         let (eye, direction) = frame.view();
         let aspect = self.size.width as f32 / self.size.height as f32;
         let required = 2. * ((scene.min_horizontal_fov.to_radians() * 0.5).tan() / aspect).atan();
-        let baseline = 65_f32.to_radians();
+        let baseline = scene.vertical_fov.unwrap_or(65.).to_radians();
         let desired = match game.project.manifest.pixel {
             Some(grid) if matches!(grid.lock, rgine_runtime::PixelLock::Width) => {
                 let base_aspect = grid.width as f32 / grid.height as f32;
@@ -942,7 +971,7 @@ impl Renderer {
             _ => baseline,
         };
         let vertical_fov = desired.max(required).min(150_f32.to_radians());
-        let projection = Mat4::perspective_rh(vertical_fov, aspect, lod::NEAR, 500.);
+        let projection = Mat4::perspective_rh(vertical_fov, aspect, lod::NEAR, FAR);
         let view_matrix = Mat4::look_to_rh(eye, direction, Vec3::Y);
         self.prepare_actor_instances(game, view_matrix, projection.y_axis.y);
         self.prepare_skinned_vertices(game);
@@ -994,6 +1023,33 @@ impl Renderer {
                 })
         };
         self.cast_shadows(&mut encoder, uniforms, timestamp(true, false));
+        let volume = scene
+            .view_volumes
+            .iter()
+            .find(|volume| volume.contains(eye.to_array()));
+        if let Some(volume) = volume {
+            if self
+                .view_effect
+                .as_ref()
+                .is_none_or(|effect| effect.size != self.size)
+            {
+                self.view_effect = Some(view_effect::ViewEffect::new(
+                    &self.device,
+                    self.format,
+                    self.size,
+                ));
+            }
+            self.view_effect
+                .as_ref()
+                .unwrap()
+                .prepare(&self.queue, volume, !self.srgb_attachment);
+        } else {
+            self.view_effect = None;
+        }
+        let effect = self.view_effect.as_ref();
+        let output = view;
+        let view = effect.map_or(output, |effect| &effect.color);
+        let depth = effect.map_or(&self.depth, |effect| &effect.depth);
         let start_view = || {
             if self.caster.is_none() {
                 timestamp(true, false)
@@ -1080,7 +1136,7 @@ impl Renderer {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 timestamp_writes: timestamp(
                     self.caster.is_none() && plane.is_none() && scene.sky.is_none(),
-                    true,
+                    effect.is_none(),
                 ),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view,
@@ -1096,10 +1152,14 @@ impl Renderer {
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth,
+                    view: depth,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.),
-                        store: wgpu::StoreOp::Discard,
+                        store: if effect.is_some() {
+                            wgpu::StoreOp::Store
+                        } else {
+                            wgpu::StoreOp::Discard
+                        },
                     }),
                     stencil_ops: None,
                 }),
@@ -1125,9 +1185,13 @@ impl Renderer {
                 pass.set_vertex_buffer(0, water.slice(..));
                 pass.draw(0..self.water_count, 0..1);
             }
+            self.patterned_water.draw(&mut pass, eye);
             if let Some(batch) = &self.sprites {
                 batch.draw(&mut pass);
             }
+        }
+        if let Some(effect) = effect {
+            effect.apply(&mut encoder, output, timestamp(false, true));
         }
         encoder
     }

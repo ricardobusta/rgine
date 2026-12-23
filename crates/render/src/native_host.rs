@@ -629,6 +629,9 @@ room = "room.json"
         fn sync_spatial_voices(&mut self, _: &[rgine_runtime::SpatialVoice]) -> Result<()> {
             Ok(())
         }
+        fn sync_music(&mut self, _: Option<rgine_runtime::MusicTrack>) -> Result<()> {
+            Ok(())
+        }
         fn take_dropped(&mut self) -> usize {
             1
         }

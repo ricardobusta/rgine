@@ -1,6 +1,6 @@
 //! Feed one committed simulation frame to the native audio device.
 use anyhow::{Context, Result};
-use rgine_runtime::{AudioMixer, AudioOutput, Session, SpatialVoice};
+use rgine_runtime::{AudioMixer, AudioOutput, MusicTrack, Session, SpatialVoice};
 
 pub trait AudioSink {
     fn play_wav(&mut self, bytes: &[u8], gain: f32, pan: f32) -> Result<()>;
@@ -16,6 +16,8 @@ pub trait AudioSink {
     fn take_failure(&mut self) -> Option<String> {
         None
     }
+
+    fn sync_music(&mut self, track: Option<MusicTrack>) -> Result<()>;
 }
 
 impl AudioSink for AudioMixer {
@@ -33,6 +35,10 @@ impl AudioSink for AudioMixer {
 
     fn sync_spatial_voices(&mut self, voices: &[SpatialVoice]) -> Result<()> {
         AudioMixer::sync_spatial_voices(self, voices)
+    }
+
+    fn sync_music(&mut self, track: Option<MusicTrack>) -> Result<()> {
+        AudioMixer::sync_music(self, track)
     }
 }
 
@@ -60,6 +66,10 @@ impl AudioSink for AudioOutput {
     fn take_failure(&mut self) -> Option<String> {
         AudioOutput::take_failure(self)
     }
+
+    fn sync_music(&mut self, track: Option<MusicTrack>) -> Result<()> {
+        AudioOutput::sync_music(self, track)
+    }
 }
 
 fn new_spatial_cue(session: &Session) -> Result<Option<(&[u8], &SpatialVoice)>> {
@@ -76,6 +86,18 @@ fn new_spatial_cue(session: &Session) -> Result<Option<(&[u8], &SpatialVoice)>> 
         .payload(&voice.asset)
         .with_context(|| format!("missing native spatial cue {}", voice.asset))?;
     Ok(Some((bytes, voice)))
+}
+
+fn music(session: &Session) -> Option<MusicTrack<'_>> {
+    let music = session.project.scenes[&session.frame.scene]
+        .music
+        .as_ref()?;
+    Some(MusicTrack {
+        id: &music.asset,
+        bytes: session.assets.payload(&music.asset)?,
+        gain: music.gain,
+        paused: session.frame.suspended,
+    })
 }
 
 pub fn submit(audio: &mut impl AudioSink, session: &Session) -> Result<()> {
@@ -98,8 +120,10 @@ pub fn submit(audio: &mut impl AudioSink, session: &Session) -> Result<()> {
         Ok::<_, anyhow::Error>(())
     })();
     let sync = audio.sync_spatial_voices(session.frame.spatial_voices());
+    let music = audio.sync_music(music(session));
     playback?;
-    sync
+    sync?;
+    music
 }
 
 #[cfg(test)]

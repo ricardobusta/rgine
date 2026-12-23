@@ -177,6 +177,9 @@ pub struct Scene {
     /// Extra filtered levels. Atlas tiles need padding for the coarsest level.
     #[serde(default)]
     pub material_mips: u8,
+    /// Magnification filter for the material atlas. Minification stays filtered.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub material_filter: MaterialFilter,
     /// Optional horizontal reflection plane in world space.
     #[serde(default)]
     pub water_reflection_y: Option<f32>,
@@ -197,6 +200,15 @@ pub struct Scene {
     pub fixed_camera: bool,
     #[serde(default)]
     pub min_horizontal_fov: f32,
+    /// Vertical field of view in degrees. Defaults to 65.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vertical_fov: Option<f32>,
+    /// Screen effects applied while the camera is inside a box. The first match wins.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub view_volumes: Vec<ViewVolume>,
+    /// Looping track played while the scene is active.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub music: Option<Music>,
     #[serde(default = "default_speed")]
     pub move_speed: f32,
     #[serde(default)]
@@ -228,6 +240,92 @@ pub struct Scene {
 
 fn is_zero(value: &usize) -> bool {
     *value == 0
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum MaterialFilter {
+    #[default]
+    Linear,
+    /// Keep hard texel edges when the atlas is magnified.
+    Nearest,
+}
+
+/// A looping WAV track. Scenes naming the same asset share playback, so a
+/// change between them continues the track.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Music {
+    pub asset: String,
+    #[serde(default = "full_gain")]
+    pub gain: f32,
+}
+
+/// A box that changes how the world looks from inside it, such as deep water.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ViewVolume {
+    pub center: [f32; 3],
+    pub size: [f32; 3],
+    /// Rotation around Y in degrees, turning local X towards Z.
+    #[serde(default)]
+    pub yaw: f32,
+    /// Linear RGB factors applied to the finished world image.
+    #[serde(default = "white")]
+    pub tint: [f32; 3],
+    /// Hue rotation in degrees, applied after the tint.
+    #[serde(default)]
+    pub hue_shift: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blur: Option<DistanceBlur>,
+}
+
+/// Blur that grows from `start` to `end` world units in front of the camera.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DistanceBlur {
+    pub start: f32,
+    pub end: f32,
+    /// Largest radius in pixels on a view 1080 pixels high.
+    pub radius: f32,
+}
+
+fn white() -> [f32; 3] {
+    [1.; 3]
+}
+
+impl ViewVolume {
+    pub fn contains(&self, point: [f32; 3]) -> bool {
+        let [x, y, z] = std::array::from_fn(|i| point[i] - self.center[i]);
+        let (sin, cos) = self.yaw.to_radians().sin_cos();
+        let local = [x * cos + z * sin, y, z * cos - x * sin];
+        local
+            .iter()
+            .zip(self.size)
+            .all(|(offset, size)| offset.abs() <= size * 0.5)
+    }
+
+    fn valid(&self) -> bool {
+        self.center.iter().all(|v| v.is_finite())
+            && self.size.iter().all(|v| v.is_finite() && *v > 0.)
+            && self.yaw.is_finite()
+            && self.tint.iter().all(|v| (0.0..=4.0).contains(v))
+            && (-360.0..=360.0).contains(&self.hue_shift)
+            && self.blur.is_none_or(|blur| {
+                blur.start >= 0.
+                    && blur.end > blur.start
+                    && blur.end.is_finite()
+                    && (0.0..=64.0).contains(&blur.radius)
+            })
+    }
+}
+
+fn full_gain() -> f32 {
+    1.
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
@@ -312,6 +410,9 @@ pub struct Components {
     pub material: Material,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pbr: Option<Pbr>,
+    /// Replaces the reflective surface of a `water` material.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub water: Option<WaterPattern>,
     #[serde(default)]
     pub properties: BTreeMap<String, Value>,
 }
@@ -337,6 +438,64 @@ pub struct Pbr {
     /// Optional height range derived from linear albedo luminance, in world units.
     #[serde(default)]
     pub relief: f32,
+}
+
+/// Distinct water patterns one scene can use.
+pub const MAX_WATER_PATTERNS: usize = 8;
+
+/// Unlit, translucent water coloured by two drifting layers of cellular noise.
+/// RGM2 coordinates times `size` place the pattern. RGM1 meshes use world X and Z.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WaterPattern {
+    /// Linear RGB from the darkest band to the brightest.
+    pub colors: [[f32; 3]; 3],
+    pub opacity: f32,
+    /// Surface units covered by the 0 to 1 range of the mesh coordinates.
+    #[serde(default = "unit_size")]
+    pub size: [f32; 2],
+    /// Noise cells per surface unit.
+    pub cells: f32,
+    /// Drift of each noise layer in surface units per second.
+    #[serde(default)]
+    pub flow: [[f32; 2]; 2],
+    /// Exponent applied to the noise. Larger values leave thinner highlights.
+    #[serde(default = "full_gain")]
+    pub contrast: f32,
+    /// Colour bands. Zero keeps a smooth gradient.
+    #[serde(default)]
+    pub steps: u32,
+    /// Square blocks per surface unit. Zero keeps full resolution.
+    #[serde(default)]
+    pub pixels: f32,
+}
+
+fn unit_size() -> [f32; 2] {
+    [1.; 2]
+}
+
+impl WaterPattern {
+    /// The part shared by surfaces of different sizes.
+    pub fn look(self) -> Self {
+        Self {
+            size: unit_size(),
+            ..self
+        }
+    }
+
+    fn valid(&self) -> bool {
+        self.colors
+            .iter()
+            .flatten()
+            .chain([&self.opacity])
+            .all(|n| (0.0..=1.0).contains(n))
+            && (0.001..=1000.0).contains(&self.cells)
+            && self.flow.iter().flatten().all(|n| n.abs() <= 1000.)
+            && (0.01..=64.0).contains(&self.contrast)
+            && self.steps <= 256
+            && self.size.iter().all(|n| (0.001..=1.0e5).contains(n))
+            && (0.0..=4096.0).contains(&self.pixels)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -548,6 +707,7 @@ fn resolve_entities(scene: &mut Scene, prefabs: &BTreeMap<String, Components>) -
                 components.lod.clone_from(&base.lod);
             }
             components.pbr = components.pbr.or(base.pbr);
+            components.water = components.water.or(base.water);
             if components.material == Material::VertexColor {
                 components.material = base.material;
             }
@@ -578,6 +738,20 @@ fn resolve_entities(scene: &mut Scene, prefabs: &BTreeMap<String, Components>) -
         }
     }
     Ok(())
+}
+
+impl Scene {
+    /// Distinct water patterns in entity order.
+    pub fn water_patterns(&self) -> Vec<WaterPattern> {
+        let mut patterns = Vec::new();
+        for water in self.entities.iter().filter_map(|e| e.components.water) {
+            let water = water.look();
+            if !patterns.contains(&water) {
+                patterns.push(water);
+            }
+        }
+        patterns
+    }
 }
 
 impl Project {
@@ -1118,6 +1292,13 @@ impl Project {
                         entity.id
                     );
                 }
+                if let Some(water) = &entity.components.water {
+                    ensure!(
+                        entity.components.material == Material::Water && water.valid(),
+                        "{path}: {} water pattern needs the water material, colours and opacity in [0,1], cells in [0.001,1000], flow within 1000, contrast in [0.01,64], size in [0.001,100000], at most 256 steps and pixels in [0,4096]",
+                        entity.id
+                    );
+                }
                 if matches!(
                     entity.components.material,
                     Material::Water | Material::Cascade
@@ -1261,6 +1442,41 @@ impl Project {
                 (0.0..=150.0).contains(&scene.min_horizontal_fov),
                 "{path}: min_horizontal_fov must be in [0,150] degrees"
             );
+            ensure!(
+                scene
+                    .vertical_fov
+                    .is_none_or(|fov| (1.0..=150.0).contains(&fov)),
+                "{path}: vertical_fov must be in [1,150] degrees"
+            );
+            ensure!(
+                scene.water_patterns().len() <= MAX_WATER_PATTERNS,
+                "{path}: a scene can use at most {MAX_WATER_PATTERNS} distinct water patterns"
+            );
+            ensure!(
+                scene.view_volumes.iter().all(ViewVolume::valid),
+                "{path}: view volumes need a positive size, tint in [0,4], hue_shift within 360 degrees, and blur with 0 <= start < end and radius in [0,64]"
+            );
+            if let Some(music) = &scene.music {
+                ensure!(
+                    (0.0..=4.0).contains(&music.gain),
+                    "{path}: music gain must be in [0,4]"
+                );
+                let asset = manifest
+                    .assets
+                    .get(&music.asset)
+                    .with_context(|| format!("{path}: missing music asset {}", music.asset))?;
+                ensure!(
+                    asset.path.ends_with(".wav"),
+                    "{path}: music must be a WAV asset"
+                );
+                if index.is_none() {
+                    crate::pcm::parse_wav(&load(&asset.path)?, crate::pcm::MAX_WAV_FRAMES)
+                        .with_context(|| asset.path.clone())?;
+                }
+                if !scene.required.contains(&music.asset) {
+                    scene.required.push(music.asset.clone());
+                }
+            }
             ensure!(
                 (0.0..=120.0).contains(&scene.move_speed),
                 "{path}: move_speed must be in [0,120]"
