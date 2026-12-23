@@ -203,3 +203,70 @@ impl Offscreen {
         Ok(values)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rgine_runtime::{Input, Project};
+    use std::collections::BTreeMap;
+
+    #[test]
+    #[ignore = "requires an offscreen graphics adapter"]
+    fn visibility_changes_keep_the_scene_material_texture() -> Result<()> {
+        let mut atlas = Vec::new();
+        let mut encoder = png::Encoder::new(&mut atlas, 1024, 1024);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()?
+            .write_image_data(&[200; 1024 * 1024 * 4])?;
+        let files = BTreeMap::from([
+            (
+                "game.toml",
+                br#"version = 1
+name = "Visibility"
+description = "Toggle a static entity"
+entry = "room"
+actions = ["toggle"]
+[scenes]
+room = "room.json"
+[assets.atlas]
+path = "atlas.png"
+"#
+                .to_vec(),
+            ),
+            (
+                "room.json",
+                br#"{"version":1,"id":"room","script":"room.rhai","material_atlas":"atlas",
+                    "material_mips":4,"entities":[{"id":"crate","position":[0,0.5,-3],
+                    "components":{"bounds":[1,1,1],"color":[255,0,0]}}]}"#
+                    .to_vec(),
+            ),
+            (
+                "room.rhai",
+                br#"fn update(state, event) {
+                    if event.phase == "enter" { state.shown = true; }
+                    if "toggle" in event.input.actions { state.shown = !state.shown; }
+                    #{state:state, active:#{"crate":state.shown}}
+                }"#
+                .to_vec(),
+            ),
+            ("atlas.png", atlas),
+        ]);
+        let mut game = Session::start(Project::read(|path| Ok(files[path].clone()))?, 1)?;
+        let toggle = Input {
+            actions: vec!["toggle".into()],
+            ..Default::default()
+        };
+        let mut target = Offscreen::with_size(1, [64, 64])?;
+        let shown = target.draw(&game, None)?.0;
+        assert!(shown > 0);
+        let texture = target.renderer.material.view.clone();
+        game.step(&toggle)?;
+        assert_eq!(target.draw(&game, None)?.0, 0);
+        game.step(&toggle)?;
+        assert_eq!(target.draw(&game, None)?.0, shown);
+        assert!(target.renderer.material.view == texture);
+        Ok(())
+    }
+}

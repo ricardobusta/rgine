@@ -722,19 +722,23 @@ impl Renderer {
             .collect();
         if scene.id != self.scene || self.hidden != hidden || self.revision != game.project.revision
         {
-            let image = scene
-                .material_atlas
-                .as_ref()
-                .and_then(|id| game.assets.image(id));
-            self.material = MaterialTexture::new(
-                &self.device,
-                &self.queue,
-                &self.pipeline,
-                &self.camera,
-                image,
-                scene.material_mips,
-            );
-            self.reflection = None;
+            // A visibility change rebuilds geometry. Filtering and uploading the
+            // atlas again would stall the frame without changing a texel.
+            if scene.id != self.scene || self.revision != game.project.revision {
+                let image = scene
+                    .material_atlas
+                    .as_ref()
+                    .and_then(|id| game.assets.image(id));
+                self.material = MaterialTexture::new(
+                    &self.device,
+                    &self.queue,
+                    &self.pipeline,
+                    &self.camera,
+                    image,
+                    scene.material_mips,
+                );
+                self.reflection = None;
+            }
             let mut vertices = Vec::new();
             let mut water_vertices = Vec::new();
             for entity in &scene.entities {
@@ -860,6 +864,9 @@ impl Renderer {
             self.vertices = None;
             self.water_vertices = None;
             self.water_count = water_vertices.len() as u32;
+            if self.water_count == 0 {
+                self.reflection = None;
+            }
             self.poses = None;
             if !vertices.is_empty() {
                 self.poses = Some(self.device.create_buffer_init(
