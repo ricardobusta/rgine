@@ -223,8 +223,10 @@ the held end pose and that the held pose performs no skin upload. The
 [blend replay](../fixtures/animation/lean.json) checks clip ticks and weights
 through suspension. Acceptance cases cover interrupted blends, two entities on
 one skeleton, rejected selections and foot contacts per clip. The blend passed in
-Chrome on WebGL2 on Linux. Its WebGPU run is pending because that machine has
-no WebGPU adapter. The browser test also checks the vertex upload size and confirms that
+Chrome on WebGL2 on Linux. On macOS 27.2.1 with an Apple M3 Max, the packaged
+browser test passed on Chrome WebGPU (`BrowserWebGpu`) and WebGL2 (`Gl`) after
+building the web player from the local engine revision. The browser test also
+checks the vertex upload size and confirms that
 redrawing an unchanged pose performs no skin upload. Native unit coverage
 checks bind pose, quaternion interpolation, hierarchy and weighted vertices.
 An Apple M3 Max Metal release profile of the same scene at 1280 × 720
