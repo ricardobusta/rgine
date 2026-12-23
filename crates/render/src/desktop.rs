@@ -1,5 +1,5 @@
 use super::*;
-use crate::{ui_layout::HudLayout, ui_overlay::UiOverlay};
+use crate::{pixel_presenter::PixelPresenter, ui_layout::HudLayout, ui_overlay::UiOverlay};
 use std::{
     collections::BTreeMap,
     sync::{Arc, mpsc},
@@ -12,6 +12,7 @@ pub struct DesktopSurface {
     config: wgpu::SurfaceConfiguration,
     renderer: Renderer,
     ui: UiOverlay,
+    pixel_presenter: Option<PixelPresenter>,
     pub adapter: String,
     pub backend: String,
 }
@@ -65,6 +66,7 @@ impl DesktopSurface {
             config,
             renderer,
             ui,
+            pixel_presenter: None,
             adapter: info.name,
             backend: format!("{:?}", info.backend),
         })
@@ -127,17 +129,7 @@ impl DesktopSurface {
             Err(error) => return Err(error.into()),
         };
         let view = image.texture.create_view(&Default::default());
-        let mut commands = self.renderer.draw(game, &view, None);
-        if let Some(hud) = hud {
-            self.ui.draw(
-                &self.renderer.device,
-                &self.renderer.queue,
-                &mut commands,
-                &view,
-                hud,
-                [self.config.width, self.config.height],
-            )?;
-        }
+        let commands = self.render_to_view(game, &view, hud)?;
         self.renderer.queue.submit([commands.finish()]);
         image.present();
         Ok(true)
@@ -191,15 +183,7 @@ impl DesktopSurface {
             mapped_at_creation: false,
         });
         let view = target.create_view(&Default::default());
-        let mut encoder = self.renderer.draw(game, &view, None);
-        self.ui.draw(
-            &self.renderer.device,
-            &self.renderer.queue,
-            &mut encoder,
-            &view,
-            hud,
-            [width, height],
-        )?;
+        let mut encoder = self.render_to_view(game, &view, Some(hud))?;
         encoder.copy_texture_to_buffer(
             target.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
@@ -256,6 +240,57 @@ impl DesktopSurface {
             }
         }
         Ok(result)
+    }
+
+    fn render_to_view(
+        &mut self,
+        game: &Session,
+        view: &wgpu::TextureView,
+        hud: Option<&HudLayout>,
+    ) -> Result<wgpu::CommandEncoder> {
+        let mut surface = game.surface_viewport();
+        surface.width = self.config.width;
+        surface.height = self.config.height;
+        let presentation = game.project.manifest.pixel.map(|grid| grid.layout(surface));
+        let render_size = presentation.map_or([surface.width, surface.height], |layout| {
+            [layout.viewport.width, layout.viewport.height]
+        });
+        if self.renderer.size.width != render_size[0] || self.renderer.size.height != render_size[1]
+        {
+            let size = wgpu::Extent3d {
+                width: render_size[0],
+                height: render_size[1],
+                depth_or_array_layers: 1,
+            };
+            self.renderer.size = size;
+            self.renderer.depth = Renderer::make_depth(&self.renderer.device, size);
+        }
+        let mut commands = if presentation.is_some() {
+            let presenter = self.pixel_presenter.get_or_insert_with(|| {
+                PixelPresenter::new(&self.renderer.device, self.config.format)
+            });
+            let target = presenter.target(&self.renderer.device, self.config.format, render_size);
+            self.renderer.draw(game, target, None)
+        } else {
+            self.renderer.draw(game, view, None)
+        };
+        if let Some(layout) = presentation {
+            self.pixel_presenter
+                .as_ref()
+                .unwrap()
+                .composite(&mut commands, view, layout);
+        }
+        if let Some(hud) = hud {
+            self.ui.draw(
+                &self.renderer.device,
+                &self.renderer.queue,
+                &mut commands,
+                view,
+                hud,
+                [surface.width, surface.height],
+            )?;
+        }
+        Ok(commands)
     }
 
     fn reconfigure(&mut self) {

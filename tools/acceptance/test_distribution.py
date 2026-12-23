@@ -908,6 +908,57 @@ max_uncompressed_bytes = 1
             subprocess.run([*simctl, "uninstall", device, bundle],
                            capture_output=True, text=True, timeout=45)
 
+    def test_m1_4_ios_pixel_grid_hud(self):
+        self.manifest = f'save_id = "rgine.pixel-grid-{uuid.uuid4().hex}"\n' + self.manifest
+        self.manifest += ('\n[assets.ui-stage]\npath = "hud.html"\n'
+                          '[pixel]\nwidth = 320\nheight = 180\nlock = "fit"\n')
+        self.scene["required"] = ["ui-stage"]
+        self.scene["sky"] = [[0, 1, 1], [0, 1, 1]]
+        self.script = '''fn update(state, event) {
+    if state.pressed == () { state.pressed = 0; }
+    if "begin" in event.input.actions { state.pressed += 1; }
+    #{state: state}
+}'''
+        self.write()
+        (self.root / "hud.html").write_text(
+            '<div style="position:absolute;inset:0"></div>'
+            '<section data-safe-area><button data-action="begin" '
+            'style="position:absolute;right:24px;bottom:24px;width:80px;height:48px;'
+            'background:#ff0000">Go</button></section>', encoding="utf8")
+        app = self.root / ".rgine/builds/pixel-grid.app"
+        self.invoke("export", "--development", "--target", "ios", "--output", app)
+        bundle = plistlib.loads((app / "Info.plist").read_bytes())["CFBundleIdentifier"]
+        device = os.environ.get("RGINE_IOS_SIMULATOR", "booted")
+        simctl = ["xcrun", "simctl"]
+        installed = subprocess.run([*simctl, "install", device, str(app)],
+                                   capture_output=True, text=True, timeout=60)
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+        try:
+            launched = subprocess.run([*simctl, "launch", "--console", device, bundle,
+                                       "--window-frames", "4", "--hud-tap"],
+                                      capture_output=True, text=True, timeout=60)
+            self.assertEqual(launched.returncode, 0, launched.stdout + launched.stderr)
+            reports = []
+            for line in launched.stdout.splitlines():
+                try:
+                    report = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if "presentedFrames" in report:
+                    reports.append(report)
+            self.assertEqual(len(reports), 1, launched.stdout + launched.stderr)
+            report = reports[0]
+            self.assertGreater(report["hudLayout"]["0"][2], report["viewport"]["width"])
+            self.assertEqual(report["hudPixels"]["origin"], [0, 0, 0, 255])
+            sky = report["hudPixels"]["0"]
+            self.assertGreater(sky[1], 100)
+            self.assertGreater(sky[2], 100)
+            self.assertEqual(report["hudPixels"]["1.0"], [255, 0, 0, 255])
+            self.assertEqual(report["state"]["pressed"], 1)
+        finally:
+            subprocess.run([*simctl, "uninstall", device, bundle],
+                           capture_output=True, text=True, timeout=45)
+
     def test_m2_1_ios_installed_checkpoint(self):
         self.manifest = f'save_id = "rgine.ios-{uuid.uuid4().hex}"\n' + self.manifest
         self.script = '''

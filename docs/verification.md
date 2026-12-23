@@ -130,6 +130,16 @@ scanline. A GPU adapter remains required for this capture path.
 The `gpu` and `web` lanes, `tools/build-web` and `tools/check` passed after the
 shared presenter move.
 
+The installed `m1_4_ios_pixel_grid_hud` case first sampled cyan world color at
+the display origin, where a letterbox should be black. Native windows and
+their GPU smoke captures now reuse the same low-resolution world presentation
+before drawing the supported HUD at physical size. The installed iOS Simulator
+case passes with a black origin, cyan center world sample, red safe-area button
+and script action. An Android arm64 build verifies the shared native path
+compiles there; physical mobile input and insets still need device checks.
+The installed `native-ios-sim` lane, `tools/build-ios`, `tools/build-android`
+and `tools/check` passed after the change.
+
 The iOS surface now converts screen-positioned window geometry through the
 same bounded content-rectangle rule as Android. Synthetic portrait and
 landscape cases cover offsets, negative origins and oversized content. The

@@ -132,6 +132,8 @@ HTML on the existing DOM path until the shared compositor supports it.
 Use the same world presentation in offscreen captures. The capture dimensions
 come from the session's physical surface viewport; HUD geometry uses that
 viewport while the world renderer keeps the pixel-grid simulation dimensions.
+Use the shared presenter for installed native windows too, including their
+GPU HUD smoke capture, so letterboxing and HUD geometry agree with exports.
 
 **Native checkpoints.** Use the existing `save_id` as the stable storage
 identity. The native player writes complete version-one checkpoints to SQLite
