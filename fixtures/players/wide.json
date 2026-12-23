@@ -1,0 +1,9 @@
+{
+  "seed": 7,
+  "steps": [
+    {"input": {"players": {"1": {"actions": ["match"]}}, "viewport": {"width": 1920, "height": 1080}}, "expect": {"/scene": "arena", "/state/left": 600, "/viewState/title": "Match", "/camera": [0.0, 1.6, 6.0, 0.0, 0.0]}},
+    {"input": {"players": {"1": {"movement": [1, 0]}, "2": {"movement": [-1, 0]}}}, "ticks": 34, "expect": {"/state/boxes": [[-0.4375, 1.0], [0.4375, 1.0]], "/state/left": 566}},
+    {"input": {"players": {"1": {"actions": ["fire"]}}}, "expect": {"/state/tags": [1, 0], "/state/result": "1 : 0", "/viewState/flash": 20, "/viewState/taps": 0, "/camera": [0.0, 1.6, 6.0, 0.0, 0.0]}},
+    {"input": {"players": {"2": {"movement": [0, 1]}}}, "ticks": 30, "expect": {"/state/boxes": [[-0.4375, 1.0], [0.4375, 1.9375]], "/state/left": 535, "/viewState/flash": 0}}
+  ]
+}

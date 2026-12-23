@@ -75,9 +75,9 @@ pub fn capture(game: &Session) -> Result<Capture> {
         let hud = HudDocument::parse(bytes, &game.project.manifest.actions)?.layout_localized(
             surface,
             1.,
-            &game.frame.state,
+            game.frame.hud_values(),
             game.project.manifest.localization.as_ref(),
-            None,
+            Some(&game.frame.locale),
             Some(&InputMapper::new(&game.project.manifest, None)?),
         )?;
         UiOverlay::new(&render.device, format)?.draw(

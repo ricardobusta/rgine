@@ -32,6 +32,8 @@ pub struct Player {
     hud_router: HudPointerRouter,
     canvas_ui: bool,
     hud_locale: String,
+    /// The next tick tells the scene's `view` function about the new locale.
+    locale_changed: bool,
     pixel_presenter: Option<PixelPresenter>,
     hud_check: HudStateCheck,
     build: BuildIdentity,
@@ -229,6 +231,7 @@ impl Player {
             hud_router: HudPointerRouter::default(),
             canvas_ui,
             hud_locale,
+            locale_changed: false,
             pixel_presenter: None,
             hud_check: HudStateCheck::default(),
             build: BuildIdentity::default(),
@@ -305,6 +308,7 @@ impl Player {
         if !localization.locales.contains_key(tag) {
             return Err(JsError::new("unavailable HUD locale"));
         }
+        self.locale_changed |= self.hud_locale != tag;
         self.hud_locale = tag.to_owned();
         self.sync_hud().map_err(js_error)?;
         self.canvas_ui = self.hud.as_ref().is_some_and(|hud| {
@@ -341,7 +345,7 @@ impl Player {
             .layout_localized(
                 viewport,
                 self.hud_scale,
-                &self.game.frame.state,
+                self.game.frame.hud_values(),
                 self.game.project.manifest.localization.as_ref(),
                 Some(&self.hud_locale),
                 Some(&self.inputs),
@@ -681,8 +685,14 @@ impl Player {
     }
 
     pub fn step(&mut self, serialized: &str) -> Result<(), JsValue> {
-        let input: Input = serde_json::from_str(serialized).map_err(JsError::from)?;
-        self.game.step(&input).map_err(load_error)
+        let mut input: Input = serde_json::from_str(serialized).map_err(JsError::from)?;
+        if input.locale.is_none() && self.locale_changed {
+            input.locale = Some(self.hud_locale.clone());
+        }
+        self.game.step(&input).map_err(load_error)?;
+        // A tick that waits for content is retried with the same locale.
+        self.locale_changed = false;
+        Ok(())
     }
 
     pub fn draw(&mut self, width: u32, height: u32) -> Result<(), JsValue> {
@@ -755,7 +765,7 @@ impl Player {
                     insets: self.hud_insets,
                 },
                 self.hud_scale,
-                &self.game.frame.state,
+                self.game.frame.hud_values(),
                 self.game.project.manifest.localization.as_ref(),
                 Some(&self.hud_locale),
                 Some(&self.inputs),

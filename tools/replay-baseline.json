@@ -6,7 +6,7 @@
     "offline": 12,
     "spatial": 11
   },
-  "fixtures/players": {"versus": 14, "contacts": 2},
+  "fixtures/players": {"versus": 14, "contacts": 2, "wide": 8, "tall": 9},
   "fixtures/physics": {
     "crossing": 14
   },

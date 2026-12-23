@@ -678,13 +678,15 @@ async function start() {
                 document.exitPointerLock();
             }
         }
+        // A key of the view state comes first, as in the native players.
+        const hudValue = key => frame.viewState && key in frame.viewState ? frame.viewState[key] : frame.state[key];
         for (const element of hud.querySelectorAll("[data-visible]")) {
-            element.hidden = !frame.state[element.dataset.visible];
+            element.hidden = !hudValue(element.dataset.visible);
         }
         if (document.pointerLockElement === canvas && !project.actions.includes("interact") &&
             !hud.querySelector("[data-look]:not([hidden])")?.getClientRects().length) document.exitPointerLock();
         for (const element of hud.querySelectorAll("[data-bind]")) {
-            const text = String(frame.state[element.dataset.bind] ?? "");
+            const text = String(hudValue(element.dataset.bind) ?? "");
             if (element.textContent !== text) element.textContent = text;
         }
         for (const element of hud.querySelectorAll("[data-prompt]")) {

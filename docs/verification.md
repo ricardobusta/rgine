@@ -455,6 +455,24 @@ became a `pointers` list and its expectations did not change.
 
 Physical controllers and joysticks were not tested on any platform.
 
+## Match state and view
+
+`two_screens_of_one_match_reach_the_same_shared_state` runs the
+[arena fixture](../fixtures/players/arena.rhai) in two sessions for 240 ticks.
+Both receive the same player input. One session has a shared landscape screen.
+The other has a portrait screen that follows player 2, another locale and
+clock, its own taps and a rotation during the match. The shared state is equal
+after every tick, while the cameras and view maps differ. The comparison also
+detects one extra tick.
+
+`view_keeps_screen_values_out_of_shared_state` covers each screen value that
+`update` may not read, results that belong to the other function, changes to
+the copied state, and a failed `view` that leaves the tick uncommitted.
+
+The `wide` and `tall` replays play the same match on two screens in the native
+player and in the browser. The packaged browser test on WebGL2 opens the match
+in a second locale and reads its HUD.
+
 ## Development scene inspector
 
 The runtime test moves a parent and follows the resulting child position,

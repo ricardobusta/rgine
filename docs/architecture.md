@@ -193,7 +193,7 @@ Only remove generated workspace data while the project is not building or editin
 Online play is [deferred](design.md#deferred-until-a-game-needs-them). Two contracts keep today's games and replays ready for it:
 
 - **Input by player.** Each tick's input is keyed by a stable player number, with one player as the default. Local devices and replays supply [virtual controller](#virtual-controller-and-remapping) values through this path, and peers and servers can use it later. A global view combines all players.
-- **Shared state.** Accepted, not implemented. Separate shared simulation state from per-player presentation, including viewport, camera, locale and audio. Shared outcomes must not depend on one device's screen or clock.
+- **Shared state.** A scene can [separate the match from what each screen shows](#match-state-and-view). Shared outcomes then cannot depend on one device's viewport, camera, locale or clock.
 
 These choices can wait for the first online game:
 
@@ -274,10 +274,30 @@ Engine code does not discard an error without a logged reason. Enforce this with
 A script error names the file, line and column, for example `board.rhai:12:9: Property not found: scroe`. Errors inside a helper function also name the calling line and column.
 
 - **Missing properties.** Reading a property that a map lacks is an error. Use `state.get("key")` for an optional value, which returns `()` when the key is absent, or `"key" in state` to test for it. Assignment creates a new key. Every documented `event.input` field is always present, and `event.physics` is `()` in a scene without physics.
-- **HUD keys.** Each `data-bind` and `data-visible` key must exist in the committed state of its scene. A key that holds `()` displays empty text. Validation, replays and MCP previews report a missing key.
+- **HUD keys.** Each `data-bind` and `data-visible` key must exist in the committed state or [view map](#match-state-and-view) of its scene. A key that holds `()` displays empty text. Validation, replays and MCP previews report a missing key.
 - **Output.** `print` writes an information record and `debug` a debug record, both with the script and line. One update keeps up to 64 lines of 1,024 bytes and counts the rest. Repeated lines merge into one record with a count. A session keeps its newest 256 records.
 
 `rgine test` prints the records to standard error, returns them as `log` and keeps a readable copy in `.rgine/logs/test.log`. A failure quotes the last records before it.
+
+### Match state and view
+
+A scene script can define `view(state, view, event)` beside `update(state, event)`. Games without a second screen can leave it out, and nothing changes for them. The [arena fixture](../fixtures/players/arena.rhai) uses both functions.
+
+| | `update` | `view` |
+| --- | --- | --- |
+| Holds | The match, equal for every player | What one screen shows and plays |
+| Reads | `state`, controls, scene data, seed, tick, saves, physics and services | The new `state`, and its own `view` map from the last tick. The event adds `viewport`, `calendar`, `target`, `locale`, `local_player`, `input.pointers` and `input.touch` |
+| Returns | `state`, `poses`, `active`, `tiles`, `physics`, `scene`, `checkpoint`, asset leases and services | `view`, `camera`, `sprites`, `tilemap_offset`, `emit_particles`, `present`, `sound` and `spatial_sound` |
+
+- `update` runs first. An attempt to read a screen value there, or to return a camera or sound from it, is a script error.
+- `view` receives a copy of the state. Changing the copy has no effect, and returning `state` is an error. To play a sound when the score changes, keep the last shown score in the `view` map and compare.
+- Both run in the same tick. If either fails, neither is saved. `view` also runs on `enter` and `reload`, and is skipped on the tick that leaves a scene. Like `state`, the `view` map passes to the next scene, so initialize it on `enter`. It is dropped if that scene has no `view` function.
+- HUD keys come from the `view` map first, then from `state`. Snapshots and replay expectations read it at `/viewState`.
+- `event.local_player` is the player this screen belongs to, or 0 for a screen that all players share. `event.locale` is the selected language, or an empty string without localization. Replays set both with `local_player` and `locale` in a step's input, and they stay in place until changed. The browser player supplies its selected locale. Native players use the default locale.
+- `Session::shared_state()` returns everything that must be equal between the screens of one match. Tests compare it.
+- Each function has its own [script limits](#script-limits).
+
+Saves from `update` contain the match, and suspending stays an input to it. A pointer position belongs to one screen, so a scene with `view` cannot change the match from a raw tap. Use HUD buttons and the virtual controller for those actions. Scenes that pick world positions by pointer, such as a board game, need a player command from `view` to `update` before they can go online. That command is part of the deferred online work.
 
 ### Script limits
 

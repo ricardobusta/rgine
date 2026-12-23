@@ -2,7 +2,7 @@ use crate::{
     ActionSource, AxisValue, Manifest, PlayerInput, PlayerStatus, Project, Residency, Scene,
     SpatialSound,
     controls::{Controls, Values, validate_sources},
-    script::Changes,
+    script::{Changes, LOCAL_EVENT, LOCAL_INPUT},
     spatial_audio::SpatialAudio,
 };
 use anyhow::{Context, Result, ensure};
@@ -45,6 +45,13 @@ pub struct Input {
     pub touch: bool,
     pub viewport: Option<Viewport>,
     pub calendar: Option<i64>,
+    /// Language of this screen, recorded when it changes. Only `view` reads it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locale: Option<String>,
+    /// The player this screen belongs to, recorded when it changes. 0 is a
+    /// screen that all players share. Only `view` reads it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_player: Option<u8>,
     pub lifecycle: Option<Lifecycle>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub services: Vec<crate::ServiceResult>,
@@ -123,6 +130,20 @@ impl Input {
             self.pointers.len() <= MAX_POINTERS,
             "more than {MAX_POINTERS} pointer events in one tick"
         );
+        if let Some(tag) = &self.locale {
+            ensure!(
+                manifest
+                    .localization
+                    .as_ref()
+                    .is_some_and(|localization| localization.locales.contains_key(tag)),
+                "undeclared locale {tag}"
+            );
+        }
+        let players = manifest.input.as_ref().map_or(1, |input| input.max_players);
+        ensure!(
+            self.local_player.is_none_or(|player| player <= players),
+            "local player outside 0 to {players}"
+        );
         if let Some(v) = self.viewport {
             let [top, right, bottom, left] = v.insets;
             ensure!(
@@ -149,6 +170,14 @@ pub struct Snapshot {
     pub pitch: f32,
     pub target: Option<String>,
     pub state: Value,
+    /// State of the scene's `view` function. It belongs to this screen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view_state: Option<Value>,
+    /// The selected locale, or an empty string without localization.
+    #[serde(skip)]
+    pub locale: String,
+    #[serde(skip)]
+    pub local_player: u8,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sprites: Vec<[i32; 6]>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -294,6 +323,9 @@ impl Session {
             pitch: 0.,
             target: None,
             state: json!({}),
+            view_state: None,
+            locale: default_locale(&project.manifest),
+            local_player: 0,
             sprites: Vec::new(),
             poses: Default::default(),
             inactive_entities: BTreeSet::new(),
@@ -408,6 +440,14 @@ impl Session {
         {
             frame.inspector = Default::default();
         }
+        if !candidate
+            .manifest
+            .localization
+            .as_ref()
+            .is_some_and(|localization| localization.locales.contains_key(&frame.locale))
+        {
+            frame.locale = default_locale(&candidate.manifest);
+        }
         frame.viewport = candidate
             .manifest
             .pixel
@@ -482,6 +522,7 @@ impl Session {
             None
         };
         frame.state = update.state;
+        frame.view_state = update.view_state;
         frame.sprites = update.sprites;
         frame.poses = update.poses;
         frame.camera = update.camera;
@@ -571,6 +612,28 @@ impl Session {
             frame["physics"] = world.snapshot(true);
         }
         frame
+    }
+
+    /// Everything that must be equal on every screen of one match: the scene,
+    /// its tick, script state, world and controls. Compare it between two
+    /// sessions with the same inputs to find a difference.
+    pub fn shared_state(&self) -> Value {
+        let frame = &self.frame;
+        let shared = json!({
+            "scene":frame.scene, "tick":frame.tick, "seed":frame.seed,
+            "position":frame.position, "yaw":frame.yaw, "pitch":frame.pitch,
+            "blocked":frame.blocked, "state":frame.state, "poses":frame.poses,
+            "inactive":frame.inactive_entities, "controls":self.controls,
+            "animation":self.simulation.animation.tick,
+            "tiles":self.tilemap().map(|tiles| tiles.cells()),
+        });
+        #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
+        if let Some(world) = &self.simulation.world {
+            let mut shared = shared;
+            shared["physics"] = world.snapshot(true);
+            return shared;
+        }
+        shared
     }
 
     pub fn presentation_pool_stats(&self) -> Option<crate::PresentationPoolStats> {
@@ -738,6 +801,12 @@ impl Session {
         if let Some(t) = input.calendar {
             next.calendar = t;
         }
+        if let Some(tag) = &input.locale {
+            next.locale.clone_from(tag);
+        }
+        if let Some(player) = input.local_player {
+            next.local_player = player;
+        }
         if let Some(event) = input.lifecycle {
             next.suspended = matches!(event, Lifecycle::Suspend);
         }
@@ -817,6 +886,9 @@ impl Session {
                 staged = Some(assets);
             }
             next.state = update.state;
+            if update.view_state.is_some() {
+                next.view_state = update.view_state;
+            }
             next.sprites = update.sprites;
             next.poses = update.poses;
             next.camera = update.camera;
@@ -990,6 +1062,7 @@ fn activate(
     let (clip, playback) = sound_event(project, frame, "enter", change.sound);
     assets.sound(project, scene, clip.as_ref())?;
     frame.state = change.state;
+    frame.view_state = change.view_state;
     frame.sprites = change.sprites;
     frame.poses = change.poses;
     frame.camera = change.camera;
@@ -1051,6 +1124,13 @@ pub(crate) fn validate_checkpoint_size(payload: &Value) -> Result<()> {
     Ok(())
 }
 
+fn default_locale(manifest: &Manifest) -> String {
+    manifest
+        .localization
+        .as_ref()
+        .map_or_else(String::new, |localization| localization.default.clone())
+}
+
 fn dispatch(
     project: &Project,
     frame: &Snapshot,
@@ -1095,7 +1175,28 @@ fn dispatch(
         event
     };
     let script = &project.scripts[&frame.scene];
-    let changes = script.update(&frame.state, &event, !log.quiet);
+    let changes = if script.has_view() {
+        let mut shared = event.clone();
+        let fields = shared.as_object_mut().expect("event object");
+        fields.retain(|name, _| !LOCAL_EVENT.contains(&name.as_str()));
+        let fields = shared["input"].as_object_mut().expect("event input");
+        fields.retain(|name, _| !LOCAL_INPUT.contains(&name.as_str()));
+        let changes = script.update(&frame.state, &shared, !log.quiet);
+        changes.and_then(|mut changes| {
+            // The next scene presents itself when it is entered.
+            if changes.scene.is_none() {
+                let mut event = event;
+                event["locale"] = json!(frame.locale);
+                event["local_player"] = json!(frame.local_player);
+                let empty = json!({});
+                let view = frame.view_state.as_ref().unwrap_or(&empty);
+                script.view(&mut changes, view, &event)?;
+            }
+            Ok(changes)
+        })
+    } else {
+        script.update(&frame.state, &event, !log.quiet)
+    };
     log.collect(frame, &scene.script, script);
     let changes = changes?;
     #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
@@ -1257,7 +1358,35 @@ pub fn view_direction(yaw: f32, pitch: f32) -> Vec3 {
     Vec3::new(sin * flat, up, -cos * flat)
 }
 
+/// Values that the HUD binds to. A key of the view state comes first.
+#[derive(Clone, Copy)]
+pub struct HudValues<'a> {
+    view: Option<&'a Value>,
+    state: &'a Value,
+}
+
+impl<'a> HudValues<'a> {
+    pub fn get(self, key: &str) -> Option<&'a Value> {
+        self.view
+            .and_then(|view| view.get(key))
+            .or_else(|| self.state.get(key))
+    }
+}
+
+impl<'a> From<&'a Value> for HudValues<'a> {
+    fn from(state: &'a Value) -> Self {
+        Self { view: None, state }
+    }
+}
+
 impl Snapshot {
+    pub fn hud_values(&self) -> HudValues<'_> {
+        HudValues {
+            view: self.view_state.as_ref(),
+            state: &self.state,
+        }
+    }
+
     pub fn spatial_voices(&self) -> &[crate::SpatialVoice] {
         self.audio
             .as_ref()

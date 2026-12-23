@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "id": "arena",
+  "script": "arena.rhai",
+  "required": ["ui-arena", "box"],
+  "ambient": [0.2, 0.2, 0.25],
+  "fixed_camera": true,
+  "spawn": [0, 1.6, 6],
+  "entities": [
+    {"id": "first", "position": [-1.5, 1, 0], "movable": true, "components": {"asset": "box"}},
+    {"id": "second", "position": [1.5, 1, 0], "movable": true, "components": {"asset": "box"}}
+  ]
+}

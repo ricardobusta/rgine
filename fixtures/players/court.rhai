@@ -24,6 +24,8 @@ fn update(state, event) {
             if state.index == 1 { state = start(); }
             state.menu = false;
         }
+    } else if "match" in input.actions {
+        return #{ state: state, scene: "arena" };
     } else {
         for player in input.players {
             let at = player.player - 1;

@@ -23,8 +23,8 @@ async function play(backend) {
         };
         navigator.getGamepads = () => pads;
     });
-    const open = async () => {
-        await page.goto(`${base}/?backend=${backend}`);
+    const open = async (query = "") => {
+        await page.goto(`${base}/?backend=${backend}${query}`);
         await page.waitForFunction(() => document.querySelector("canvas").dataset.backend);
     };
     await open();
@@ -140,6 +140,18 @@ async function play(backend) {
     // The mapping belongs to the saved game.
     await open();
     assert.equal(await prompt(1), "Middle mouse button");
+
+    // A match shows this screen's size and language beside the shared score.
+    await open("&locale=pt");
+    // The page names its backend before it listens for keys.
+    await until("devices", "connected, connected");
+    await page.keyboard.press("KeyT");
+    await until("title", "Partida");
+    assert.equal(await value("result"), "0 : 0");
+    const [width, height] = await page.evaluate(() => [innerWidth, innerHeight]);
+    assert.equal(await value("screen"), `${width}x${height}, player 0`);
+    assert(await page.locator("[data-visible=flash]").isHidden());
+    assert.equal(await page.locator("[data-l10n=tagged]").textContent(), "Pegou!");
     assert.deepEqual(errors, []);
     await page.close();
     return used;
@@ -148,7 +160,7 @@ async function play(backend) {
 try {
     browser = await chromium.launch({channel:"chrome", headless:true});
     for (const backend of ["default", "webgl2"]) {
-        console.log(backend, await play(backend), "two controllers, shared menu, reconnection, contacts and remapping passed");
+        console.log(backend, await play(backend), "two controllers, shared menu, reconnection, contacts, remapping and match view passed");
     }
 } finally {
     await browser?.close();

@@ -8,7 +8,7 @@ use crate::ui_layout::{
 };
 use anyhow::{Context, Result, ensure};
 use rgine_runtime::{
-    Defect, InputMapper, Localization, MAX_PLAYERS, Session, TextDirection, Viewport,
+    Defect, HudValues, InputMapper, Localization, MAX_PLAYERS, Session, TextDirection, Viewport,
 };
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
@@ -133,11 +133,11 @@ impl HudDocument {
         layout_hud_state(&self.nodes, viewport, scale, state)
     }
 
-    pub fn layout_localized(
+    pub fn layout_localized<'a>(
         &self,
         viewport: Viewport,
         scale: f32,
-        state: &Value,
+        state: impl Into<HudValues<'a>>,
         localization: Option<&Localization>,
         selected: Option<&str>,
         inputs: Option<&InputMapper>,
@@ -146,7 +146,7 @@ impl HudDocument {
             &self.nodes,
             viewport,
             scale,
-            state,
+            state.into(),
             localization,
             selected,
             inputs,
@@ -870,8 +870,9 @@ impl HudStateCheck {
             self.scene.clone_from(&game.frame.scene);
             self.revision.clone_from(&game.project.revision);
         }
+        let values = game.frame.hud_values();
         for (attribute, key) in &self.keys {
-            if game.frame.state.get(key).is_none() {
+            if values.get(key).is_none() {
                 let id = format!("ui-{}", self.scene);
                 let path = game.project.manifest.assets.get(&id);
                 let message = format!(

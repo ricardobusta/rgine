@@ -1241,3 +1241,119 @@ fn scripts_read_controls_by_player_and_for_all_players() -> Result<()> {
     assert!(game.snapshot().get("players").is_none());
     Ok(())
 }
+
+fn view_step(value: Value) -> Result<Input> {
+    Ok(serde_json::from_value(value)?)
+}
+
+#[test]
+fn two_screens_of_one_match_reach_the_same_shared_state() -> Result<()> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/players");
+    let start = || Session::start(Project::read(|name| Ok(fs::read(root.join(name))?))?, 7);
+    let (mut wide, mut tall) = (start()?, start()?);
+    // One screen is shared by both players. The other follows player 2.
+    wide.step(&view_step(
+        json!({"viewport":{"width":1920,"height":1080}, "calendar":1_000}),
+    )?)?;
+    tall.step(&view_step(
+        json!({"viewport":{"width":390,"height":844,"insets":[40,0,20,0]}, "calendar":9_000_000,
+            "locale":"pt", "local_player":2}),
+    )?)?;
+    for tick in 0..240_u32 {
+        let mut input = json!({"players":{
+            "1":{"movement":[if tick < 60 { 1. } else { -0.5 }, 0.], "held":if tick % 7 == 0 { vec!["fire"] } else { vec![] }},
+            "2":{"movement":[-0.75, if tick % 40 < 20 { 0.5 } else { -0.5 }]}}});
+        if tick == 0 {
+            input["players"]["1"]["actions"] = json!(["match"]);
+        }
+        wide.step(&view_step(input.clone())?)?;
+        // Taps, a rotated screen and another language reach one screen only.
+        if tick % 10 == 0 {
+            input["pointers"] = json!([{"id":1,"phase":"down","x":5,"y":tick}]);
+            input["calendar"] = json!(9_000_000 + tick);
+            input["touch"] = json!(true);
+        }
+        if tick == 100 {
+            input["viewport"] = json!({"width":844,"height":390});
+            input["locale"] = json!("en");
+        }
+        tall.step(&view_step(input)?)?;
+        assert_eq!(wide.shared_state(), tall.shared_state(), "tick {tick}");
+        assert_ne!(wide.frame.view_state, tall.frame.view_state, "tick {tick}");
+    }
+    assert_eq!(wide.frame.scene, "arena");
+    assert!(wide.frame.state["tags"][0].as_u64() > Some(0));
+    assert_ne!(wide.frame.camera, tall.frame.camera);
+    let view = tall.frame.view_state.as_ref().unwrap();
+    assert_eq!(view["title"], "Match");
+    assert_eq!(view["taps"], 23);
+    assert_eq!(wide.frame.view_state.as_ref().unwrap()["taps"], 0);
+    // The HUD finds keys of both, and a changed match no longer compares equal.
+    assert_eq!(tall.frame.hud_values().get("title"), Some(&json!("Match")));
+    assert_eq!(
+        tall.frame.hud_values().get("result"),
+        tall.frame.state.get("result")
+    );
+    wide.step(&Input::default())?;
+    assert_ne!(wide.shared_state(), tall.shared_state());
+    Ok(())
+}
+
+#[test]
+fn view_keeps_screen_values_out_of_shared_state() -> Result<()> {
+    let start = |update: &str, view: &str| {
+        let script = format!(
+            "fn update(state, event) {{ {update} }}\nfn view(state, view, event) {{ {view} }}"
+        );
+        players_project(2, &script).and_then(|project| Session::start(project, 1))
+    };
+    let fails = |update: &str, view: &str| match start(update, view) {
+        Ok(_) => panic!("accepted {update} {view}"),
+        Err(error) => format!("{error:#}"),
+    };
+    let keep = "#{state:state}";
+    let show = "#{view:view}";
+    for field in [
+        "event.viewport",
+        "event.calendar",
+        "event.target",
+        "event.input.viewport",
+        "event.input.calendar",
+        "event.input.pointers",
+        "event.input.touch",
+    ] {
+        let error = fails(&format!("let x = {field}; {keep}"), show);
+        assert!(error.contains("only view can read"), "{error}");
+        start(keep, &format!("let x = {field}; {show}"))?;
+    }
+    for field in ["locale", "local_player"] {
+        let error = fails(&format!("let x = event.{field}; {keep}"), show);
+        assert!(error.contains("only view can read"), "{error}");
+    }
+    let error = fails("#{state:state, camera:[0.0,0.0,0.0,0.0,0.0]}", show);
+    assert!(error.contains("update returned camera"), "{error}");
+    let error = fails(keep, "#{view:view, state:state}");
+    assert!(error.contains("invalid view result"), "{error}");
+
+    // A change to the copy of the shared state is dropped.
+    let mut game = start(
+        "state.n = event.tick; #{state:state}",
+        "state.n = 99; view.seen = state.n; #{view:view}",
+    )?;
+    game.step(&Input::default())?;
+    assert_eq!(game.frame.state["n"], 1);
+    assert_eq!(game.frame.view_state.as_ref().unwrap()["seen"], 99);
+    // A failed view leaves the whole tick uncommitted.
+    let mut game = start(
+        "state.n = event.tick; #{state:state}",
+        "if event.tick == 2 { throw \"no\"; } #{view:view}",
+    )?;
+    game.step(&Input::default())?;
+    let before = game.snapshot();
+    assert!(game.step(&Input::default()).is_err());
+    assert_eq!(game.snapshot(), before);
+    for bad in [json!({"locale":"pt"}), json!({"local_player":3})] {
+        assert!(game.step(&view_step(bad)?).is_err());
+    }
+    Ok(())
+}

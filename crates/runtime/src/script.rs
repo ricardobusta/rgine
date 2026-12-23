@@ -14,7 +14,31 @@ pub struct Script {
     engine: Engine,
     ast: AST,
     output: SharedOutput,
+    has_view: bool,
 }
+
+/// What one player sees and hears. A scene's `view` function returns it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ViewChanges {
+    view: Value,
+    camera: Option<[f64; 5]>,
+    #[serde(default)]
+    sprites: Vec<[i32; 6]>,
+    tilemap_offset: Option<[i32; 2]>,
+    #[serde(default)]
+    emit_particles: Vec<crate::ParticleBurst>,
+    #[serde(default)]
+    present: Vec<crate::presentation_pool::PresentationCue>,
+    sound: Option<String>,
+    spatial_sound: Option<Value>,
+}
+
+/// Event fields that depend on the screen, its clock or its language.
+pub(crate) const LOCAL_EVENT: [&str; 5] =
+    ["viewport", "calendar", "target", "locale", "local_player"];
+/// The same for `event.input`.
+pub(crate) const LOCAL_INPUT: [&str; 4] = ["viewport", "calendar", "pointers", "touch"];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,6 +77,26 @@ pub struct Changes {
     pub services: Vec<crate::ServiceRequest>,
     #[serde(default)]
     pub(crate) present: Vec<crate::presentation_pool::PresentationCue>,
+    /// The state of the `view` function, if it ran.
+    #[serde(skip)]
+    pub view_state: Option<Value>,
+}
+
+impl Changes {
+    /// The first result field that belongs to `view` in a scene that has one.
+    fn local_field(&self) -> Option<&'static str> {
+        [
+            ("camera", self.camera.is_some()),
+            ("sprites", !self.sprites.is_empty()),
+            ("tilemap_offset", self.tilemap_offset.is_some()),
+            ("emit_particles", !self.emit_particles.is_empty()),
+            ("present", !self.present.is_empty()),
+            ("sound", self.sound.is_some()),
+            ("spatial_sound", self.spatial_sound.is_some()),
+        ]
+        .into_iter()
+        .find_map(|(name, used)| used.then_some(name))
+    }
 }
 
 /// A script failure at its source location.
@@ -88,6 +132,13 @@ impl std::error::Error for ScriptError {}
 
 fn place(position: Position) -> Option<(usize, usize)> {
     Some((position.line()?, position.position().unwrap_or(1)))
+}
+
+fn innermost(mut error: &EvalAltResult) -> &EvalAltResult {
+    while let EvalAltResult::ErrorInFunctionCall(_, _, inner, _) = error {
+        error = inner;
+    }
+    error
 }
 
 impl ScriptError {
@@ -239,12 +290,79 @@ impl Script {
                 .any(|f| f.name == "update" && f.params.len() == 2),
             "{path}: expected a Rhai update function with state and event parameters"
         );
+        let has_view = ast
+            .iter_functions()
+            .any(|f| f.name == "view" && f.params.len() == 3);
         Ok(Self {
             path: path.to_owned(),
             engine,
             ast,
             output,
+            has_view,
         })
+    }
+
+    /// Whether the scene separates shared state from what one player sees.
+    pub fn has_view(&self) -> bool {
+        self.has_view
+    }
+
+    fn call(&self, name: &str, args: impl rhai::FuncArgs) -> Result<Map> {
+        self.engine
+            .call_fn::<Map>(&mut Scope::new(), &self.ast, name, args)
+            .map_err(|error| {
+                let mut failure = ScriptError::runtime(&self.path, &error);
+                if self.has_view
+                    && name == "update"
+                    && let EvalAltResult::ErrorPropertyNotFound(property, _) = innermost(&error)
+                    && LOCAL_EVENT
+                        .iter()
+                        .chain(&LOCAL_INPUT)
+                        .any(|local| property == local)
+                {
+                    failure.message = format!(
+                        "Property not found: {property}. In a scene with a view function, only view can read {property}, because it differs between players"
+                    );
+                }
+                failure.into()
+            })
+    }
+
+    /// Run `view` after `update` and add its results to `changes`. It gets a
+    /// copy of the shared state and has no way to return one.
+    pub fn view(&self, changes: &mut Changes, view: &Value, event: &Value) -> Result<()> {
+        let invalid = |error: Box<EvalAltResult>| anyhow!("{}: {error}", self.path);
+        if let Some(name) = changes.local_field() {
+            return Err(anyhow!(
+                "{}: update returned {name}. In a scene with a view function, return it from view",
+                self.path
+            ));
+        }
+        let state = to_dynamic(&changes.state).map_err(invalid)?;
+        let view = to_dynamic(view).map_err(invalid)?;
+        let event = to_dynamic(event).map_err(invalid)?;
+        let output = self.call("view", (state, view, event))?;
+        let result: ViewChanges = from_dynamic(&Dynamic::from(output))
+            .map_err(|error| anyhow!("{}: invalid view result: {error}", self.path))?;
+        ensure!(
+            result.view.is_object(),
+            "{}: view must return an object in view",
+            self.path
+        );
+        ensure!(
+            serde_json::to_vec(&result.view)?.len() <= 262144,
+            "{}: view state exceeds 256 KiB",
+            self.path
+        );
+        changes.view_state = Some(result.view);
+        changes.camera = result.camera;
+        changes.sprites = result.sprites;
+        changes.tilemap_offset = result.tilemap_offset;
+        changes.emit_particles = result.emit_particles;
+        changes.present = result.present;
+        changes.sound = result.sound;
+        changes.spatial_sound = result.spatial_sound;
+        Ok(())
     }
 
     // Only JSON state crosses the boundary. A failed call cannot partially mutate a live session.
@@ -253,10 +371,7 @@ impl Script {
         let invalid = |error: Box<EvalAltResult>| anyhow!("{}: {error}", self.path);
         let state = to_dynamic(state).map_err(invalid)?;
         let event = to_dynamic(event).map_err(invalid)?;
-        let output = self
-            .engine
-            .call_fn::<Map>(&mut Scope::new(), &self.ast, "update", (state, event))
-            .map_err(|error| ScriptError::runtime(&self.path, &error))?;
+        let output = self.call("update", (state, event))?;
         let result: Changes = from_dynamic(&Dynamic::from(output))
             .map_err(|error| anyhow!("{}: invalid update result: {error}", self.path))?;
         ensure!(

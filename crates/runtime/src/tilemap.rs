@@ -141,6 +141,14 @@ pub(crate) struct TilePatch {
 }
 
 impl TilemapState {
+    /// Tiles by layer and chunk, without the offset that belongs to one screen.
+    pub(crate) fn cells(&self) -> Vec<Vec<&[u32]>> {
+        self.layers
+            .iter()
+            .map(|layer| layer.chunks.iter().map(|chunk| &chunk.tiles[..]).collect())
+            .collect()
+    }
+
     pub(crate) fn new(map: &Tilemap, tick: u64) -> Self {
         let layers = map
             .layers

@@ -3,7 +3,9 @@
 //! the full viewport and its children use the safe rectangle as their base.
 
 use anyhow::{Result, ensure};
-use rgine_runtime::{InputMapper, Locale, Localization, Pointer, PointerPhase, Viewport};
+use rgine_runtime::{
+    HudValues, InputMapper, Locale, Localization, Pointer, PointerPhase, Viewport,
+};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -285,7 +287,7 @@ fn axis(
 struct Placement<'a> {
     full: HudRect,
     safe: HudRect,
-    state: Option<&'a Value>,
+    state: Option<HudValues<'a>>,
     catalog: Option<(&'a Locale, &'a Locale)>,
     inputs: Option<&'a InputMapper>,
     seen: &'a mut BTreeSet<String>,
@@ -487,14 +489,14 @@ pub fn layout_hud_state(
     scale: f32,
     state: &Value,
 ) -> Result<HudLayout> {
-    layout_hud_inner(nodes, viewport, scale, Some(state), None, None)
+    layout_hud_inner(nodes, viewport, scale, Some(state.into()), None, None)
 }
 
 pub fn layout_hud_localized(
     nodes: &[HudNode],
     viewport: Viewport,
     scale: f32,
-    state: &Value,
+    state: HudValues<'_>,
     localization: Option<&Localization>,
     selected: Option<&str>,
     inputs: Option<&InputMapper>,
@@ -520,7 +522,7 @@ fn layout_hud_inner(
     nodes: &[HudNode],
     viewport: Viewport,
     scale: f32,
-    state: Option<&Value>,
+    state: Option<HudValues<'_>>,
     catalog: Option<(&Locale, &Locale)>,
     inputs: Option<&InputMapper>,
 ) -> Result<HudLayout> {
