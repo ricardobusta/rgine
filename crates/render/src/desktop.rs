@@ -56,7 +56,7 @@ impl DesktopSurface {
             depth_or_array_layers: 1,
         };
         let renderer = pollster::block_on(Renderer::new(&adapter, config.format, size, false))?;
-        let ui = UiOverlay::new(&renderer.device, config.format);
+        let ui = UiOverlay::new(&renderer.device, config.format)?;
         surface.configure(&renderer.device, &config);
         let info = adapter.get_info();
         Ok(Self {
@@ -127,11 +127,12 @@ impl DesktopSurface {
         if let Some(hud) = hud {
             self.ui.draw(
                 &self.renderer.device,
+                &self.renderer.queue,
                 &mut commands,
                 &view,
                 hud,
                 [self.config.width, self.config.height],
-            );
+            )?;
         }
         self.renderer.queue.submit([commands.finish()]);
         image.present();
@@ -189,11 +190,12 @@ impl DesktopSurface {
         let mut encoder = self.renderer.draw(game, &view, None);
         self.ui.draw(
             &self.renderer.device,
+            &self.renderer.queue,
             &mut encoder,
             &view,
             hud,
             [width, height],
-        );
+        )?;
         encoder.copy_texture_to_buffer(
             target.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
@@ -234,8 +236,17 @@ impl DesktopSurface {
             if node.rect.width <= 0. || node.rect.height <= 0. {
                 continue;
             }
-            let x = (node.rect.x + node.rect.width / 2.) as i32;
-            let y = (node.rect.y + node.rect.height / 2.) as i32;
+            // Probe the box away from glyph coverage when the node has text.
+            let (x, y) = if node.text.is_some() {
+                (node.rect.x + 2., node.rect.y + 2.)
+            } else {
+                (
+                    node.rect.x + node.rect.width / 2.,
+                    node.rect.y + node.rect.height / 2.,
+                )
+            };
+            let x = x as i32;
+            let y = y as i32;
             if x >= 0 && y >= 0 && x < width as i32 && y < height as i32 {
                 result.insert(node.id.clone(), sample(x as u32, y as u32));
             }

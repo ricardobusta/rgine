@@ -1,5 +1,6 @@
 """Production sample acceptance, including lifecycle, data upgrades and scale."""
 import json
+import hashlib
 import subprocess
 import struct
 import zlib
@@ -32,6 +33,21 @@ class Workloads(ProjectCase):
         # The first pixel of the first PNG scanline has no left or upper
         # predictor, regardless of which PNG row filter the encoder chose.
         self.assertEqual(zlib.decompress(compressed)[1:5], bytes((0, 0, 255, 255)))
+
+    def test_m1_4_native_capture_hud_text(self):
+        self.manifest += '\n[assets.ui-stage]\npath = "hud.html"\n'
+        self.scene["required"] = ["ui-stage"]
+        self.write()
+        hud = self.root / "hud.html"
+        source = '<button style="position:absolute;left:24px;top:24px;width:128px;height:48px;background:#ff0000">{}</button>'
+        hud.write_text(source.format("Begin"), encoding="utf8")
+        with_text = self.root / ".rgine/captures/with-text.png"
+        self.invoke("capture", "--output", with_text)
+        hud.write_text(source.format(""), encoding="utf8")
+        without_text = self.root / ".rgine/captures/without-text.png"
+        self.invoke("capture", "--output", without_text)
+        self.assertNotEqual(hashlib.sha256(with_text.read_bytes()).hexdigest(),
+                            hashlib.sha256(without_text.read_bytes()).hexdigest())
 
     def protect_save(self, failure):
         self.copy_project("samples/target-run")

@@ -75,8 +75,19 @@ a down/up pair through the player's pointer queue and checks that the button's
 declared action reaches scene state. A native unit case checks cancellation,
 release outside, world-pointer forwarding and per-pointer capture. Android
 builds with the same HUD parser, drawing path and touch router. Media queries,
-complex selectors, flow and flex layout, text and image drawing, richer controls
-and physical touch input remain open.
+complex selectors, flow and flex layout, nested text, image drawing, richer
+controls and physical touch input remain open.
+
+The `m1_4_native_capture_hud_text` GPU case first failed because adding text
+to an authored button did not change the offscreen PNG. The native compositor
+now rasterizes direct text with the bundled Noto Sans face into retained glyph
+masks and draws those over the HUD boxes. The case passes on Metal, and a
+synthetic capture was inspected for readable white button text. The installed
+iOS safe-area case passes with the text label present; its box-color sample is
+taken outside glyph coverage. `tools/build-ios` and `tools/build-android`
+compile the font path, and their package notices include the font's OFL text.
+Wrapping, clipping, nested styled text, international font fallback and
+browser-canvas UI remain open.
 The iOS surface now converts screen-positioned window geometry through the
 same bounded content-rectangle rule as Android. Synthetic portrait and
 landscape cases cover offsets, negative origins and oversized content. The

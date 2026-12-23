@@ -47,6 +47,8 @@ pub mod ui_html;
 pub mod ui_layout;
 #[cfg(not(target_arch = "wasm32"))]
 mod ui_overlay;
+#[cfg(not(target_arch = "wasm32"))]
+mod ui_text;
 use reflection::Reflection;
 use shadow::{Caster, ShadowMap};
 #[cfg(target_arch = "wasm32")]

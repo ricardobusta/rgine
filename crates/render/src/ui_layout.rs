@@ -29,6 +29,9 @@ pub struct HudStyle {
     pub safe_area: bool,
     /// Authored sRGB background, preserved for the native overlay pass.
     pub background: Option<[f32; 4]>,
+    pub color: Option<[f32; 4]>,
+    pub font_size: Option<f32>,
+    pub text_centered: bool,
     pub left: Option<Length>,
     pub right: Option<Length>,
     pub top: Option<Length>,
@@ -42,6 +45,7 @@ pub struct HudNode {
     pub id: String,
     pub style: HudStyle,
     pub action: Option<String>,
+    pub text: Option<String>,
     pub children: Vec<Self>,
 }
 
@@ -51,6 +55,7 @@ impl HudNode {
             id: id.into(),
             style,
             action: None,
+            text: None,
             children: Vec::new(),
         }
     }
@@ -90,6 +95,10 @@ pub struct PlacedHudNode {
     pub rect: HudRect,
     pub action: Option<String>,
     pub background: Option<[f32; 4]>,
+    pub color: Option<[f32; 4]>,
+    pub font_size: Option<f32>,
+    pub text_centered: bool,
+    pub text: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -240,6 +249,10 @@ fn place(
         rect,
         action: node.action.clone(),
         background: node.style.background,
+        color: node.style.color,
+        font_size: node.style.font_size,
+        text_centered: node.style.text_centered,
+        text: node.text.clone(),
     });
     for child in &node.children {
         place(

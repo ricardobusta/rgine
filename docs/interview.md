@@ -98,12 +98,14 @@ landscape and keep a full-bleed sibling in the acceptance fixture.
 The desktop/iOS and Android players parse the bounded authored HTML subset on
 scene entry.
 They retain text and stylesheet source, resolve pixel and percentage offsets
-from inline and simple tag/class rules, and composite solid backgrounds for
-positioned nodes and safe-area containers. An installed iOS Simulator probe
+from inline and simple tag/class rules, and composite solid backgrounds and
+direct text for positioned nodes and safe-area containers. The first text face
+is bundled Noto Sans, with a retained glyph-mask pass; wrapping, nested text,
+font fallback, shaping and bidirectional layout remain open. An installed iOS Simulator probe
 samples the resulting GPU regions and injects a button tap through the normal
 pointer queue; its declared action reaches the script. Media queries, complex
 selectors, flow and flex layout,
-text and image drawing, richer controls and physical touch confirmation are
+image drawing, richer controls and physical touch confirmation are
 still needed. Keep unsupported layout explicit until the same authored HUD can
 be seen and activated on both native and browser hosts.
 
@@ -111,8 +113,8 @@ The browser export should present the engine viewport through its canvas and
 draw UI through the engine's shared layout and compositor. HTML and CSS are
 authoring inputs, not a separately displayed browser overlay. Offscreen CLI
 and MCP captures should include that same HUD. The current capture milestone
-uses the native solid-color subset; the browser still uses DOM UI and further
-layout, text, image and interaction work is needed before the target views can
+uses the native box and direct-text subset; the browser still uses DOM UI and further
+layout, image and interaction work is needed before the target views can
 be considered equivalent.
 
 **Native checkpoints.** Use the existing `save_id` as the stable storage

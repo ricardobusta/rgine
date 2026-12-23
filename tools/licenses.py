@@ -52,6 +52,11 @@ def inventory(platform=None, features=""):
                   for p in packages.values() if p["name"] == "serde")
     mit = (ROOT / "LICENSE").read_text()
     notices = [mit]
+    if platform != "wasm32-unknown-unknown":
+        notices.append("Noto Sans Regular — SIL Open Font License 1.1\n"
+                       "Copyright 2022 The Noto Project Authors\n"
+                       "https://github.com/notofonts/notofonts.github.io")
+        notices.append((ROOT / "assets/fonts/OFL.txt").read_text(encoding="utf8"))
     rhai = ROOT / "vendor/rhai"
     notices.append("Rhai 1.27.0 (MIT OR Apache-2.0)")
     notices.extend((rhai / name).read_text(encoding="utf8")

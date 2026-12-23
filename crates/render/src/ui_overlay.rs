@@ -1,4 +1,6 @@
 use crate::ui_layout::HudLayout;
+use crate::ui_text::TextOverlay;
+use anyhow::Result;
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
@@ -12,10 +14,11 @@ struct Vertex {
 pub(crate) struct UiOverlay {
     pipeline: wgpu::RenderPipeline,
     srgb_attachment: bool,
+    text: TextOverlay,
 }
 
 impl UiOverlay {
-    pub(crate) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+    pub(crate) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Result<Self> {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("native HUD overlay"),
             source: wgpu::ShaderSource::Wgsl(include_str!("ui_overlay.wgsl").into()),
@@ -52,24 +55,26 @@ impl UiOverlay {
             cache: None,
             multiview: None,
         });
-        Self {
+        Ok(Self {
             pipeline,
             srgb_attachment: format.is_srgb(),
-        }
+            text: TextOverlay::new(device, format)?,
+        })
     }
 
     pub(crate) fn draw(
-        &self,
+        &mut self,
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
         layout: &HudLayout,
         extent: [u32; 2],
-    ) {
+    ) -> Result<()> {
         let mut vertices = Vec::new();
         let [width, height] = extent.map(|axis| axis as f32);
         if width == 0. || height == 0. {
-            return;
+            return Ok(());
         }
         for node in &layout.nodes {
             let Some(mut color) = node.background else {
@@ -95,29 +100,31 @@ impl UiOverlay {
                 vertices.push(Vertex { position, color });
             }
         }
-        if vertices.is_empty() {
-            return;
+        if !vertices.is_empty() {
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("native HUD boxes"),
+                contents: bytemuck::cast_slice(&vertices),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("native HUD boxes"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.pipeline);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..vertices.len() as u32, 0..1);
         }
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("native HUD boxes"),
-            contents: bytemuck::cast_slice(&vertices),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("native HUD boxes"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view,
-                resolve_target: None,
-                depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        });
-        pass.set_pipeline(&self.pipeline);
-        pass.set_vertex_buffer(0, buffer.slice(..));
-        pass.draw(0..vertices.len() as u32, 0..1);
+        self.text
+            .draw(device, queue, encoder, view, layout, extent)?;
+        Ok(())
     }
 }

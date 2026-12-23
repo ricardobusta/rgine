@@ -53,13 +53,14 @@ pub fn capture(game: &Session) -> Result<Capture> {
             .with_context(|| format!("HUD asset {hud_id} is not resident for capture"))?;
         let hud = HudDocument::parse(bytes, &game.project.manifest.actions)?
             .layout(game.frame.viewport)?;
-        UiOverlay::new(&render.device, format).draw(
+        UiOverlay::new(&render.device, format)?.draw(
             &render.device,
+            &render.queue,
             &mut encoder,
             &view,
             &hud,
             [width, height],
-        );
+        )?;
     }
     encoder.copy_texture_to_buffer(
         target.as_image_copy(),

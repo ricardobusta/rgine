@@ -1,6 +1,6 @@
 //! Bounded parsing of the HUD markup subset shared with the browser host.
 //! Native geometry reads a bounded subset of inline and stylesheet rules.
-//! Text remains available for a later compositor stage.
+//! Direct text is retained for the native compositor.
 
 use crate::ui_layout::{HudLayout, HudNode, HudStyle, Length, layout_hud};
 use anyhow::{Context, Result, ensure};
@@ -427,6 +427,9 @@ fn declarations(source: &str) -> Vec<(String, String)> {
                 "position"
                     | "background"
                     | "background-color"
+                    | "color"
+                    | "font-size"
+                    | "text-align"
                     | "inset"
                     | "top"
                     | "right"
@@ -518,6 +521,20 @@ fn apply_declarations(
                     *background = Some(color);
                 }
             }
+            "color" => style.color = css_color(value),
+            "font-size" => {
+                if let Some(size) = value
+                    .strip_suffix("px")
+                    .and_then(|size| size.trim().parse::<f32>().ok())
+                    .filter(|size| size.is_finite() && (1. ..=128.).contains(size))
+                {
+                    style.font_size = Some(size);
+                }
+            }
+            "text-align" if value == "center" => style.text_centered = true,
+            "text-align" if matches!(value.as_str(), "left" | "start" | "right" | "end") => {
+                style.text_centered = false
+            }
             "inset" => {
                 let edges = value
                     .split_ascii_whitespace()
@@ -561,6 +578,7 @@ fn apply_declarations(
 fn computed_style(element: &HudElement, rules: &[CssRule]) -> HudStyle {
     let mut style = HudStyle {
         safe_area: element.attributes.contains_key("data-safe-area"),
+        text_centered: element.tag == "button",
         ..Default::default()
     };
     let mut positioned = style.safe_area;
@@ -614,6 +632,17 @@ fn layout_nodes(markup: &[HudMarkupNode], rules: &[CssRule]) -> Vec<HudNode> {
                 };
                 let mut node = HudNode::new(&id, computed_style(element, rules));
                 node.action = element.attributes.get("data-action").cloned();
+                let text = element
+                    .children
+                    .iter()
+                    .filter_map(|child| match child {
+                        HudMarkupNode::Text(text) => Some(text.as_str()),
+                        HudMarkupNode::Element(_) => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("");
+                let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                node.text = (!text.is_empty()).then_some(text);
                 node.children = visit(&element.children, &id, rules);
                 node
             })
@@ -646,7 +675,7 @@ mod tests {
 
     #[test]
     fn stylesheet_selectors_cascade_before_inline_styles() {
-        let source = b"<style>/* note */ button.accent{background:#00ff00}button{background:#ff0000}.accent{background:#0000ff}@media(max-width:400px){button{background:#ffffff}}</style><button class='accent' style='position:absolute;left:4px;top:5px;width:20px;height:10px'>A</button><button class='accent' style='position:absolute;left:30px;top:5px;width:20px;height:10px;background:#112233'>B</button>";
+        let source = b"<style>/* note */ button.accent{background:#00ff00;color:#ffffff;font-size:20px}button{background:#ff0000}.accent{background:#0000ff}@media(max-width:400px){button{background:#ffffff}}</style><button class='accent' style='position:absolute;left:4px;top:5px;width:20px;height:10px'>A</button><button class='accent' style='position:absolute;left:30px;top:5px;width:20px;height:10px;background:#112233'>B</button>";
         let document = HudDocument::parse(source, &[]).unwrap();
         let layout = document
             .layout(Viewport {
@@ -657,6 +686,10 @@ mod tests {
             .unwrap();
         assert_eq!(layout.rect("0").unwrap().as_array(), [4., 5., 20., 10.]);
         assert_eq!(layout.nodes[0].background, Some([0., 1., 0., 1.]));
+        assert_eq!(layout.nodes[0].color, Some([1.; 4]));
+        assert_eq!(layout.nodes[0].font_size, Some(20.));
+        assert_eq!(layout.nodes[0].text.as_deref(), Some("A"));
+        assert!(layout.nodes[0].text_centered);
         assert_eq!(
             layout.nodes[1].background,
             Some([17. / 255., 34. / 255., 51. / 255., 1.])
