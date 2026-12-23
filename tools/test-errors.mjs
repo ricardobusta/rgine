@@ -2,7 +2,7 @@
 import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {mkdtemp, readdir, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {hostBuild} from "./browser-host.mjs";
@@ -11,12 +11,31 @@ const root = await mkdtemp(join(tmpdir(), "rgine-errors-"));
 const builds = {};
 for (const profile of ["development", "release"]) {
     const output = join(root, profile);
-    execFileSync("target/debug/rgine", ["--project", "fixtures/failures", "export", "--development", "--output", output]);
+    // Only the release build has compact scripts, whose errors all name line 1.
+    const options = profile === "release" ? ["--harden", "--symbols", join(root, "symbols")] : [];
+    execFileSync("target/debug/rgine",
+        ["--project", "fixtures/failures", "export", "--development", ...options, "--output", output]);
     // A release export needs a clean pinned engine. The page reads only this field.
     const index = JSON.parse(await readFile(join(output, "project.json")));
     index.buildProfile = profile;
     await writeFile(join(output, "project.json"), JSON.stringify(index));
     builds[profile] = {index, ...await hostBuild(output)};
+}
+
+// Look up copied text with the archive that the export kept.
+function explain(text) {
+    return JSON.parse(execFileSync("target/debug/rgine",
+        ["--project", "fixtures/failures", "explain-error", "--symbols", join(root, "symbols")], {input:text}));
+}
+{
+    const player = await readFile(join(root, "release/rgine_render_bg.wasm"));
+    const sections = WebAssembly.Module.customSections;
+    const module = await WebAssembly.compile(player);
+    for (const name of ["name", ".debug_line", ".debug_info"]) {
+        assert.equal(sections(module, name).length, 0, "the package contains section " + name);
+    }
+    const packaged = await readdir(join(root, "release"));
+    assert(!packaged.some(name => name.startsWith("symbols") || name === "archive.json"), "the package contains symbols");
 }
 
 async function exercise(context, profile, mode) {
@@ -71,7 +90,15 @@ async function exercise(context, profile, mode) {
     await page.waitForTimeout(150);
     assert.equal(await state("ticks"), stopped, "the simulation ran behind the window");
     let text = await details();
-    assert.match(text, /^RG-SCRIPT: stage\.rhai:3:5: Runtime error: injected failure, in broken_rule called on line 11/);
+    assert.match(text, release
+        ? /^RG-SCRIPT: stage\.rhai:1:\d+: Runtime error: injected failure, in broken_rule called at 1:\d+/
+        : /^RG-SCRIPT: stage\.rhai:3:5: Runtime error: injected failure, in broken_rule called at 11:25/);
+    if (release) {
+        const {script} = explain(text);
+        assert.deepEqual([script.path, script.line, script.column, script.function, script.source],
+            ["stage.rhai", 3, 5, "broken_rule", 'throw "injected failure";']);
+        assert.deepEqual([script.callers[0].line, script.callers[0].function], [11, "update"]);
+    }
     assert(text.includes(`Build: ${index.buildId} (${profile})`) && text.includes("Project: " + index.revision), text);
     assert.match(text, /Scene: stage, tick \d+, seed 42/);
     const shown = await panel.locator("p").first().innerText();
@@ -157,6 +184,12 @@ async function exercise(context, profile, mode) {
     text = await details();
     assert.match(text, await page.evaluate(() => !!window.rgineDevice)
         ? /^RG-GRAPHICS: The graphics device rejected a command: / : /^RG-PANIC: .+\.rs:\d+:\d+: /);
+    if (release && text.startsWith("RG-PANIC")) {
+        const {stack} = explain(text);
+        const engine = stack.flat().filter(call => /crates\/render\/src\/\w+\.rs$/.test(call.file ?? ""));
+        assert(engine.some(call => call.function?.includes("rgine_render::") && call.line > 0),
+            JSON.stringify(stack, null, 1));
+    }
     assert.equal(await choice("resume").count(), 0);
     assert(text.includes(index.buildId));
     await choice("quit").click();

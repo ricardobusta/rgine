@@ -62,8 +62,9 @@ pub struct ScriptError {
     /// One-based line and column when the interpreter knows them.
     pub position: Option<(usize, usize)>,
     pub message: String,
-    /// Enclosing calls from the innermost function out, with the calling line.
-    pub calls: Vec<(String, Option<usize>)>,
+    /// Enclosing calls from the innermost function out, with the line and
+    /// column of each call.
+    pub calls: Vec<(String, Option<(usize, usize)>)>,
 }
 
 impl fmt::Display for ScriptError {
@@ -73,10 +74,10 @@ impl fmt::Display for ScriptError {
             write!(out, ":{line}:{column}")?;
         }
         write!(out, ": {}", self.message)?;
-        for (name, line) in &self.calls {
+        for (name, position) in &self.calls {
             write!(out, ", in {name}")?;
-            if let Some(line) = line {
-                write!(out, " called on line {line}")?;
+            if let Some((line, column)) = position {
+                write!(out, " called at {line}:{column}")?;
             }
         }
         Ok(())
@@ -85,11 +86,15 @@ impl fmt::Display for ScriptError {
 
 impl std::error::Error for ScriptError {}
 
+fn place(position: Position) -> Option<(usize, usize)> {
+    Some((position.line()?, position.position().unwrap_or(1)))
+}
+
 impl ScriptError {
     fn runtime(path: &str, mut error: &EvalAltResult) -> Self {
         let mut calls = Vec::new();
         while let EvalAltResult::ErrorInFunctionCall(name, _, inner, position) = error {
-            calls.push((name.clone(), position.line()));
+            calls.push((name.clone(), place(*position)));
             error = inner;
         }
         calls.reverse();
@@ -109,9 +114,7 @@ impl ScriptError {
         }
         Self {
             path: path.to_owned(),
-            position: position
-                .line()
-                .map(|line| (line, position.position().unwrap_or(1))),
+            position: place(position),
             message,
             calls,
         }
@@ -281,6 +284,38 @@ impl Script {
         }
         std::mem::take(&mut output.lines)
     }
+}
+
+/// A place in a compact script and the same place in its source, as one-based
+/// lines and columns: `[compact line, compact column, line, column]`.
+pub type ScriptPlace = [usize; 4];
+
+/// Match every token of a compact script with its source position. Compacting
+/// removes only comments and spaces, so both scripts have the same tokens.
+pub fn script_line_map(source: &str, compact: &str) -> Result<Vec<ScriptPlace>> {
+    let positions = |text: &str| -> Result<Vec<(usize, usize)>> {
+        let found = Rc::new(RefCell::new(Vec::new()));
+        let tokens = found.clone();
+        let mut engine = Script::engine();
+        #[allow(deprecated, reason = "the vendored interpreter keeps this API stable")]
+        engine.on_parse_token(move |token, position, _| {
+            tokens.borrow_mut().extend(place(position));
+            token
+        });
+        engine.compile(text).map_err(|error| anyhow!("{error}"))?;
+        drop(engine);
+        Ok(found.take())
+    };
+    let (from, to) = (positions(compact)?, positions(source)?);
+    ensure!(
+        from.len() == to.len(),
+        "compact script has different tokens"
+    );
+    Ok(from
+        .into_iter()
+        .zip(to)
+        .map(|((a, b), (c, d))| [a, b, c, d])
+        .collect())
 }
 
 pub fn compact_script(source: &str) -> Result<String> {

@@ -25,6 +25,8 @@ pub(crate) struct Selection<'a> {
     pub target: ExportTarget,
     pub mode: BuildMode,
     pub options: BuildOptions,
+    /// Where to keep the symbols of this export. Releases always keep them.
+    pub symbols: Option<PathBuf>,
 }
 
 fn desktop(target: ExportTarget) -> Option<DesktopTarget> {
@@ -72,6 +74,7 @@ impl<'a> Selection<'a> {
                 target,
                 mode: profile.mode,
                 options: profile.options.get(&target).copied().unwrap_or_default(),
+                symbols: None,
             })
             .collect())
     }
@@ -97,6 +100,72 @@ impl<'a> Selection<'a> {
     }
 
     pub fn export(
+        &self,
+        workspace: &Workspace,
+        project: &Project,
+        engine: &Value,
+        host_override: Option<&Path>,
+        output: &Path,
+        progress: &Progress,
+    ) -> Result<Value> {
+        let release = self.mode == BuildMode::Release;
+        let folder = self
+            .symbols
+            .clone()
+            .or_else(|| release.then(|| workspace.0.join("symbols")));
+        let Some(folder) = folder else {
+            return self.package(workspace, project, engine, host_override, output, progress);
+        };
+        ensure!(
+            !folder.starts_with(output),
+            "keep the symbols outside the package"
+        );
+        let file = self.player_symbols(project, engine, host_override);
+        ensure!(
+            file.is_file() || !release,
+            "the player has no symbols, build it again with tools/build-{}",
+            match self.target {
+                ExportTarget::WebStatic | ExportTarget::ItchHtml5Zip => "web",
+                ExportTarget::Android => "android",
+                target => desktop(target).map_or("web", DesktopTarget::name),
+            }
+        );
+        let mut report =
+            self.package(workspace, project, engine, host_override, output, progress)?;
+        let symbols = crate::symbols::write(
+            project,
+            &folder,
+            &report,
+            self.options.harden,
+            file.is_file().then_some(file.as_path()),
+        )?;
+        report["symbols"] = json!(symbols);
+        Ok(report)
+    }
+
+    /// Debug data that the player build scripts write beside the player.
+    fn player_symbols(
+        &self,
+        project: &Project,
+        engine: &Value,
+        host_override: Option<&Path>,
+    ) -> PathBuf {
+        let (host, name) = match (self.target, desktop(self.target)) {
+            (_, Some(target)) => (target.host(engine), target.symbols()),
+            (ExportTarget::Android, _) => (
+                web_host(engine).with_file_name("android-host"),
+                "librgine_render.so",
+            ),
+            _ => (web_host(engine), "rgine_render_bg.wasm"),
+        };
+        host_override
+            .unwrap_or(&host)
+            .join(project.web_features())
+            .join("symbols")
+            .join(name)
+    }
+
+    fn package(
         &self,
         workspace: &Workspace,
         project: &Project,

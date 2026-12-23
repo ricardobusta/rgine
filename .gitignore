@@ -7,4 +7,6 @@
 **/*-rgine/
 .DS_Store
 **/.rgine/
+# Release symbol archives. Keep them with the release, not in the source tree.
+**/symbols/
 **/__pycache__/

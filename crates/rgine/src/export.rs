@@ -104,9 +104,13 @@ pub(crate) fn artifact_engine(engine: &Value) -> Value {
     })
 }
 
-/// Name the build by its complete index: content, engine, mode and target.
-pub(crate) fn seal_identity(index: &mut Value) -> Result<()> {
-    let hash = blake3::hash(&serde_json::to_vec(index)?).to_hex();
+/// Name the build by its player and complete index: content, engine, mode and
+/// target. Two builds of one player can place the same code at other addresses.
+pub(crate) fn seal_identity(index: &mut Value, player: &Path) -> Result<()> {
+    let mut hash = blake3::Hasher::new();
+    hash.update(&serde_json::to_vec(index)?);
+    hash.update(&fs::read(player)?);
+    let hash = hash.finalize().to_hex();
     index["buildId"] = json!(&hash[..16]);
     Ok(())
 }
@@ -333,7 +337,7 @@ impl WebBuild<'_> {
             index["mediaEncryption"] = media.metadata();
             index["protection"]["sealedPayloadCount"] = json!(media.len());
         }
-        seal_identity(&mut index)?;
+        seal_identity(&mut index, &root.join("rgine_render_bg.wasm"))?;
         fs::write(root.join("project.json"), serde_json::to_vec(&index)?)?;
 
         let entries = list_files(root)?;

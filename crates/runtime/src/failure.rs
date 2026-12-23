@@ -197,14 +197,103 @@ fn add_panic_hook() {
             let _ = write!(message, "{location}: ");
         }
         message += &text;
-        let trace = (!cfg!(target_arch = "wasm32"))
-            .then(|| std::backtrace::Backtrace::force_capture().to_string());
+        #[cfg(not(target_arch = "wasm32"))]
+        let trace = Some(stack::capture());
+        // The browser adds its own stack to a WebAssembly error.
+        #[cfg(target_arch = "wasm32")]
+        let trace = None;
         let mut last = LAST_PANIC.lock().unwrap_or_else(|lock| lock.into_inner());
         // A panic while unwinding must not hide the first cause.
         last.get_or_insert(PanicRecord { message, trace });
         drop(last);
         previous(info);
     }));
+}
+
+/// Stack addresses that stay meaningful after the package loses its symbols.
+#[cfg(not(target_arch = "wasm32"))]
+mod stack {
+    use std::fmt::Write as _;
+
+    const MAX_FRAMES: usize = 64;
+
+    /// Every other address is written as its distance from this function, so
+    /// it does not depend on where the system loaded the player.
+    #[unsafe(no_mangle)]
+    #[inline(never)]
+    extern "C" fn rgine_symbol_anchor() -> u32 {
+        std::hint::black_box(0x5247_494e)
+    }
+
+    pub fn capture() -> String {
+        let named = std::backtrace::Backtrace::force_capture().to_string();
+        let anchor = rgine_symbol_anchor as extern "C" fn() -> u32 as usize;
+        std::hint::black_box(rgine_symbol_anchor());
+        let mut text = String::new();
+        // A development player still has its names.
+        if named.contains("rgine_runtime::") {
+            text += &named;
+        }
+        for address in addresses() {
+            let distance = address.wrapping_sub(anchor) as isize;
+            let sign = if distance < 0 { '-' } else { '+' };
+            let _ = writeln!(text, "  engine{sign}0x{:x}", distance.unsigned_abs());
+        }
+        text
+    }
+
+    #[cfg(unix)]
+    fn addresses() -> Vec<usize> {
+        use std::ffi::{c_int, c_void};
+        // Part of the unwinder that every Rust program with panics links.
+        unsafe extern "C" {
+            fn _Unwind_Backtrace(
+                visit: extern "C" fn(*mut c_void, *mut c_void) -> c_int,
+                data: *mut c_void,
+            ) -> c_int;
+            fn _Unwind_GetIP(context: *mut c_void) -> usize;
+        }
+        extern "C" fn visit(context: *mut c_void, data: *mut c_void) -> c_int {
+            // SAFETY: `data` is the vector below, and the unwinder passes a valid context.
+            let (frames, address) =
+                unsafe { (&mut *data.cast::<Vec<usize>>(), _Unwind_GetIP(context)) };
+            frames.push(address);
+            // Any value except 0 ends the walk.
+            c_int::from(frames.len() >= MAX_FRAMES)
+        }
+        let mut frames = Vec::with_capacity(MAX_FRAMES);
+        // SAFETY: the callback runs only during this call, while `frames` is alive.
+        unsafe { _Unwind_Backtrace(visit, (&raw mut frames).cast()) };
+        frames
+    }
+
+    #[cfg(windows)]
+    fn addresses() -> Vec<usize> {
+        use std::ffi::c_void;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn RtlCaptureStackBackTrace(
+                skip: u32,
+                count: u32,
+                frames: *mut *mut c_void,
+                hash: *mut u32,
+            ) -> u16;
+        }
+        let mut frames = [std::ptr::null_mut::<c_void>(); MAX_FRAMES];
+        // SAFETY: the buffer holds MAX_FRAMES entries and the hash is optional.
+        let count = unsafe {
+            RtlCaptureStackBackTrace(
+                0,
+                MAX_FRAMES as u32,
+                frames.as_mut_ptr(),
+                std::ptr::null_mut(),
+            )
+        };
+        frames[..usize::from(count)]
+            .iter()
+            .map(|frame| *frame as usize)
+            .collect()
+    }
 }
 
 pub fn take_panic() -> Option<PanicRecord> {

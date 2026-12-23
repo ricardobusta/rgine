@@ -48,7 +48,7 @@ fn update(s,e) {
             ("s.score = 1; print(s.scroe);", "stage.rhai:2:39: Property not found: scroe"),
             ("s.score = 1; s.scroe += 1;", "a property that was never set"),
             ("if e.input.actoins != () { }", "stage.rhai:2:29: Property not found: actoins"),
-            ("fail(s);", ", in fail called on line 2"),
+            ("fail(s);", ", in fail called at 2:"),
             ("fail(s);", "stage.rhai:1:16: Property not found: gone"),
         ]
         for body, reason in cases:

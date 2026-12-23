@@ -244,6 +244,7 @@ impl Job {
                     encrypt_assets: *encrypt_assets,
                     inspector: *inspector,
                 },
+                symbols: None,
             }),
             Task::ExportProfile {
                 target,

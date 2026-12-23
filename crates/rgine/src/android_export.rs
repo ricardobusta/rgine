@@ -114,7 +114,7 @@ impl AndroidBuild<'_> {
         if let Some(name) = self.profile_name {
             index["buildProfileName"] = json!(name);
         }
-        export::seal_identity(&mut index)?;
+        export::seal_identity(&mut index, &library)?;
         fs::write(assets.join("project.json"), serde_json::to_vec(&index)?)?;
         let manifest = format!(
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\"{id}\">\n<uses-sdk android:minSdkVersion=\"26\" android:targetSdkVersion=\"34\"/>\n<application android:label=\"{}\" android:hasCode=\"false\" android:extractNativeLibs=\"true\"><activity android:name=\"android.app.NativeActivity\" android:exported=\"true\" android:configChanges=\"orientation|screenSize|keyboardHidden\"><meta-data android:name=\"android.app.lib_name\" android:value=\"rgine_render\"/><intent-filter><action android:name=\"android.intent.action.MAIN\"/><category android:name=\"android.intent.category.LAUNCHER\"/></intent-filter></activity></application></manifest>\n",

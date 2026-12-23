@@ -11,6 +11,7 @@ mod model_import;
 mod package_media;
 mod preview;
 mod profile;
+mod symbols;
 mod toolchain;
 mod workspace;
 
@@ -103,9 +104,21 @@ enum Command {
         inspector: bool,
         #[arg(long)]
         output: Option<PathBuf>,
+        /// Folder that keeps script lines and player symbols by build ID. Releases use the
+        /// project's symbols folder by default. A development export writes them only here.
+        #[arg(long)]
+        symbols: Option<PathBuf>,
         /// Defaults to target/<platform>-host in the selected engine checkout.
         #[arg(long)]
         host: Option<PathBuf>,
+    },
+    /// Find the script line and engine functions behind an error copied from a game.
+    ExplainError {
+        /// File with the copied text. Reads standard input when omitted.
+        text: Option<PathBuf>,
+        /// Symbols folder, or one build's archive. Defaults to the project's symbols folder.
+        #[arg(long)]
+        symbols: Option<PathBuf>,
     },
     /// Verify the content addresses and encrypted media in an exported web directory.
     Verify {
@@ -188,6 +201,15 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let workspace = Workspace::open(&args.project)?;
+    if let Command::ExplainError { text, symbols } = &args.command {
+        let text = match text {
+            Some(path) => std::fs::read_to_string(path)?,
+            None => std::io::read_to_string(std::io::stdin())?,
+        };
+        let found = symbols::explain(&workspace, symbols.as_deref(), &text)?;
+        println!("{}", serde_json::to_string_pretty(&found)?);
+        return Ok(());
+    }
     if let Command::Build {
         profile,
         target,
@@ -313,7 +335,7 @@ fn main() -> Result<()> {
             json!({"revision":project.revision,"profiles":project.manifest.build_profiles,
                 "pendingExportTargets":build::PENDING_EXPORT_TARGETS})
         }
-        Command::Verify { .. } => unreachable!(),
+        Command::Verify { .. } | Command::ExplainError { .. } => unreachable!(),
         Command::Export {
             target,
             development,
@@ -322,6 +344,7 @@ fn main() -> Result<()> {
             encrypt_assets,
             inspector,
             output,
+            symbols,
             host,
         } => {
             use rgine_runtime::{BuildMode, BuildOptions, CookTarget, ExportTarget};
@@ -351,6 +374,7 @@ fn main() -> Result<()> {
                 } else {
                     BuildMode::Release
                 },
+                symbols,
             };
             let output = output
                 .unwrap_or_else(|| workspace.0.join(".rgine/builds").join(build.output_name()));

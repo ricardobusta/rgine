@@ -66,7 +66,7 @@ pub use physics3d::*;
 pub use presentation_pool::*;
 pub use project::*;
 use script::Script;
-pub use script::{ScriptError, compact_script};
+pub use script::{ScriptError, ScriptPlace, compact_script, script_line_map};
 pub use services::{
     Capability, RewardProvider, RewardStatus, ServiceConfig, ServiceRequest, ServiceResult,
 };

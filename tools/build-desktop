@@ -31,6 +31,16 @@ fi
 separator=$(printf '\037')
 flags=${CARGO_ENCODED_RUSTFLAGS:-$(printf '%s' "${RUSTFLAGS:-}" | tr ' ' '\037')}
 export CARGO_ENCODED_RUSTFLAGS="${flags:+$flags$separator}--remap-path-prefix=$PWD=/engine${separator}--remap-path-prefix=$registry=/cargo"
+# Function names and lines go to a file that exports keep out of the package.
+export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
+case "$platform" in
+    linux) export CARGO_PROFILE_RELEASE_STRIP=none ;;
+    windows) export CARGO_PROFILE_RELEASE_STRIP=symbols ;;
+    macos|ios)
+        export CARGO_PROFILE_RELEASE_STRIP=symbols
+        export CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed
+        ;;
+esac
 player_features="desktop-player${features:+,$features}"
 triple=$(tools/cargo -vV | awk '/^host: / { print $2 }')
 if [ "$platform" = ios ]; then
@@ -48,7 +58,22 @@ case "$triple" in
         ;;
 esac
 tools/cargo build --locked --release --target "$triple" -p rgine-render --bin rgine-player --features "$player_features"
-cp "target/$triple/release/$executable" "$host/$executable"
+built="target/$triple/release"
+mkdir -p "$host/symbols"
+case "$platform" in
+    linux)
+        objcopy --only-keep-debug "$built/$executable" "$host/symbols/$executable"
+        strip --strip-all -o "$host/$executable" "$built/$executable"
+        ;;
+    windows)
+        cp "$built/$executable" "$host/$executable"
+        cp "$built/rgine_player.pdb" "$host/symbols/rgine_player.pdb"
+        ;;
+    macos|ios)
+        cp "$built/$executable" "$host/$executable"
+        cp "$built/$executable.dSYM/Contents/Resources/DWARF/$executable" "$host/symbols/$executable"
+        ;;
+esac
 python3 tools/licenses.py "$host/NOTICES.txt" "$player_features" "$triple"
 if [ "$platform" != ios ] && [ -n "$before" ] && [ "$before" = "$(clean_commit || true)" ]; then
     hashes=$(git hash-object --no-filters -- "$host/$executable" "$host/NOTICES.txt")

@@ -9,7 +9,7 @@ import sqlite3
 import subprocess
 import time
 
-from project import ProjectCase, ROOT
+from project import CLI, ProjectCase
 
 
 class Player:
@@ -196,6 +196,61 @@ class Failures(ProjectCase):
         player.expect(r"^RG-SCRIPT")
         player.key("q")
         self.assertEqual(player.exit_code(), 0 if release else 1)
+
+    def test_m2_24_linux_error_lookup(self):
+        """Explain copied text from a stripped player with the archive of its build."""
+        self.copy_project("fixtures/failures")
+        package, archives = self.root / ".rgine/builds/linux", self.root / "kept"
+        report = self.invoke(
+            "export", "--development", "--target", "linux",
+            "--symbols", archives, "--output", package)
+        archive = archives / report["buildId"]
+        self.assertEqual(report["symbols"], str(archive))
+
+        # Nothing in the package gives the names or the authored lines away.
+        packaged = {path.name for path in package.rglob("*") if path.is_file()}
+        self.assertFalse(packaged & {"archive.json", "symbols"}, packaged)
+        sections = subprocess.run(["readelf", "-SW", package / "bin/rgine-player"],
+                                  text=True, capture_output=True, check=True).stdout
+        self.assertNotRegex(sections, r"\.symtab|\.debug_(info|line|str)")
+        self.assertTrue((archive / "rgine-player").is_file(), "build the player with tools/build-linux")
+
+        def explain(text, folder=archives, ok=True):
+            result = subprocess.run([CLI, "--project", self.root, "explain-error", "--symbols", folder],
+                                    input=text, text=True, capture_output=True)
+            self.assertEqual(result.returncode == 0, ok, result.stderr)
+            return json.loads(result.stdout) if ok else result.stderr
+
+        player = Player(self, package, self.root / "home")
+        player.start()
+        player.key("1")
+        player.expect(r"^RG-SCRIPT: stage\.rhai:3:5: Runtime error: injected failure")
+        player.key("c")
+        copied = player.wait(lambda: (player.home / "wl-copy.txt").exists()
+                             and (player.home / "wl-copy.txt").read_text(), "nothing copied")
+        script = explain(copied)["script"]
+        self.assertEqual((script["path"], script["line"], script["column"], script["function"]),
+                         ("stage.rhai", 3, 5, "broken_rule"))
+        self.assertEqual((script["callers"][0]["line"], script["callers"][0]["function"]), (11, "update"))
+        player.key("q")
+        self.assertEqual(player.exit_code(), 1)
+
+        player.start(RGINE_PANIC_TICK="30")
+        player.expect(r"^RG-PANIC: .+player\.rs:\d+:\d+: panic requested")
+        panic = player.log()
+        panic = panic[panic.rindex("RG-PANIC"):]
+        player.key("q")
+        self.assertEqual(player.exit_code(), 1)
+        self.assertNotIn("rgine_render::", panic)
+        calls = [call for frame in explain(panic)["stack"] for call in frame]
+        self.assertTrue(any((call.get("file") or "").endswith("player.rs") and call["line"] for call in calls), calls)
+        self.assertTrue(any("rgine_" in (call["function"] or "") for call in calls), calls)
+
+        # Another build, a renamed archive and text without a build are refused.
+        other = panic.replace(report["buildId"], "0123456789abcdef")
+        self.assertIn("no archive for build 0123456789abcdef", explain(other, ok=False))
+        self.assertIn("belongs to build", explain(other, folder=archive, ok=False))
+        self.assertIn("no build ID", explain("RG-SCRIPT: x", ok=False))
 
     def test_m2_21_linux_development_errors(self):
         self.drive("development")

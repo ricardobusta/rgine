@@ -21,6 +21,8 @@ toml_edit = "0.25"
 tiny_http = "0.12"
 flate2 = "1"
 png = "0.18"
+addr2line = { version = "0.27", default-features = false, features = ["loader", "wasm", "rustc-demangle", "fallible-iterator", "smallvec"] }
+object = { version = "0.40", default-features = false, features = ["read", "std", "wasm"] }
 
 [build-dependencies]
 blake3 = "1"

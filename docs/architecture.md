@@ -253,8 +253,11 @@ Replays fail on a full pool that is not listed, like development play. A live pr
 #### Finding the cause in release builds
 
 - Every error has a stable code, build ID, engine and project revision, platform, graphics backend, scene, tick and seed. This is enough to group reports without code metadata.
-- The exporter writes debug symbols and a script line map to a separate archive for each release, keyed by build ID. The archive stays with the developer and is never packaged. Keep it outside the disposable `.rgine/` workspace for every published release.
-- A CLI and MCP command takes the copied text and the matching archive and returns function names, script files and lines.
+- Each release export writes its debug symbols, authored scripts and script line maps to `symbols/<build ID>/` in the project, and names that folder as `symbols` in its report. The package contains none of them. Keep the folder for as long as players can have that release, and do not publish it. `--symbols DIR` on `rgine export` chooses another folder, and also keeps an archive for a development export.
+- `rgine explain-error error.txt`, or the MCP tool `error_explain`, takes the copied text and returns the script file, line, column and function, the calling lines, and the engine functions of a panic. It finds the archive by the build ID and refuses an archive from another build.
+- The build ID covers the player binary as well as the content, so an archive always matches the addresses in the text. `tools/build-web` and the native build scripts put the player's symbols in `symbols/` beside it. A release export fails if they are missing.
+- Native packages contain authored scripts, so their errors already name the authored line. Web packages exported with `--harden` need the line map.
+- Windows panic stacks need a debugger with the archived `.pdb` file. The panic's source location is in the text.
 - Optionally keep the most recent inputs in a fixed-size buffer, so a report can help reproduce the failure as a replay.
 - Logs exclude save contents and personal data. They stay on the device by default. Sending reports to a service is an optional provider that needs the player's consent.
 
@@ -270,7 +273,7 @@ Engine code does not discard an error without a logged reason. Enforce this with
 
 ### Script errors and output
 
-A script error names the file, line and column, for example `board.rhai:12:9: Property not found: scroe`. Errors inside a helper function also name the calling line.
+A script error names the file, line and column, for example `board.rhai:12:9: Property not found: scroe`. Errors inside a helper function also name the calling line and column.
 
 - **Missing properties.** Reading a property that a map lacks is an error. Use `state.get("key")` for an optional value, which returns `()` when the key is absent, or `"key" in state` to test for it. Assignment creates a new key. Every documented `event.input` field is always present, and `event.physics` is `()` in a scene without physics.
 - **HUD keys.** Each `data-bind` and `data-visible` key must exist in the committed state of its scene. A key that holds `()` displays empty text. Validation, replays and MCP previews report a missing key.

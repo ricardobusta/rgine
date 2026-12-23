@@ -81,6 +81,8 @@ async function fetchFile(path) {
 // Shared by the error window and the game loop. Before a project loads there is
 // no game, and the window shows the wording meant for players.
 const host = {stopped:false};
+// Ten frames, the default, can all belong to the graphics library.
+Error.stackTraceLimit = 50;
 const errors = errorWindow({
     isRelease: () => host.project?.buildProfile !== "development" && !host.project?.livePreview,
     describe(error, count) {

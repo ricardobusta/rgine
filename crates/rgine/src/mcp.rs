@@ -48,6 +48,14 @@ struct Inspect {
 struct Empty {}
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct ExplainError {
+    /// Text copied from the error window or the game log.
+    text: String,
+    /// Symbols folder or one build's archive. Defaults to the project's symbols folder.
+    symbols: Option<std::path::PathBuf>,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Snapshot {
     capture: Option<bool>,
 }
@@ -77,6 +85,7 @@ fn tools() -> Value {
         tool::<Run>("test_run","Replay a scenario in the native simulation. Set target to verify cooked content loaded on demand and inspect bundleReads and bundleStreaming for worker timings and staging bytes. Uses the scenario seed unless overridden."),
         tool::<crate::cook::Request>("asset_cook","Prepare target variants in the project's ignored cache. Return the bundle index, byte counts and reuse statistics."),
         tool::<crate::android_device::Request>("android_device","List ADB devices or inspect a running Android package with recent process logs, CPU, memory, and Android UI frame statistics."),
+        tool::<ExplainError>("error_explain","Find the script line and engine functions behind error text copied from an exported game. Uses the symbols that the export kept for the same build ID."),
         tool::<jobs::Build>("build_export","Queue web-static, itch-html5-zip, macos, linux, windows, android or ios under .rgine/builds. Native exports require a player built for that target. Android supports development APKs; on macOS, ios supports development builds for the iOS Simulator. Poll job_status."),
         tool::<jobs::NamedBuild>("build_export_profile","Queue one target from a named project build profile at the given project revision. Inspect build-profiles to discover mode, targets and options."),
         tool::<jobs::Request>("job_start","Queue an asynchronous test, profile or cook for one project revision. Reuse operation only for an identical retry within this session."),
@@ -183,7 +192,7 @@ impl Server {
                     "project_plan_prefab_edit","project_apply_prefab_edit",
                     "project_read_source","project_plan_source","project_apply_source",
                     "preview_start","preview_reload","preview_input","preview_step",
-                    "preview_snapshot","preview_stop","test_run","profile_run","asset_cook","android_device",
+                    "preview_snapshot","preview_stop","test_run","profile_run","asset_cook","android_device","error_explain",
                     "build_export","build_export_profile","job_start","job_status","job_cancel"
                 ],
                 "profiling":{"cpuUpdate":true,"renderSubmit":true,"gpuTimestamps":"optional"}
@@ -226,6 +235,11 @@ impl Server {
         let workspace = &self.workspace;
         match name {
             "android_device" => crate::android_device::run(serde_json::from_value(args)?),
+            "error_explain" => {
+                let request: ExplainError = serde_json::from_value(args)?;
+                let folder = request.symbols.map(|path| workspace.0.join(path));
+                crate::symbols::explain(workspace, folder.as_deref(), &request.text)
+            }
             "project_inspect" => {
                 let inspect: Inspect = serde_json::from_value(args)?;
                 self.inspect(inspect.view.as_deref().unwrap_or("manifest"))

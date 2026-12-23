@@ -31,8 +31,14 @@ mkdir -p "$host"
 export CC_aarch64_linux_android="$toolchain/bin/aarch64-linux-android26-clang"
 export AR_aarch64_linux_android="$toolchain/bin/llvm-ar"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+# Function names and lines go to a file that exports keep out of the package.
+export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
+export CARGO_PROFILE_RELEASE_STRIP=none
 tools/cargo build --locked --release --target aarch64-linux-android -p rgine-render --lib --features "android-player${features:+,$features}"
-cp target/aarch64-linux-android/release/librgine_render.so "$host/librgine_render.so"
+built=target/aarch64-linux-android/release/librgine_render.so
+mkdir -p "$host/symbols"
+"$toolchain/bin/llvm-objcopy" --only-keep-debug "$built" "$host/symbols/librgine_render.so"
+"$toolchain/bin/llvm-strip" --strip-all -o "$host/librgine_render.so" "$built"
 python3 tools/licenses.py "$host/NOTICES.txt" "android-player${features:+,$features}" aarch64-linux-android
 
 if [ ! -f "$host/debug.keystore" ]; then

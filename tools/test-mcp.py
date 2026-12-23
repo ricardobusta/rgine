@@ -101,6 +101,9 @@ def exercise(server, root):
     assert "android_device" in capabilities["operations"]
     assert {"package", "serial", "logLines"} == set(tools["android_device"]["properties"])
     tool("android_device", dict(package="invalid/package"), error="invalid Android package ID")
+    assert {"text", "symbols"} == set(tools["error_explain"]["properties"])
+    copied = "RG-SCRIPT: stage.rhai:1:1: failed\nBuild: 0123456789abcdef (release)\n"
+    tool("error_explain", dict(text=copied), error="no archive for build 0123456789abcdef")
     assert set(capabilities["cookTargets"]) == {"web", "windows", "macos", "linux", "ios", "android"}
     cooked = tool("asset_cook", dict(target="web"))
     assert cooked["revision"] == revision and cooked["target"] == "web"

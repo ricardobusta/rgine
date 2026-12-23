@@ -44,6 +44,13 @@ impl DesktopTarget {
             .join(format!("target/{}-host", self.name()))
     }
 
+    pub fn symbols(self) -> &'static str {
+        match self {
+            Self::Windows => "rgine_player.pdb",
+            Self::Macos | Self::Linux | Self::Ios => "rgine-player",
+        }
+    }
+
     fn executable(self) -> &'static str {
         if self == Self::Windows {
             "rgine-player.exe"
@@ -195,7 +202,7 @@ impl DesktopBuild<'_> {
         if let Some(name) = profile_name {
             index["buildProfileName"] = json!(name);
         }
-        export::seal_identity(&mut index)?;
+        export::seal_identity(&mut index, &program)?;
         fs::write(resources.join("project.json"), serde_json::to_vec(&index)?)?;
         let entries = export::list_files(staging.path())?;
         let size = export::package_size(&entries)?;
