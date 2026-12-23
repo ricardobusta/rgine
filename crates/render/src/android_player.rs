@@ -1,17 +1,32 @@
 use crate::{
     DesktopSurface,
     native_failure::{Choice, NativeGame, catch},
+    native_gamepads::android::{Controllers as Devices, Motion, is_controller},
     native_host::{Display, SILENT},
+    native_input::{Controllers, NativeBindings},
 };
 use anyhow::{Context, Result};
-use rgine_runtime::{AudioOutput, BundlePlayer, StreamIndex, Viewport};
+use rgine_runtime::{AudioOutput, BundlePlayer, Input, Session, StreamIndex, Viewport};
 use serde::Deserialize;
-use std::{ffi::CString, io::Read, sync::Arc, time::Instant};
+use std::{
+    collections::BTreeSet,
+    ffi::CString,
+    io::Read,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use winit::{
     application::ApplicationHandler,
-    event::WindowEvent,
+    dpi::PhysicalPosition,
+    event::{DeviceId, StartCause, Touch, TouchPhase, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
-    platform::android::{EventLoopBuilderExtAndroid, activity::AndroidApp},
+    platform::android::{
+        EventLoopBuilderExtAndroid,
+        activity::{
+            AndroidApp, InputStatus,
+            input::{Axis, InputEvent, KeyAction, Keycode, MotionAction, MotionEvent},
+        },
+    },
     window::{Window, WindowId},
 };
 
@@ -58,6 +73,40 @@ fn android_main(app: AndroidApp) {
     if let Err(error) = run(app) {
         eprintln!("Rgine Android player failed: {error:#}");
     }
+}
+
+/// The name of a connected input device, or nothing once it is gone.
+fn device_name(app: &AndroidApp, device: i32) -> Result<Option<String>> {
+    use jni::{
+        JavaVM, jni_sig, jni_str,
+        objects::{JObject, JString},
+    };
+    // SAFETY: the activity and its virtual machine outlive the native thread.
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    let name = vm.attach_current_thread(|env| -> jni::errors::Result<Option<String>> {
+        let device: JObject = env
+            .call_static_method(
+                jni_str!("android/view/InputDevice"),
+                jni_str!("getDevice"),
+                jni_sig!("(I)Landroid/view/InputDevice;"),
+                &[device.into()],
+            )?
+            .l()?;
+        if device.is_null() {
+            return Ok(None);
+        }
+        let name = env
+            .call_method(
+                &device,
+                jni_str!("getName"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?
+            .l()?;
+        let name = env.cast_local::<JString>(name)?;
+        Ok(Some(name.try_to_string(env)?))
+    })?;
+    Ok(name)
 }
 
 /// Put text on the system clipboard through the activity.
@@ -124,6 +173,10 @@ fn run(app: AndroidApp) -> Result<()> {
         game,
         surface: None,
         audio: None,
+        bindings: None,
+        devices: Devices::default(),
+        controllers: Controllers::default(),
+        checked: Instant::now(),
     };
     event_loop.run_app(&mut player)?;
     player.game.finish()
@@ -135,19 +188,142 @@ struct Player {
     game: NativeGame,
     surface: Option<DesktopSurface>,
     audio: Option<AudioOutput>,
+    bindings: Option<NativeBindings>,
+    devices: Devices,
+    controllers: Controllers,
+    /// When the player last looked for disconnected controllers.
+    checked: Instant,
+}
+
+/// The touches in one motion event, as the event loop would report them.
+fn touches(motion: &MotionEvent) -> Vec<Touch> {
+    let (phase, changed) = match motion.action() {
+        MotionAction::Down | MotionAction::PointerDown => (TouchPhase::Started, true),
+        MotionAction::Up | MotionAction::PointerUp => (TouchPhase::Ended, true),
+        MotionAction::Move => (TouchPhase::Moved, false),
+        MotionAction::Cancel => (TouchPhase::Cancelled, false),
+        _ => return Vec::new(),
+    };
+    motion
+        .pointers()
+        .filter(|pointer| !changed || pointer.pointer_index() == motion.pointer_index())
+        .map(|pointer| Touch {
+            device_id: DeviceId::dummy(),
+            phase,
+            location: PhysicalPosition::new(pointer.x().into(), pointer.y().into()),
+            force: None,
+            id: pointer.pointer_id() as u64,
+        })
+        .collect()
+}
+
+fn joystick(motion: &MotionEvent) -> Motion {
+    let pointer = motion.pointer_at_index(0);
+    let axis = |axis| pointer.axis_value(axis);
+    Motion {
+        left: [axis(Axis::X), axis(Axis::Y)],
+        right: [axis(Axis::Z), axis(Axis::Rz)],
+        hat: [axis(Axis::HatX), axis(Axis::HatY)],
+        // Devices report a trigger under one of two names.
+        triggers: [
+            axis(Axis::Ltrigger).max(axis(Axis::Brake)),
+            axis(Axis::Rtrigger).max(axis(Axis::Gas)),
+        ],
+    }
 }
 
 impl Player {
+    /// Read the whole input queue. The event loop reports no joystick axes, so
+    /// the player takes every event before the loop does.
+    fn read_input(&mut self, loop_: &ActiveEventLoop) {
+        let activity = self.activity.clone();
+        let Ok(mut events) = activity.input_events_iter() else {
+            return;
+        };
+        let name = |device| {
+            device_name(&activity, device)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| "Controller".into())
+        };
+        let mut touched = Vec::new();
+        while events.next(|event| {
+            match event {
+                InputEvent::MotionEvent(motion) if is_controller(motion.source().into()) => {
+                    let device = motion.device_id();
+                    self.devices
+                        .motion(device, || name(device), joystick(motion));
+                }
+                InputEvent::MotionEvent(motion) => touched.extend(touches(motion)),
+                InputEvent::KeyEvent(key) if is_controller(key.source().into()) => {
+                    let device = key.device_id();
+                    let down = key.action() == KeyAction::Down;
+                    let code = key.key_code().into();
+                    self.devices.key(device, || name(device), code, down);
+                }
+                // The system changes the volume.
+                InputEvent::KeyEvent(key)
+                    if matches!(
+                        key.key_code(),
+                        Keycode::VolumeUp | Keycode::VolumeDown | Keycode::VolumeMute
+                    ) =>
+                {
+                    return InputStatus::Unhandled;
+                }
+                _ => {}
+            }
+            InputStatus::Handled
+        }) {}
+        drop(events);
+        for touch in touched {
+            self.touch(loop_, touch);
+        }
+        if self.checked.elapsed() > Duration::from_secs(1) {
+            self.checked = Instant::now();
+            // Keep a controller whose state could not be read.
+            self.devices
+                .retain(|device| !matches!(device_name(&activity, device), Ok(None)));
+        }
+    }
+
+    /// The error window owns the input while it is open.
+    fn touch(&mut self, loop_: &ActiveEventLoop, touch: Touch) {
+        if !self.game.failures.is_open() {
+            self.game.host.queue_touch(touch);
+        } else if let Some(surface) = &self.surface {
+            let display = display(surface, &self.activity);
+            let choice = self.game.failures.touch(display, touch);
+            self.choose(loop_, choice);
+        }
+    }
+
     fn frame(&mut self) -> Result<()> {
         let surface = self.surface.as_mut().context("missing surface")?;
         let display = display(surface, &self.activity);
         if self.game.failures.is_open() {
             return self.game.draw_window(surface, display);
         }
+        let controls = |game: &Session, input: &mut Input| {
+            if self.bindings.is_none() {
+                self.bindings = Some(NativeBindings::new(
+                    game.project.manifest.input.as_ref(),
+                    &game.project.manifest.actions,
+                )?);
+            }
+            if let Some(bindings) = &self.bindings
+                && !game.frame.suspended
+            {
+                let connected = self.devices.poll();
+                let pressed = bindings.sample(&mut self.controllers, &connected);
+                input.actions.extend(pressed.map(str::to_owned));
+                input.movement = bindings.movement(&BTreeSet::new(), &mut self.controllers);
+            }
+            Ok(())
+        };
         if self
             .game
             .host
-            .advance(Instant::now(), display, self.audio.as_mut(), |_, _| Ok(()))?
+            .advance(Instant::now(), display, self.audio.as_mut(), controls)?
         {
             let layout = self.game.host.hud_layout(display)?;
             let silent = self.audio.is_none().then_some(SILENT);
@@ -166,6 +342,7 @@ impl Player {
 
     /// Show a failure in the error window. Play stops until it is dismissed.
     fn fail(&mut self, error: anyhow::Error) {
+        self.controllers.clear();
         if let Err(error) = self.game.fail(error, &mut self.surface) {
             self.stop(&error);
         }
@@ -191,6 +368,7 @@ impl Player {
             }
             Some(Choice::Quit) => loop_.exit(),
             Some(Choice::Restart) => {
+                self.bindings = None;
                 if let Some(audio) = &mut self.audio {
                     let _ = audio.clear();
                 }
@@ -206,6 +384,10 @@ impl Player {
 }
 
 impl ApplicationHandler for Player {
+    fn new_events(&mut self, loop_: &ActiveEventLoop, _: StartCause) {
+        self.read_input(loop_);
+    }
+
     fn resumed(&mut self, loop_: &ActiveEventLoop) {
         if self.surface.is_some() {
             return;
@@ -234,6 +416,7 @@ impl ApplicationHandler for Player {
     }
 
     fn suspended(&mut self, _: &ActiveEventLoop) {
+        self.controllers.clear();
         // The window stays open and appears when the player returns.
         if let Err(error) = catch(|| self.game.host.suspend(self.audio.as_mut())) {
             self.fail(error);
@@ -262,14 +445,7 @@ impl ApplicationHandler for Player {
                     }
                 }
             }
-            WindowEvent::Touch(touch) if self.game.failures.is_open() => {
-                if let Some(surface) = &self.surface {
-                    let display = display(surface, &self.activity);
-                    let choice = self.game.failures.touch(display, touch);
-                    self.choose(loop_, choice);
-                }
-            }
-            WindowEvent::Touch(touch) => self.game.host.queue_touch(touch),
+            WindowEvent::Touch(touch) => self.touch(loop_, touch),
             _ => {}
         }
     }

@@ -190,7 +190,7 @@ Only remove generated workspace data while the project is not building or editin
 
 ### Players and online readiness
 
-Online play is [deferred](design.md#deferred-until-a-game-needs-them). Today a tick accepts one `Input` with a single set of actions, movement and look values. The browser player reads controllers and merges them into that input. Native players bind keyboard and pointer input and do not read controllers.
+Online play is [deferred](design.md#deferred-until-a-game-needs-them). Today a tick accepts one `Input` with a single set of actions, movement and look values. Browser and native players read controllers and merge them into that input.
 
 **Accepted, not implemented.** Settle these two contracts before more games and replays depend on the current format:
 
@@ -473,7 +473,9 @@ Run `tools/build-linux` on Linux, then `rgine export --target linux
 OS, point `--host` at a prebuilt Linux host directory. The exporter checks that
 the binary header names a supported ELF architecture and reports that
 architecture. Linux presentation uses Vulkan. The first player uses X11,
-including XWayland where installed. [Winit Linux backend features](https://docs.rs/winit/latest/winit/#cargo-features).
+including XWayland where installed. Building needs the ALSA and udev
+development packages, and the player loads `libudev.so.1` to find
+controllers. [Winit Linux backend features](https://docs.rs/winit/latest/winit/#cargo-features).
 
 Run `tools/build-windows` on Windows, then `rgine export --target windows
 --development`. The package holds `bin/rgine-player.exe` and `share/rgine`.
@@ -483,7 +485,7 @@ Direct3D 12 as a fallback.
 
 The player opens a resizable window, runs fixed ticks, and accepts keyboard
 movement and actions through the project's resolved input bindings, pointer
-input, and right-click mouse capture. Escape releases
+input, connected controllers, and right-click mouse capture. Escape releases
 capture. It attempts native WAV output. The current player presents world
 geometry and sprites. When a project declares `save_id`, the player restores
 and writes a versioned SQLite checkpoint in the platform app data directory.
@@ -500,6 +502,22 @@ the game steps a `suspend` event immediately and stores the checkpoint the
 script returns. If content is still loading, the event waits for the next tick.
 `resume` is sent only after a `suspend`. Installed-device
 checks of this behavior on iOS and Android remain open.
+
+Native players read controllers with the project's `[input]` bindings, or the
+engine defaults without that table. `crates/render/src/native_gamepads.rs` reports every
+controller with the browser's button and axis numbers.
+
+| Platform | Source | Controllers |
+| --- | --- | --- |
+| Linux, macOS, Windows | [gilrs](https://docs.rs/gilrs) with the SDL mapping database | Known controllers use the standard layout. Others are raw joysticks |
+| iOS | GameController framework | Extended gamepads |
+| Android | The activity's key and motion events | Devices that the system lists as a gamepad or joystick |
+
+As in the browser, a controller that appears with a button held must release
+it before the button acts. Losing focus and the error window release every
+control. Raw joystick button numbers come from the system driver, so they
+differ from the browser's numbers for the same device. No physical controller
+has been tested on any of these systems.
 
 Set `max_uncompressed_bytes` under the desktop target budget to cap the
 staged package size. Release export requires a clean pinned checkout and a matching player
@@ -1061,7 +1079,7 @@ open.
 
 ### Virtual controller and remapping
 
-Status **Required, not implemented** · The [design](design.md#requirements) requires global and per-player input, a virtual controller defined by each game, and the free and fixed-layout remapping styles. Today the browser player offers free remapping of keyboard keys and controller buttons for one combined player. Mouse buttons cannot be remapped, and only the left stick is read as an axis. Native players use keyboard bindings and do not read controllers.
+Status **Required, not implemented** · The [design](design.md#requirements) requires global and per-player input, a virtual controller defined by each game, and the free and fixed-layout remapping styles. Today the browser player offers free remapping of keyboard keys and controller buttons for one combined player. Mouse buttons cannot be remapped, and only the left stick is read as an axis. Native players read the same keyboard and controller defaults without a remapping screen.
 
 Input passes through three layers. Game scripts see only the last one.
 

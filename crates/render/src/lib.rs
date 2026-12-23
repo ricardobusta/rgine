@@ -38,8 +38,10 @@ pub mod native_checkpoint;
 ))]
 pub mod native_failure;
 #[cfg(any(feature = "desktop-player", feature = "android-player"))]
+pub mod native_gamepads;
+#[cfg(any(feature = "desktop-player", feature = "android-player"))]
 pub mod native_host;
-#[cfg(feature = "desktop-player")]
+#[cfg(any(feature = "desktop-player", feature = "android-player"))]
 pub mod native_input;
 mod pixel_presenter;
 mod reflection;

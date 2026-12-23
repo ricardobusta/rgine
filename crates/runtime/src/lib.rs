@@ -8,6 +8,7 @@ mod build_profile;
 mod display;
 mod failure;
 mod foot_ik;
+mod gamepad;
 mod input_settings;
 #[cfg(feature = "scene-inspector")]
 mod inspector;
@@ -49,6 +50,7 @@ pub use failure::{
     take_panic,
 };
 pub use foot_ik::FootIk;
+pub use gamepad::{Gamepad, GamepadSample, GamepadSampler, STANDARD_BUTTONS, stick};
 pub use input_settings::{Binding, ControllerButton, InputSettings, ResolvedBinding};
 #[cfg(feature = "scene-inspector")]
 pub use inspector::InspectorEdit;

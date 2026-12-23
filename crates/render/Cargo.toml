@@ -11,7 +11,7 @@ crate-type = ["rlib","cdylib"]
 [features]
 physics-2d = ["rgine-runtime/physics-2d"]
 physics-3d = ["rgine-runtime/physics-3d"]
-desktop-player = ["dep:winit", "dep:objc2-foundation", "dep:objc2-ui-kit", "rgine-runtime/audio-device"]
+desktop-player = ["dep:winit", "dep:gilrs", "dep:objc2", "dep:objc2-foundation", "dep:objc2-game-controller", "dep:objc2-ui-kit", "rgine-runtime/audio-device"]
 android-player = ["dep:winit", "dep:jni", "rgine-runtime/audio-device"]
 scene-inspector = ["rgine-runtime/scene-inspector"]
 
@@ -41,6 +41,10 @@ serde_json.workspace = true
 winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11"], optional = true }
 serde_json.workspace = true
 
+# Controllers. iOS and Android have their own readers in native_gamepads.rs.
+[target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))'.dependencies]
+gilrs = { version = "0.11", optional = true }
+
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { version = "0.30", default-features = false, features = ["rwh_06", "android-native-activity"], optional = true }
 serde_json.workspace = true
@@ -49,6 +53,8 @@ jni = { version = "0.22", optional = true }
 [target.'cfg(target_os = "ios")'.dependencies]
 # These match the versions that winit uses.
 objc2-foundation = { version = "0.2.2", default-features = false, features = ["std", "NSString"], optional = true }
+objc2 = { version = "0.5.2", optional = true }
+objc2-game-controller = { version = "0.2.2", default-features = false, features = ["std", "GCController", "GCControllerAxisInput", "GCControllerButtonInput", "GCControllerDirectionPad", "GCControllerElement", "GCDevice", "GCExtendedGamepad", "GCPhysicalInputProfile"], optional = true }
 objc2-ui-kit = { version = "0.2.2", default-features = false, features = ["std", "UIPasteboard"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

@@ -10,19 +10,24 @@ ALLOWED = ("MIT", "Apache-2.0", "ISC", "Zlib", "BSD-2-Clause", "BSD-3-Clause",
            "CC0-1.0", "MIT-0", "0BSD", "Unicode-3.0")
 
 
+def alternatives(expr):
+    # Older manifests separate alternatives with a slash.
+    return [lic.strip() for lic in (expr or "").replace("/", " OR ").split(" OR ")]
+
+
 def choose(expr):
     # Accept known simple disjunctions only. Review new compound expressions.
     if expr == "(MIT OR Apache-2.0) AND Unicode-3.0":
         return "MIT AND Unicode-3.0"
-    if expr == "Apache-2.0 AND ISC":
+    if expr in ("Apache-2.0 AND ISC", "Apache-2.0 AND MIT"):
         return expr
-    choices = (expr or "").replace("/", " OR ").split(" OR ")
+    choices = alternatives(expr)
     return next((lic for lic in ALLOWED if lic in choices), None)
 
 
 def inventory(platform=None, features=""):
     executable = "cargo" if sys.platform == "win32" else "tools/cargo"
-    command = [executable, "metadata", "--locked", "--format-version", "1"]
+    command = [executable, "metadata", "--locked", "--all-features", "--format-version", "1"]
     metadata = json.loads(subprocess.check_output(command, cwd=ROOT))
     packages = {p["id"]: p for p in metadata["packages"]}
     tree = [executable, "tree", "--locked", "--prefix", "none"]
@@ -69,19 +74,23 @@ def inventory(platform=None, features=""):
         files = sorted(f for f in directory.iterdir() if f.is_file()
                        and f.name.lower().startswith(("license", "licence", "notice", "copyright")))
         policy = p["selected"]
-        if not files and "Apache-2.0" in p["license"].split(" OR "):
+        if not files and "Apache-2.0" in alternatives(p["license"]):
             files = [apache]
             policy = "Apache-2.0"
-        # These legacy crates declare MIT and the same upstream author in
-        # their registry manifests, but omit the license file from the archives.
-        legacy_mit = (name, version) in {("block", "0.1.6"), ("malloc_buf", "0.0.6")}
+        # These projects declare MIT in their registry manifests, but omit the
+        # license file from the archives.
+        repository = (p["repository"] or "").split("github.com/")[-1]
+        legacy_mit = repository.startswith("SSheldon/") or repository == "madsmtm/objc2"
         if not files and policy != "CC0-1.0" and not (legacy_mit and policy == "MIT"):
             raise SystemExit(f"Missing notice text for {name} {version}")
         notices.append(f"{name} {version} — {policy}\nhttps://crates.io/crates/{name}/{version}")
         if not files and legacy_mit:
             notices.append(mit.replace("Copyright (c) 2026 Rgine contributors",
-                                       f"Copyright (c) {', '.join(p['authors'])}"))
+                                       f"Copyright (c) {', '.join(p['authors']) or 'the objc2 authors'}"))
         notices.extend(f.read_text(encoding="utf8") for f in files)
+        if name == "gilrs":
+            notices.append("SDL_GameControllerDB — Zlib\nhttps://github.com/mdqinc/SDL_GameControllerDB")
+            notices.append((directory / "SDL_GameControllerDB/LICENSE").read_text(encoding="utf8"))
     return "\n\n".join(notices)
 
 

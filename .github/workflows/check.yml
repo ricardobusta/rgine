@@ -15,7 +15,7 @@ jobs:
           fetch-depth: 0
       - run: rustup component add rustfmt clippy
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev mesa-vulkan-drivers xauth xvfb
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev mesa-vulkan-drivers xauth xvfb
       - run: python3 tools/test-suite.py quick
         shell: bash
       - run: python3 tools/test-suite.py native

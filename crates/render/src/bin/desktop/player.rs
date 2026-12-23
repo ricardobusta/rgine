@@ -3,8 +3,9 @@ use rgine_render::{
     DesktopSurface,
     native_checkpoint::NativeCheckpoint,
     native_failure::{Choice, NativeGame, catch, copy_text, system_dialog},
+    native_gamepads::Gamepads,
     native_host::{Display, SILENT},
-    native_input::NativeBindings,
+    native_input::{Controllers, NativeBindings},
 };
 use rgine_runtime::{
     AudioMixer, AudioOutput, BundlePlayer, Input, Pointer, PointerPhase, StreamIndex, Viewport,
@@ -163,6 +164,10 @@ fn play(
     // Smoke runs write no log and keep no crash marker.
     let log_dir = (count == 0).then_some(data_dir.as_path());
     let game = NativeGame::new(document, &package.name, &data_dir, log_dir, open)?;
+    let (gamepads, unavailable) = Gamepads::open();
+    if let Some(reason) = unavailable {
+        eprintln!("Controllers unavailable: {reason}");
+    }
     let mut app = Player {
         package,
         game,
@@ -172,6 +177,8 @@ fn play(
         hud_tap,
         legacy_actions: false,
         keys: BTreeSet::new(),
+        gamepads,
+        controllers: Controllers::default(),
         actions: Vec::new(),
         cursor: PhysicalPosition::new(0., 0.),
         look: [0., 0.],
@@ -250,7 +257,7 @@ fn probe(
         let state = game.step(&Input {
             saved: saved.take(),
             actions,
-            movement: bindings.movement(held_keys),
+            movement: bindings.movement(held_keys, &mut Controllers::default()),
             ..Default::default()
         })?;
         wait(&mut game, state)?;
@@ -300,6 +307,8 @@ struct Player {
     hud_tap: bool,
     legacy_actions: bool,
     keys: BTreeSet<String>,
+    gamepads: Gamepads,
+    controllers: Controllers,
     actions: Vec<String>,
     cursor: PhysicalPosition<f64>,
     look: [f32; 2],
@@ -365,6 +374,7 @@ impl Player {
 
     fn clear_input(&mut self) {
         self.keys.clear();
+        self.controllers.clear();
         self.actions.clear();
         self.look = [0.; 2];
         self.capture(false);
@@ -398,10 +408,18 @@ impl Player {
                     self.legacy_actions = game.project.manifest.input.is_none();
                 }
                 input.actions = std::mem::take(&mut self.actions);
-                input.movement = self
-                    .bindings
-                    .as_ref()
-                    .map_or([0.; 2], |bindings| bindings.movement(&self.keys));
+                let connected = self.gamepads.poll();
+                // Without focus the buttons belong to another window.
+                if let Some(bindings) = &self.bindings
+                    && !game.frame.suspended
+                {
+                    for action in bindings.sample(&mut self.controllers, &connected) {
+                        if !input.actions.iter().any(|queued| queued == action) {
+                            input.actions.push(action.to_owned());
+                        }
+                    }
+                    input.movement = bindings.movement(&self.keys, &mut self.controllers);
+                }
                 input.look = std::mem::take(&mut self.look);
                 Ok(())
             },
