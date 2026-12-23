@@ -660,6 +660,38 @@ async function start() {
         });
     }
 
+    // Project images of a HUD that the browser draws. The addresses belong to
+    // the loaded scene and revision.
+    let imageAddresses = [];
+    function showImages() {
+        for (const address of imageAddresses) URL.revokeObjectURL(address);
+        const current = imageAddresses = [];
+        const nodes = new Map();
+        for (const node of hud.querySelectorAll("[data-image]")) {
+            const id = node.dataset.image;
+            nodes.set(id, [...nodes.get(id) ?? [], node]);
+        }
+        for (const [id, targets] of nodes) {
+            const bytes = game.hud_image(id);
+            if (!bytes) throw Error(`HUD image ${id} is not a loaded PNG asset. List it in the scene's required`);
+            const size = new DataView(bytes.buffer, bytes.byteOffset, 8);
+            const surface = document.createElement("canvas");
+            surface.width = size.getUint32(0, true);
+            surface.height = size.getUint32(4, true);
+            const pixels = new Uint8ClampedArray(bytes.buffer, bytes.byteOffset + 8, bytes.length - 8);
+            surface.getContext("2d").putImageData(new ImageData(pixels, surface.width, surface.height), 0, 0);
+            surface.toBlob(blob => {
+                if (!blob || current !== imageAddresses) return;
+                const address = URL.createObjectURL(blob);
+                current.push(address);
+                for (const node of targets) {
+                    node.style.background = `url("${address}") 0 0 / 100% 100% no-repeat, ` +
+                        getComputedStyle(node).backgroundColor;
+                }
+            });
+        }
+    }
+
     function show(frame) {
         pendingReward = frame.services?.rewardedAds;
         pendingReview = frame.services?.reviewPrompts;
@@ -680,11 +712,12 @@ async function start() {
             hud.replaceChildren();
             if (layout && !canvasHud) {
                 const content = parseHud(layout, project.actions, project.localization);
-                if (content.querySelector("[data-image],[data-opacity],[data-reference],[data-shift]")) {
-                    throw Error(`The HUD of ${scene} uses data-image, data-opacity, data-reference or data-shift with markup or CSS the engine canvas does not support`);
+                if (content.querySelector("[data-opacity],[data-reference],[data-shift]")) {
+                    throw Error(`The HUD of ${scene} uses data-opacity, data-reference or data-shift with markup or CSS the engine canvas does not support`);
                 }
                 hud.append(content);
             }
+            showImages();
             localizeHud(hud, project.localization, selectedLocale);
             if ((hud.querySelector("[data-capture],[data-release]") || game.hud_captures()) && document.pointerLockElement === canvas) {
                 document.exitPointerLock();
@@ -848,6 +881,7 @@ async function start() {
             meter.reset();
             document.title = project.name;
             if (changed) scene = undefined;
+            else showImages();
             const frame = JSON.parse(game.snapshot());
             show(frame);
             if (spatialSources.size) syncSpatialAudio(frame);

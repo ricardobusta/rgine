@@ -8,7 +8,8 @@ use crate::ui_layout::{
 };
 use anyhow::{Context, Result, ensure};
 use rgine_runtime::{
-    Defect, HudValues, InputMapper, Localization, MAX_PLAYERS, Session, TextDirection, Viewport,
+    Defect, HudValues, InputMapper, Localization, MAX_PLAYERS, Project, Session, TextDirection,
+    Viewport,
 };
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
@@ -86,6 +87,7 @@ impl HudDocument {
         };
         let children = parser.children(None, false, 0)?;
         ensure!(parser.offset == source.len(), "trailing HUD markup");
+        check_resources(&children)?;
         let styles = collect_styles(&children)?;
         let nodes = layout_nodes(&children, &styles);
         Ok(Self {
@@ -112,6 +114,19 @@ impl HudDocument {
         let mut keys = Vec::new();
         collect(&self.children, &mut keys);
         keys
+    }
+
+    /// Assets named by `data-image`.
+    pub fn images(&self) -> Vec<String> {
+        fn collect(nodes: &[HudNode], images: &mut Vec<String>) {
+            for node in nodes {
+                images.extend(node.image.clone());
+                collect(&node.children, images);
+            }
+        }
+        let mut images = Vec::new();
+        collect(&self.nodes, &mut images);
+        images
     }
 
     /// Whether any button captures the mouse.
@@ -390,6 +405,14 @@ impl Parser<'_> {
         ensure!(self.remaining().starts_with('<'), "expected HUD element");
         self.offset += 1;
         let tag = self.name()?;
+        ensure!(
+            tag != "link",
+            "a HUD cannot link a stylesheet, put its rules in a <style> element"
+        );
+        ensure!(
+            tag != "img",
+            "show a project image with data-image=\"ID\" on a div instead of <img>"
+        );
         ensure!(
             TAGS.contains(&tag.as_str()),
             "unsupported HUD element {tag}"
@@ -887,6 +910,76 @@ impl HudStateCheck {
         }
         Ok(())
     }
+}
+
+/// A HUD ships as one file, so CSS cannot load others by address.
+fn check_resources(markup: &[HudMarkupNode]) -> Result<()> {
+    fn check(source: &str) -> Result<()> {
+        let css = strip_css_comments(source).to_ascii_lowercase();
+        ensure!(
+            !css.contains("@import"),
+            "a HUD cannot import a stylesheet, put its rules in a <style> element"
+        );
+        for (at, _) in css.match_indices("url(") {
+            let address = css[at + 4..]
+                .trim_start_matches(|c: char| c.is_ascii_whitespace() || matches!(c, '"' | '\''));
+            ensure!(
+                address.starts_with("data:"),
+                "a HUD cannot load url({}, show a project PNG with data-image=\"ID\"",
+                address
+                    .split_inclusive(')')
+                    .next()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(80)
+                    .collect::<String>()
+            );
+        }
+        Ok(())
+    }
+    for node in markup {
+        let HudMarkupNode::Element(element) = node else {
+            continue;
+        };
+        if let Some(style) = element.attributes.get("style") {
+            check(style)?;
+        }
+        if element.tag == "style" {
+            if let Some(HudMarkupNode::Text(source)) = element.children.first() {
+                check(source)?;
+            }
+        } else {
+            check_resources(&element.children)?;
+        }
+    }
+    Ok(())
+}
+
+/// Check the HUD of every scene, including scenes no replay opens.
+pub fn check_project(project: &Project) -> Result<()> {
+    for (scene, declared) in &project.scenes {
+        let id = format!("ui-{scene}");
+        let Some(asset) = project.manifest.assets.get(&id) else {
+            continue;
+        };
+        let bytes = project.sources.get(&asset.path).context("missing HUD")?;
+        let document = HudDocument::parse(bytes, &project.manifest.actions)
+            .with_context(|| asset.path.clone())?;
+        for image in document.images() {
+            let png = project.manifest.assets.get(&image);
+            ensure!(
+                png.is_some_and(|asset| asset.path.ends_with(".png")),
+                "{}: data-image=\"{image}\" must name a PNG asset",
+                asset.path
+            );
+            ensure!(
+                declared.required.contains(&image) || declared.streamed.contains(&image),
+                "{}: list the image {image} in the required assets of scene {scene}",
+                asset.path
+            );
+        }
+    }
+    Ok(())
 }
 
 fn collect_styles(markup: &[HudMarkupNode]) -> Result<Vec<CssRule>> {

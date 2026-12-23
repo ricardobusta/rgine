@@ -1,9 +1,20 @@
 """Project layout: scaffolding, file creation, moves, import refresh and HUD assets."""
 import json
+import struct
 import subprocess
 import sys
+import zlib
 from project import CLI, ROOT, ProjectCase
 from test_import import GLTF, GODOT, UNITY
+
+
+def png(red, green, blue):
+    """A 2 by 2 image of one opaque colour."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = (b"\0" + bytes([red, green, blue, 255]) * 2) * 2
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
 class Layout(ProjectCase):
@@ -257,6 +268,60 @@ class Layout(ProjectCase):
 
     def test_m2_35_unreal_refresh_after_move(self):
         self.check_refresh("unreal", "stage.gltf", GLTF)
+
+    def test_m2_35_hud_assets_are_checked(self):
+        self.scaffold()
+        self.invoke("create", "scene", "town")
+        self.invoke("create", "hud", "town")
+        # No replay opens this scene, so only validation can find the defect.
+        hud = self.root / "game/ui/town.html"
+        for markup, message in (
+            ('<link rel="stylesheet" href="town.css">', "cannot link a stylesheet"),
+            ('<style>@import "town.css";</style>', "cannot import a stylesheet"),
+            ('<style>div{background:URL( "icons/coin.png")}</style>', 'data-image="ID"'),
+            ('<div style="background-image:url(https://example.com/a.png)"></div>', 'data-image="ID"'),
+            ('<img src="coin.png">', 'data-image="ID"'),
+            ('<div data-image="coin"></div>', "must name a PNG asset"),
+        ):
+            hud.write_text(markup)
+            self.invoke("validate", reject=message)
+            self.invoke("export", "--development", "--output", self.root.parent / "out", reject=message)
+        hud.write_text('<style>/* url(a.png) */ div{background:url("data:image/png;base64,AA==")}</style>')
+        self.invoke("validate")
+        icon = self.root / "game/assets/sprites/coin.png"
+        icon.parent.mkdir(parents=True)
+        icon.write_bytes(png(255, 200, 0))
+        manifest = self.root / "game.toml"
+        manifest.write_text(manifest.read_text().replace(
+            "[assets]\n", '[assets]\ncoin = { path = "game/assets/sprites/coin.png" }\n'))
+        hud.write_text('<div data-image="coin"></div>')
+        self.invoke("validate", reject="required assets of scene town")
+        scene = self.root / "game/scenes/town.json"
+        scene.write_text(json.dumps(dict(json.loads(scene.read_text()), required=["coin"])))
+        self.invoke("validate")
+
+    def test_m2_35_hud_images(self):
+        self.scaffold()
+        icons = self.root / "game/assets/sprites"
+        icons.mkdir(parents=True)
+        (icons / "red.png").write_bytes(png(255, 0, 0))
+        (icons / "green.png").write_bytes(png(0, 255, 0))
+        manifest = self.root / "game.toml"
+        manifest.write_text(manifest.read_text().replace(
+            "[assets]\n", '[assets]\nred = { path = "game/assets/sprites/red.png" }\n'
+                          'green = { path = "game/assets/sprites/green.png" }\n'))
+        scene = self.root / "game/scenes/main.json"
+        scene.write_text(json.dumps(dict(json.loads(scene.read_text()), required=["red", "green"])))
+        hud = self.root / "game/ui/main.html"
+        images = ('<div data-image="red" style="position:absolute;left:0;top:0;width:100px;height:100px"></div>'
+                  '<div data-image="green" style="position:absolute;left:100px;top:0;width:100px;height:100px{}"></div>')
+        # Plain boxes use the engine canvas. A border needs the browser.
+        for mode, extra in (("canvas", ""), ("browser", ";border-radius:1px")):
+            hud.write_text(images.format(extra))
+            output = self.root / ".rgine/builds" / mode
+            self.invoke("export", "--development", *(["--encrypt-assets"] if extra else []), "--output", output)
+            subprocess.run(["node", "tools/test-hud-images.mjs", output, mode], cwd=ROOT, check=True, timeout=90)
+        subprocess.run(["node", "tools/test-hud-images.mjs", "--preview", self.root], cwd=ROOT, check=True, timeout=90)
 
     def test_m2_35_linux_layout_export(self):
         self.copy_project("samples/gallery", "sunwake-title")

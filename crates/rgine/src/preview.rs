@@ -79,6 +79,10 @@ impl Preview {
             )
         });
         self.watched = watched;
+        let result = result.and_then(|project| {
+            rgine_render::ui_html::check_project(&project)?;
+            Ok(project)
+        });
         let project = match result {
             Ok(project) => project,
             Err(error) => {

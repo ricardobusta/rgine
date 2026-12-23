@@ -299,6 +299,7 @@ fn main() -> Result<()> {
             let game = rgine_runtime::Session::start(workspace.load()?, 0)?;
             rgine_render::ui_html::HudStateCheck::default().check(&game)?;
             let project = game.project;
+            rgine_render::ui_html::check_project(&project)?;
             json!({"name":project.manifest.name,"revision":project.revision,
                 "scenes":project.scenes.len(),"scenarios":project.tests.keys().collect::<Vec<_>>(),
                 "engine":engine_status.clone()})

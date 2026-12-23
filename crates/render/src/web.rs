@@ -466,6 +466,17 @@ impl Player {
         self.game.assets.payload(id).map(|bytes| bytes.to_vec())
     }
 
+    /// Width and height in little-endian order, then the RGBA pixels of a loaded
+    /// image, for a HUD that the browser draws.
+    pub fn hud_image(&self, id: &str) -> Option<Vec<u8>> {
+        let image = self.game.assets.image(id)?;
+        let mut bytes = Vec::with_capacity(8 + image.rgba.len());
+        bytes.extend(image.width.to_le_bytes());
+        bytes.extend(image.height.to_le_bytes());
+        bytes.extend(&image.rgba);
+        Some(bytes)
+    }
+
     pub fn sprite_texture_path(&self) -> Option<String> {
         if !self
             .renderer

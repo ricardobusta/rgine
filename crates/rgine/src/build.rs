@@ -108,6 +108,7 @@ impl<'a> Selection<'a> {
         output: &Path,
         progress: &Progress,
     ) -> Result<Value> {
+        rgine_render::ui_html::check_project(project)?;
         let release = self.mode == BuildMode::Release;
         let folder = self
             .symbols

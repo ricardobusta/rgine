@@ -86,7 +86,9 @@ quick m2_35_create_files
 quick m2_35_flat_projects_stay_flat
 quick m2_35_moves_keep_ids
 quick m2_35_interrupted_move_recovers
+quick m2_35_hud_assets_are_checked
 migration m2_35_godot_refresh_after_move
 migration m2_35_unity_refresh_after_move
 migration m2_35_unreal_refresh_after_move
+web m2_35_hud_images
 native-linux m2_35_linux_layout_export
