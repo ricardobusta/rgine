@@ -1,0 +1,18 @@
+<style>
+main{color:#f1fbfa;font:600 15px/1.45 system-ui}
+.top{position:absolute;inset:12px 12px auto;display:flex;align-items:start;justify-content:space-between;gap:8px}
+.top p,.prompt{margin:0;padding:8px 12px;background:#10202eea;border-radius:6px}
+.crosshair{position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);color:#fff;text-shadow:0 1px 3px #000}
+.prompt{position:absolute;left:50%;top:calc(50% + 19px);transform:translateX(-50%);color:#aef3e9;white-space:nowrap}
+.prompt:empty{display:none}
+.controls{position:absolute;inset:auto 12px max(12px,env(safe-area-inset-bottom));display:flex;align-items:end;justify-content:space-between;gap:12px}
+button{min-height:44px;padding:8px 14px;border:1px solid #89b4b9;border-radius:8px;background:#152d3a;color:#effffa;font:700 14px system-ui;cursor:pointer;touch-action:none}
+.pad{display:grid;grid-template-columns:repeat(3,44px);gap:4px}
+.pad button{padding:0}
+.pad [data-move=KeyW]{grid-column:2}
+.pad [data-move=KeyA]{grid-column:1}
+@media(max-width:480px){.top{font-size:13px}.controls{gap:8px}}
+</style>
+<section class="top"><p>Keys <output data-bind="inventory"></output><br><span data-bind="status" role="status"></span></p><div><button data-action="restart">Restart</button> <button data-action="Escape">Menu</button></div></section>
+<span class="crosshair">+</span><span class="prompt" data-bind="focus"></span>
+<div class="controls"><div class="pad" role="group" aria-label="Move"><button data-move="KeyW" aria-label="Forward">↑</button><button data-move="KeyA" aria-label="Left">←</button><button data-move="KeyS" aria-label="Back">↓</button><button data-move="KeyD" aria-label="Right">→</button></div><button data-action="interact">Use · E</button></div>

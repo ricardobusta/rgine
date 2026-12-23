@@ -1,0 +1,83 @@
+version = 1
+name = "Rgine Gallery"
+description = "Six engine samples in one project. Pick one from the menu with 1 to 6. Escape returns to the menu. Each replay opens its own sample first."
+entry = "menu"
+save_id = "rgine.gallery"
+actions = ["1", "2", "3", "4", "5", "6", "Escape", "start", "restart", "interact", "jump", "pause", "claim", "upgrade", "service_request", "freeze", "hide_row"]
+
+[services]
+rewarded_ads = "fake"
+
+[scenes]
+menu = "game/menu/scenes/menu.json"
+sunwake-title = "game/sunwake/scenes/title.json"
+court = "game/sunwake/scenes/court.json"
+sunrise = "game/sunwake/scenes/sunrise.json"
+vault-title = "game/signal-vault/scenes/title.json"
+vault = "game/signal-vault/scenes/vault.json"
+vault-complete = "game/signal-vault/scenes/complete.json"
+range = "game/target-run/scenes/range.json"
+orchard = "game/pocket-orchard/scenes/orchard.json"
+meadow = "game/verdant-walk/scenes/meadow.json"
+field = "game/instance-grid/scenes/field.json"
+
+[prefabs]
+prism = "game/sunwake/prefabs/prism.json"
+
+[tests]
+tour = "game/menu/tests/tour.json"
+crossing = "game/sunwake/tests/crossing.json"
+resume = "game/sunwake/tests/resume.json"
+escape = "game/signal-vault/tests/escape.json"
+aiming = "game/target-run/tests/aiming.json"
+combat = "game/target-run/tests/combat.json"
+pause_retry = "game/target-run/tests/pause-retry.json"
+save_restore = "game/target-run/tests/save-restore.json"
+growth = "game/pocket-orchard/tests/growth.json"
+offline = "game/pocket-orchard/tests/offline.json"
+provider = "game/pocket-orchard/tests/provider.json"
+clock_rollback = "game/pocket-orchard/tests/clock-rollback.json"
+save_migration = "game/pocket-orchard/tests/save-migration.json"
+walk = "game/verdant-walk/tests/walk.json"
+field = "game/instance-grid/tests/field-replay.json"
+controls = "game/instance-grid/tests/controls.json"
+
+[assets]
+ui-menu = { path = "game/menu/ui/menu.html" }
+# sunwake
+terrace = { path = "game/sunwake/assets/models/terrace.rgm" }
+dawn = { path = "game/sunwake/assets/models/dawn.rgm" }
+tide = { path = "game/sunwake/assets/models/tide.rgm" }
+lens = { path = "game/sunwake/assets/models/lens.rgm" }
+sun = { path = "game/sunwake/assets/models/sun.rgm" }
+chime = { path = "game/sunwake/assets/audio/chime.wav" }
+awaken = { path = "game/sunwake/assets/audio/awaken.wav" }
+ui-sunwake-title = { path = "game/sunwake/ui/title.html" }
+ui-court = { path = "game/sunwake/ui/court.html" }
+ui-sunrise = { path = "game/sunwake/ui/sunrise.html" }
+# signal-vault
+gate = { path = "game/signal-vault/assets/models/gate.rgm" }
+ui-vault-title = { path = "game/signal-vault/ui/title.html" }
+ui-vault = { path = "game/signal-vault/ui/vault.html" }
+ui-vault-complete = { path = "game/signal-vault/ui/complete.html" }
+# target-run
+ui-range = { path = "game/target-run/ui/range.html" }
+# pocket-orchard
+ui-orchard = { path = "game/pocket-orchard/ui/orchard.html" }
+# verdant-walk
+cascade = { path = "game/verdant-walk/assets/models/cascade.rgm" }
+falls = { path = "game/verdant-walk/assets/audio/falls.wav" }
+sanctuary = { path = "game/verdant-walk/assets/models/sanctuary.rgm" }
+cliffs = { path = "game/verdant-walk/assets/models/cliffs.rgm" }
+shore = { path = "game/verdant-walk/assets/models/shore.rgm" }
+water = { path = "game/verdant-walk/assets/models/water.rgm" }
+oak = { path = "game/verdant-walk/assets/models/oak.rgm" }
+canopy = { path = "game/verdant-walk/assets/models/canopy.rgm" }
+leaves = { path = "game/verdant-walk/assets/models/leaves.rgm" }
+lookout = { path = "game/verdant-walk/assets/models/lookout.rgm" }
+flowers = { path = "game/verdant-walk/assets/models/flowers.rgm" }
+materials = { path = "game/verdant-walk/assets/textures/materials.png" }
+ui-meadow = { path = "game/verdant-walk/ui/meadow.html" }
+# instance-grid
+marker = { path = "game/instance-grid/assets/models/marker.rgm" }
+ui-field = { path = "game/instance-grid/ui/field.html" }

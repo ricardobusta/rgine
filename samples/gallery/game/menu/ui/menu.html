@@ -1,0 +1,22 @@
+<style>
+main{pointer-events:auto;display:grid;place-items:center;background:radial-gradient(ellipse at top,#2b4a63,#111a2b 70%);color:#f2f5ee;font:16px/1.45 system-ui,sans-serif}
+section{width:min(860px,92vw);text-align:center}
+h1{font-size:clamp(30px,6vw,60px);line-height:1;margin:0 0 8px}
+p{margin:0 0 4vh;color:#b9cddc}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(3,1fr)}
+button{display:flex;align-items:center;gap:12px;text-align:left;padding:clamp(8px,2vh,16px);border:1px solid #7fa3ba;border-radius:8px;background:#1b2c40;color:inherit;font:700 clamp(14px,2vw,19px) system-ui;cursor:pointer}
+button:hover,button:focus-visible{background:#2c4964;border-color:#f2f5ee}
+strong{background:#ffd48a;color:#1b2333;font:bold 17px monospace;padding:8px 12px;border-radius:5px}
+em{display:block;font:500 12px system-ui;color:#b9cddc;margin-top:3px}
+@media(max-width:700px){.grid{grid-template-columns:repeat(2,1fr);gap:8px}strong{padding:4px 8px}}
+@media(max-height:480px){p{display:none}h1{font-size:28px;margin-bottom:12px}}
+</style>
+<section><h1>Rgine Gallery</h1><p>Choose a sample. Escape returns here.</p>
+<div class="grid">
+<button data-action="1" data-release><strong>1</strong><span>Sunwake<em>Exploration, sound and saves</em></span></button>
+<button data-action="2"><strong>2</strong><span>Signal Vault<em>Ordered puzzle and moving gate</em></span></button>
+<button data-action="3"><strong>3</strong><span>Target Run<em>Aiming, cooldowns and best score</em></span></button>
+<button data-action="4"><strong>4</strong><span>Pocket Orchard<em>Offline progress and fake services</em></span></button>
+<button data-action="5"><strong>5</strong><span>Verdant Reach<em>Full-resolution lighting and water</em></span></button>
+<button data-action="6"><strong>6</strong><span>Instance Grid<em>256 instanced moving meshes</em></span></button>
+</div></section>

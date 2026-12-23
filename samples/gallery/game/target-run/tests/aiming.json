@@ -1,0 +1,8 @@
+{
+  "seed": 23,
+  "steps": [
+    {"input":{"actions":["3"]},"expect":{"/scene":"range"}},
+    {"input":{"actions":[],"look":[-35.54,0]},"ticks":1,"expect":{"/target":"target-a"}},
+    {"input":{"actions":[],"look":[71.08,0]},"ticks":1,"expect":{"/target":"target-c"}}
+  ]
+}

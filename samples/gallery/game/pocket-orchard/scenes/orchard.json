@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "id": "orchard",
+  "script": "game/pocket-orchard/scripts/orchard.rhai",
+  "data": {
+    "baseRate": 2,
+    "ratePerLevel": 1,
+    "baseCapacitySeconds": 3600,
+    "capacityPerLevelSeconds": 3600,
+    "upgradeBaseCost": 25,
+    "fakeReward": 40
+  },
+  "required": ["ui-orchard"],
+  "ambient": [0.025, 0.06, 0.08]
+}

@@ -1,0 +1,23 @@
+{
+  "seed": 42,
+  "steps": [
+    {"input":{"actions":["1"]},"expect":{"/scene":"sunwake-title"}},
+    {"input":{"actions":["start"]},"expect":{"/scene":"court","/state/count":0}},
+    {"input":{"movement":[0,1]},"ticks":116,"expect":{"/target":"lens"}},
+    {"input":{"actions":["interact"]},"expect":{"/scene":"court","/state/prompt":"Two prisms needed"}},
+    {"input":{"movement":[0,-1]},"ticks":72},
+    {"input":{"movement":[-1,0]},"ticks":40,"expect":{"/target":"dawn"}},
+    {"input":{"actions":["interact"]},"expect":{"/checkpoint/games/sunwake/dawn":true,"/sound":"chime","/state/count":1}},
+    {"input":{"actions":["interact"]},"expect":{"/state/count":1}},
+    {"input":{"movement":[0,1]},"ticks":45,"expect":{"/blocked":true}},
+    {"input":{"movement":[0,-1]},"ticks":30},
+    {"input":{"movement":[1,0]},"ticks":80,"expect":{"/target":"tide"}},
+    {"input":{"actions":["interact"]},"expect":{"/checkpoint/games/sunwake/tide":true,"/state/count":2}},
+    {"input":{"movement":[-1,0]},"ticks":40},
+    {"input":{"movement":[0,1]},"ticks":72,"expect":{"/target":"lens"}},
+    {"input":{"actions":["interact"]},"expect":{"/scene":"sunrise","/checkpoint/games/sunwake/complete":true,"/state/count":2,"/sound":"awaken","/assets/live":4}},
+    {"input":{"actions":["start"]},"expect":{"/scene":"sunwake-title"}},
+    {"input":{"actions":["start"]},"expect":{"/scene":"court","/state/count":0}},
+    {"input":{"actions":["restart"]},"expect":{"/state/count":0,"/checkpoint/games/sunwake/dawn":false}}
+  ]
+}

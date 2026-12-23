@@ -1,0 +1,19 @@
+{
+  "seed": 73,
+  "steps": [
+    {"input":{"actions":["4"]},"expect":{"/scene":"orchard"}},
+    {"input":{"calendar":100},"expect":{"/state/credits":0}},
+    {"input":{"calendar":100,"actions":["service_request"]},"expect":{"/state/adPending":true,"/services/rewardedAds/attempt":"reward-3"}},
+    {"input":{"calendar":100,"services":[{"capability":"rewarded_ads","attempt":"reward-3","status":"cancelled"}]},"expect":{"/state/adPending":false,"/state/credits":0}},
+    {"input":{"calendar":100,"services":[{"capability":"rewarded_ads","attempt":"reward-3","status":"confirmed"}]},"expect":{"/state/credits":0,"/state/adClaims":0}},
+    {"input":{"calendar":100,"actions":["service_request"]}},
+    {"input":{"calendar":100,"services":[{"capability":"rewarded_ads","attempt":"reward-6","status":"unavailable"}]},"expect":{"/state/credits":0,"/state/adClaims":0}},
+    {"input":{"calendar":100,"actions":["service_request"]}},
+    {"input":{"calendar":100,"services":[{"capability":"rewarded_ads","attempt":"reward-8","status":"failed"}]},"expect":{"/state/credits":0,"/state/adClaims":0}},
+    {"input":{"calendar":100,"actions":["service_request"]}},
+    {"input":{"calendar":100,"services":[{"capability":"rewarded_ads","attempt":"reward-10","status":"confirmed"}]},"expect":{"/state/credits":0,"/services/rewardedAds/accepted":false}},
+    {"input":{"calendar":100,"services":[{"capability":"rewarded_ads","attempt":"reward-10","status":"accepted"}]},"expect":{"/services/rewardedAds/accepted":true}},
+    {"input":{"calendar":100,"services":[{"capability":"rewarded_ads","attempt":"reward-3","status":"confirmed"},{"capability":"rewarded_ads","attempt":"reward-10","status":"confirmed"},{"capability":"rewarded_ads","attempt":"reward-10","status":"confirmed"}]},"expect":{"/state/credits":40,"/state/adClaims":1,"/checkpoint/games/orchard/adClaims":1}},
+    {"input":{"calendar":100,"services":[{"capability":"rewarded_ads","attempt":"reward-10","status":"confirmed"}]},"expect":{"/state/credits":40,"/state/adClaims":1}}
+  ]
+}

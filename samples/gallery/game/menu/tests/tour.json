@@ -1,0 +1,32 @@
+{
+  "seed": 7,
+  "steps": [
+    {"expect":{"/scene":"menu","/assets/live":1}},
+    {"input":{"actions":["1"]},"expect":{"/scene":"sunwake-title"}},
+    {"input":{"actions":["start"]},"expect":{"/scene":"court"}},
+    {"input":{"movement":[-1,0]},"ticks":40},
+    {"input":{"movement":[0,1]},"ticks":44,"expect":{"/target":"dawn"}},
+    {"input":{"actions":["interact"]},"expect":{"/checkpoint/games/sunwake/dawn":true}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/assets/live":1,"/state":{"saves":{"sunwake":{"version":1,"dawn":true,"tide":false,"complete":false}}}}},
+    {"input":{"actions":["2"]},"expect":{"/scene":"vault-title"}},
+    {"input":{"actions":["start"]},"expect":{"/scene":"vault"}},
+    {"input":{"actions":["restart"]},"expect":{"/scene":"vault-title"}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/assets/live":1}},
+    {"input":{"actions":["3"]},"expect":{"/scene":"range","/state/bestScore":0}},
+    {"input":{"actions":["jump"]},"expect":{"/checkpoint/games/target_run/bestScore":1,"/checkpoint/games/sunwake/dawn":true}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/assets/live":1}},
+    {"input":{"actions":["4"],"calendar":1000},"expect":{"/scene":"orchard"}},
+    {"input":{"calendar":1000}},
+    {"input":{"actions":["claim"],"calendar":1010},"expect":{"/state/credits":20}},
+    {"input":{"actions":["Escape"],"calendar":1010},"expect":{"/scene":"menu","/assets/live":1,"/checkpoint/games/orchard/credits":20,"/checkpoint/games/target_run/bestScore":1}},
+    {"input":{"actions":["5"]},"expect":{"/scene":"meadow"}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/assets/live":1}},
+    {"input":{"actions":["6"]},"expect":{"/scene":"field"}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/assets/live":1}},
+    {"input":{"actions":["1"]},"expect":{"/state/label":"Continue crossing","/state/count":1}},
+    {"input":{"actions":["Escape"]}},
+    {"input":{"actions":["3"]},"expect":{"/state/bestScore":1}},
+    {"input":{"actions":["Escape"]}},
+    {"input":{"actions":["4"],"calendar":1015},"expect":{"/state/credits":20,"/state/pending":5}}
+  ]
+}

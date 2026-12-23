@@ -1,0 +1,8 @@
+{
+  "seed": 23,
+  "steps": [
+    {"input":{"saved":{"version":1,"games":{"target_run":{"version":1,"bestScore":4}}}}},
+    {"input":{"actions":["3"]},"ticks":1,"expect":{"/state/bestScore":4,"/state/status":"Best score restored"}},
+    {"input":{"actions":["jump"]},"ticks":1,"expect":{"/state/score":1,"/state/bestScore":4}}
+  ]
+}
