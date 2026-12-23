@@ -205,7 +205,7 @@ These choices can wait for the first online game:
 
 ### Failure handling
 
-[Development builds fail loudly and release builds fail gracefully](design.md#requirements). Browser games, live previews and the native players follow this section. macOS, Windows, iOS and Android share the Linux player's error handling, but its window has only been run on Linux.
+[Development builds fail loudly and release builds fail gracefully](design.md#requirements). Browser games, live previews and the native players follow this section. macOS, Windows, iOS and Android share the Linux player's error handling. Its window has been run on Linux and, for script errors, panics and the crash notice, on macOS.
 
 Classify each failure, then apply the build mode:
 
