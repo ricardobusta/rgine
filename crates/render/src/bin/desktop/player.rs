@@ -412,7 +412,7 @@ impl Player {
             let layout = self
                 .hud
                 .as_ref()
-                .map(|hud| hud.layout(viewport))
+                .map(|hud| hud.layout_scaled(viewport, surface.hud_scale_factor()))
                 .transpose()?;
             let routed = self.hud_router.route(layout.as_ref(), pointer);
             if let Some(action) = routed.action {
@@ -514,11 +514,14 @@ impl Player {
             .map(|hud| {
                 let surface = self.surface.as_ref().unwrap();
                 let size = surface.size();
-                hud.layout(Viewport {
-                    width: size.width.max(1),
-                    height: size.height.max(1),
-                    insets: surface.safe_insets(),
-                })
+                hud.layout_scaled(
+                    Viewport {
+                        width: size.width.max(1),
+                        height: size.height.max(1),
+                        insets: surface.safe_insets(),
+                    },
+                    surface.hud_scale_factor(),
+                )
             })
             .transpose()?;
         let surface = self.surface.as_mut().unwrap();
@@ -556,7 +559,7 @@ impl Player {
                 "{}",
                 json!({"revision":self.package.revision,"backend":surface.backend,"adapter":surface.adapter,
                 "presentedFrames":self.presented,"scene":game.frame.scene,"tick":game.frame.tick,
-                "viewport":game.frame.viewport,"state":game.frame.state,"hudLayout":hud_layout,"hudActions":hud_actions,
+                "viewport":game.frame.viewport,"state":game.frame.state,"hudScale":surface.hud_scale_factor(),"hudLayout":hud_layout,"hudActions":hud_actions,
                 "hudPixels":hud_pixels})
             );
             if cfg!(target_os = "ios") {

@@ -78,6 +78,10 @@ impl DesktopSurface {
         surface_size(&self.window)
     }
 
+    pub fn hud_scale_factor(&self) -> f32 {
+        self.window.scale_factor() as f32
+    }
+
     pub fn safe_insets(&self) -> [u32; 4] {
         #[cfg(target_os = "ios")]
         {

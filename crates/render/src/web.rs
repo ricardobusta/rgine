@@ -19,6 +19,7 @@ pub struct Player {
     hud: Option<HudDocument>,
     hud_scene: String,
     hud_insets: [u32; 4],
+    hud_scale: f32,
     hud_router: HudPointerRouter,
     canvas_ui: bool,
 }
@@ -166,6 +167,7 @@ impl Player {
             hud,
             hud_scene,
             hud_insets: [0; 4],
+            hud_scale: 1.,
             hud_router: HudPointerRouter::default(),
             canvas_ui,
         })
@@ -180,8 +182,9 @@ impl Player {
         Ok(self.canvas_ui)
     }
 
-    pub fn set_hud_insets(&mut self, top: u32, right: u32, bottom: u32, left: u32) {
+    pub fn set_hud_insets(&mut self, top: u32, right: u32, bottom: u32, left: u32, scale: f32) {
         self.hud_insets = [top, right, bottom, left];
+        self.hud_scale = scale;
     }
 
     pub fn hud_pointer(&mut self, serialized: &str) -> Result<String, JsError> {
@@ -199,7 +202,7 @@ impl Player {
             .hud
             .as_ref()
             .unwrap()
-            .layout(viewport)
+            .layout_scaled(viewport, self.hud_scale)
             .map_err(js_error)?;
         let route = self.hud_router.route(Some(&layout), pointer);
         Ok(
@@ -453,11 +456,14 @@ impl Player {
                 .hud
                 .as_ref()
                 .unwrap()
-                .layout(Viewport {
-                    width,
-                    height,
-                    insets: self.hud_insets,
-                })
+                .layout_scaled(
+                    Viewport {
+                        width,
+                        height,
+                        insets: self.hud_insets,
+                    },
+                    self.hud_scale,
+                )
                 .map_err(js_error)?;
             self.ui
                 .draw(

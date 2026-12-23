@@ -858,8 +858,13 @@ max_uncompressed_bytes = 1
                                          viewport["width"] - left - right,
                                          viewport["height"] - top - bottom])
             button = hud["1.0"]
-            self.assertEqual(button, [hud["1"][0] + hud["1"][2] - 104,
-                                      hud["1"][1] + hud["1"][3] - 72, 80, 48])
+            scale = reports[0]["hudScale"]
+            self.assertGreater(scale, 0)
+            expected = [hud["1"][0] + hud["1"][2] - 104 * scale,
+                        hud["1"][1] + hud["1"][3] - 72 * scale,
+                        80 * scale, 48 * scale]
+            for actual, target in zip(button, expected):
+                self.assertAlmostEqual(actual, target, delta=1)
             self.assertEqual(reports[0]["hudActions"], {"1.0": "begin"})
             self.assertEqual(reports[0]["hudPixels"]["origin"], [0, 0, 255, 255])
             self.assertEqual(reports[0]["hudPixels"]["1"], [0, 255, 0, 255])

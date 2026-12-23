@@ -14,9 +14,9 @@ pub enum Length {
 }
 
 impl Length {
-    fn resolve(self, total: f32) -> Result<f32> {
+    fn resolve(self, total: f32, scale: f32) -> Result<f32> {
         let value = match self {
-            Self::Px(value) => value,
+            Self::Px(value) => value * scale,
             Self::Percent(value) => total * value / 100.,
         };
         ensure!(value.is_finite(), "invalid HUD length");
@@ -186,10 +186,15 @@ fn axis(
     start: Option<Length>,
     end: Option<Length>,
     size: Option<Length>,
+    scale: f32,
 ) -> Result<(f32, f32)> {
-    let start = start.map(|length| length.resolve(total)).transpose()?;
-    let end = end.map(|length| length.resolve(total)).transpose()?;
-    let size = size.map(|length| length.resolve(total)).transpose()?;
+    let start = start
+        .map(|length| length.resolve(total, scale))
+        .transpose()?;
+    let end = end.map(|length| length.resolve(total, scale)).transpose()?;
+    let size = size
+        .map(|length| length.resolve(total, scale))
+        .transpose()?;
     let span = size.unwrap_or(total - start.unwrap_or(0.) - end.unwrap_or(0.));
     let point = origin + start.unwrap_or_else(|| end.map_or(0., |end| total - span - end));
     ensure!(
@@ -199,21 +204,26 @@ fn axis(
     Ok((point, span))
 }
 
+struct Placement<'a> {
+    safe: HudRect,
+    scale: f32,
+    seen: &'a mut BTreeSet<String>,
+    output: &'a mut Vec<PlacedHudNode>,
+}
+
 fn place(
     node: &HudNode,
     parent: HudRect,
-    safe: HudRect,
     inside_safe: bool,
     depth: usize,
-    seen: &mut BTreeSet<String>,
-    output: &mut Vec<PlacedHudNode>,
+    context: &mut Placement<'_>,
 ) -> Result<()> {
     ensure!(
-        depth <= 64 && output.len() < 4096,
+        depth <= 64 && context.output.len() < 4096,
         "HUD hierarchy limit exceeded"
     );
     ensure!(
-        !node.id.is_empty() && seen.insert(node.id.clone()),
+        !node.id.is_empty() && context.seen.insert(node.id.clone()),
         "duplicate or empty HUD id"
     );
     ensure!(
@@ -221,7 +231,7 @@ fn place(
         "nested safe-area container"
     );
     let rect = if node.style.safe_area {
-        safe
+        context.safe
     } else {
         let (x, width) = axis(
             parent.x,
@@ -229,6 +239,7 @@ fn place(
             node.style.left,
             node.style.right,
             node.style.width,
+            context.scale,
         )?;
         let (y, height) = axis(
             parent.y,
@@ -236,6 +247,7 @@ fn place(
             node.style.top,
             node.style.bottom,
             node.style.height,
+            context.scale,
         )?;
         HudRect {
             x,
@@ -244,13 +256,16 @@ fn place(
             height,
         }
     };
-    output.push(PlacedHudNode {
+    context.output.push(PlacedHudNode {
         id: node.id.clone(),
         rect,
         action: node.action.clone(),
         background: node.style.background,
         color: node.style.color,
-        font_size: node.style.font_size,
+        font_size: node
+            .text
+            .as_ref()
+            .map(|_| node.style.font_size.unwrap_or(16.) * context.scale),
         text_centered: node.style.text_centered,
         text: node.text.clone(),
     });
@@ -258,17 +273,23 @@ fn place(
         place(
             child,
             rect,
-            safe,
             inside_safe || node.style.safe_area,
             depth + 1,
-            seen,
-            output,
+            context,
         )?;
     }
     Ok(())
 }
 
 pub fn layout_hud(nodes: &[HudNode], viewport: Viewport) -> Result<HudLayout> {
+    layout_hud_scaled(nodes, viewport, 1.)
+}
+
+pub fn layout_hud_scaled(nodes: &[HudNode], viewport: Viewport, scale: f32) -> Result<HudLayout> {
+    ensure!(
+        scale.is_finite() && (0.25..=16.).contains(&scale),
+        "invalid HUD display scale"
+    );
     let [top, right, bottom, left] = viewport.insets;
     ensure!(
         top.saturating_add(bottom) < viewport.height && left.saturating_add(right) < viewport.width,
@@ -288,15 +309,21 @@ pub fn layout_hud(nodes: &[HudNode], viewport: Viewport) -> Result<HudLayout> {
     };
     let mut output = HudLayout::default();
     let mut seen = BTreeSet::new();
+    let mut context = Placement {
+        safe,
+        scale,
+        seen: &mut seen,
+        output: &mut output.nodes,
+    };
     for node in nodes {
-        place(node, full, safe, false, 0, &mut seen, &mut output.nodes)?;
+        place(node, full, false, 0, &mut context)?;
     }
     Ok(output)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{HudNode, HudPointerRouter, HudStyle, Length, layout_hud};
+    use super::{HudNode, HudPointerRouter, HudStyle, Length, layout_hud, layout_hud_scaled};
     use rgine_runtime::{Pointer, PointerPhase, Viewport};
 
     fn hud() -> Vec<HudNode> {
@@ -511,5 +538,50 @@ mod tests {
             layout.rect("safe").unwrap().as_array(),
             [0., 47., 390., 763.]
         );
+    }
+
+    #[test]
+    fn display_scale_changes_pixel_lengths_and_text_but_preserves_safe_rectangle() {
+        let mut label = HudNode::new(
+            "label",
+            HudStyle {
+                left: Some(Length::Px(24.)),
+                top: Some(Length::Percent(50.)),
+                width: Some(Length::Px(80.)),
+                height: Some(Length::Px(48.)),
+                font_size: Some(20.),
+                ..Default::default()
+            },
+        );
+        label.text = Some("Go".into());
+        let nodes = vec![
+            HudNode::new(
+                "safe",
+                HudStyle {
+                    safe_area: true,
+                    ..Default::default()
+                },
+            )
+            .with_child(label),
+        ];
+        let layout = layout_hud_scaled(
+            &nodes,
+            Viewport {
+                width: 800,
+                height: 1600,
+                insets: [80, 60, 60, 40],
+            },
+            2.,
+        )
+        .unwrap();
+        assert_eq!(
+            layout.rect("safe").unwrap().as_array(),
+            [40., 80., 700., 1460.]
+        );
+        assert_eq!(
+            layout.rect("label").unwrap().as_array(),
+            [88., 810., 160., 96.]
+        );
+        assert_eq!(layout.nodes[1].font_size, Some(40.));
     }
 }

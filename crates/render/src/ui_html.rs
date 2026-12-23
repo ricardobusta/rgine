@@ -2,7 +2,7 @@
 //! Native geometry reads a bounded subset of inline and stylesheet rules.
 //! Direct text is retained for the native compositor.
 
-use crate::ui_layout::{HudLayout, HudNode, HudStyle, Length, layout_hud};
+use crate::ui_layout::{HudLayout, HudNode, HudStyle, Length, layout_hud, layout_hud_scaled};
 use anyhow::{Context, Result, ensure};
 use rgine_runtime::Viewport;
 use std::{collections::BTreeMap, sync::Arc};
@@ -74,6 +74,10 @@ impl HudDocument {
     /// Resolve the compiled box styles into physical HUD rectangles.
     pub fn layout(&self, viewport: Viewport) -> Result<HudLayout> {
         layout_hud(&self.nodes, viewport)
+    }
+
+    pub fn layout_scaled(&self, viewport: Viewport, scale: f32) -> Result<HudLayout> {
+        layout_hud_scaled(&self.nodes, viewport, scale)
     }
 
     pub fn element_count(&self) -> usize {

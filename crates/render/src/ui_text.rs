@@ -180,7 +180,7 @@ impl TextOverlay {
         };
         let size = node.font_size.unwrap_or(16.);
         ensure!(
-            size.is_finite() && (1. ..=128.).contains(&size),
+            size.is_finite() && (1. ..=512.).contains(&size),
             "invalid HUD font size"
         );
         ensure!(

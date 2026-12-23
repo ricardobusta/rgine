@@ -253,7 +253,7 @@ async function start() {
             viewport = {width: canvas.clientWidth, height: canvas.clientHeight, insets:safe};
         }
         const hudScale = canvas.width / Math.max(1, canvas.clientWidth);
-        game.set_hud_insets(...safe.map(value => Math.round(value * hudScale)));
+        game.set_hud_insets(...safe.map(value => Math.round(value * hudScale)), hudScale);
     }
     resize();
     window.addEventListener("resize", resize);

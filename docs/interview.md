@@ -118,6 +118,12 @@ same Rust renderer for HUDs limited to positioned boxes, direct text, simple
 inline styles, safe areas and actions. Richer HTML remains on the browser DOM
 until layout, state binding, image drawing and controls move into the engine;
 the target views are not yet equivalent for those HUDs.
+For canvas HUDs, authored pixel lengths are logical display units. The shared
+layout multiplies them by the target's display scale before rendering and hit
+testing in physical pixels; safe insets are already physical. This keeps the
+same visible offsets at 1× and 2× browser density and follows the native
+window scale. Offscreen capture uses scale 1 unless a target-specific capture
+scale is supplied in a future interface.
 
 **Native checkpoints.** Use the existing `save_id` as the stable storage
 identity. The native player writes complete version-one checkpoints to SQLite

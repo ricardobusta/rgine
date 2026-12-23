@@ -151,7 +151,15 @@ impl Player {
                     let layout = self
                         .hud
                         .as_ref()
-                        .map(|hud| hud.layout(viewport))
+                        .map(|hud| {
+                            hud.layout_scaled(
+                                viewport,
+                                self.surface
+                                    .as_ref()
+                                    .expect("surface active")
+                                    .hud_scale_factor(),
+                            )
+                        })
                         .transpose();
                     layout.map(|layout| self.hud_router.route(layout.as_ref(), pointer))
                 })
@@ -220,10 +228,16 @@ impl Player {
                 .hud
                 .as_ref()
                 .map(|hud| {
-                    hud.layout(viewport(
-                        self.surface.as_ref().expect("surface active"),
-                        &self.activity,
-                    ))
+                    hud.layout_scaled(
+                        viewport(
+                            self.surface.as_ref().expect("surface active"),
+                            &self.activity,
+                        ),
+                        self.surface
+                            .as_ref()
+                            .expect("surface active")
+                            .hud_scale_factor(),
+                    )
                 })
                 .transpose()?;
             self.surface

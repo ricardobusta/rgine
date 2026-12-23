@@ -25,8 +25,8 @@ async function pixel(page, x, y) {
 
 try {
     browser = await chromium.launch({channel:"chrome", headless:true});
-    for (const backend of ["default", "webgl2"]) {
-        const page = await browser.newPage({viewport:{width:400,height:800},deviceScaleFactor:1});
+    for (const backend of ["default", "webgl2"]) for (const density of [1, 2]) {
+        const page = await browser.newPage({viewport:{width:400,height:800},deviceScaleFactor:density});
         const errors = [];
         page.on("pageerror", error => errors.push(String(error)));
         try {
@@ -54,7 +54,7 @@ try {
             }
             assert(changed, "canvas button did not change the scene");
             assert.deepEqual(errors, []);
-            console.log(backend, "canvas HUD pixels, safe area and action passed");
+            console.log(backend, density + "x", "canvas HUD pixels, safe area and action passed");
         } finally {
             await page.close();
         }
