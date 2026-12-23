@@ -966,7 +966,11 @@ pub fn copy_text(text: &str) -> Result<()> {
         text.into()
     };
     for tool in tools {
-        let child = Command::new(tool[0])
+        let mut command = Command::new(tool[0]);
+        // Finder starts apps without a locale, and pbcopy then garbles accents.
+        #[cfg(target_os = "macos")]
+        command.env("LC_ALL", "en_US.UTF-8");
+        let child = command
             .args(&tool[1..])
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
