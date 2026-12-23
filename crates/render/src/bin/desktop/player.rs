@@ -4,7 +4,7 @@ use rgine_render::{
     native_checkpoint::NativeCheckpoint,
     native_failure::{Choice, NativeGame, catch, copy_text, system_dialog},
     native_gamepads::Gamepads,
-    native_host::{Display, SILENT},
+    native_host::{Display, MOUSE, SILENT},
 };
 use rgine_runtime::{
     AudioMixer, AudioOutput, BundlePlayer, Gamepad, Input, InputMapper, Pointer, PointerPhase,
@@ -360,7 +360,7 @@ fn display(surface: &DesktopSurface) -> Display {
 impl Player {
     fn queue_pointer(&mut self, phase: PointerPhase) {
         self.game.host.queue_pointer(Pointer {
-            id: 1,
+            id: MOUSE,
             phase,
             x: self.cursor.x as f32,
             y: self.cursor.y as f32,
@@ -407,6 +407,11 @@ impl Player {
     }
 
     fn frame(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
+        if let Some(on) = self.game.host.take_capture()
+            && on != self.captured
+        {
+            self.capture(on);
+        }
         let surface = self.surface.as_mut().context("missing window surface")?;
         let display = display(surface);
         if self.game.failures.is_open() {
@@ -446,7 +451,12 @@ impl Player {
             let x = button.rect.x + button.rect.width / 2.;
             let y = button.rect.y + button.rect.height / 2.;
             for phase in [PointerPhase::Down, PointerPhase::Up] {
-                self.game.host.queue_pointer(Pointer { id: 2, phase, x, y });
+                self.game.host.queue_pointer(Pointer {
+                    id: MOUSE,
+                    phase,
+                    x,
+                    y,
+                });
             }
             return Ok(());
         }
@@ -469,7 +479,7 @@ impl Player {
             println!(
                 "{}",
                 json!({"revision":self.package.revision,"backend":surface.backend,"adapter":surface.adapter,
-                "presentedFrames":self.presented,"scene":game.frame.scene,"tick":game.frame.tick,
+                "presentedFrames":self.presented,"mouseCaptured":self.captured,"scene":game.frame.scene,"tick":game.frame.tick,
                 "viewport":game.frame.viewport,"state":game.frame.state,"hudScale":surface.hud_scale_factor(),"hudLayout":hud_layout,"hudActions":hud_actions,
                 "hudPixels":hud_pixels})
             );

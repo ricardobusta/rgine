@@ -503,7 +503,10 @@ Direct3D 12 as a fallback.
 
 The player opens a resizable window, runs fixed ticks, and accepts keyboard
 movement and actions through the player's [input mapping](#rebindable-controls),
-pointer input and connected controllers. A right click captures the mouse
+pointer input and connected controllers. As in the browser, a `data-capture`
+button captures the mouse, and so does a click on the scene when the project
+has an `interact` action. That click waits for the button in scenes with one,
+and entering such a scene releases the mouse. A right click also captures it
 unless a control uses that button. Escape releases capture. It attempts native WAV output. The current player presents world
 geometry and sprites. When a project declares `save_id`, the player restores
 and writes a versioned SQLite checkpoint in the platform app data directory.

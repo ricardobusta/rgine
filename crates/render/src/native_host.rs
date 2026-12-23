@@ -28,6 +28,9 @@ const MAX_QUEUED_POINTERS: usize = 64;
 pub const SILENT: &str = "Sound is unavailable";
 const UNSAVED: &str = "New progress will not be saved";
 
+/// The pointer ID of the mouse. Touches use the ones after it.
+pub const MOUSE: u32 = 1;
+
 /// The physical surface a frame is prepared for.
 #[derive(Clone, Copy)]
 pub struct Display {
@@ -55,6 +58,7 @@ pub struct NativeHost {
     next_touch: u32,
     touch: bool,
     dropped_pointers: bool,
+    capture: Option<bool>,
     active: bool,
     // The change the game has not seen yet. Opposite changes cancel out.
     lifecycle: Option<Lifecycle>,
@@ -88,6 +92,7 @@ impl NativeHost {
             next_touch: 2,
             touch: false,
             dropped_pointers: false,
+            capture: None,
             active: true,
             lifecycle: None,
         }
@@ -206,6 +211,11 @@ impl NativeHost {
                     continue;
                 }
                 let routed = self.hud_router.route(layout.as_ref(), pointer);
+                if pointer.id == MOUSE
+                    && (routed.capture || routed.pointer.is_some() && self.looks_on(pointer))
+                {
+                    self.capture = Some(true);
+                }
                 match routed.action.as_deref() {
                     Some(OPEN_CONTROLS) => self.show_controls(true),
                     Some(action) => self.controls.action(action),
@@ -222,6 +232,22 @@ impl NativeHost {
             calendar: calendar(),
             ..self.controls.take()
         })
+    }
+
+    /// Whether a mouse press on the scene starts looking around, as in the
+    /// browser. A menu with a capture button waits for that button.
+    fn looks_on(&self, pointer: Pointer) -> bool {
+        matches!(pointer.phase, PointerPhase::Down)
+            && !self.hud.as_ref().is_some_and(HudDocument::captures)
+            && self.session().is_some_and(|game| {
+                let actions = &game.project.manifest.actions;
+                actions.iter().any(|action| action == "interact")
+            })
+    }
+
+    /// The mouse capture the game asked for since the last call.
+    pub fn take_capture(&mut self) -> Option<bool> {
+        self.capture.take()
     }
 
     /// Open or close the controls menu. The game loses its contacts first.
@@ -258,6 +284,10 @@ impl NativeHost {
                 .map(|bytes| HudDocument::parse(bytes, &game.project.manifest.actions))
                 .transpose()?;
             self.hud_scene = Some(game.frame.scene.clone());
+            // A menu that captures from a button needs the cursor back.
+            if self.hud.as_ref().is_some_and(HudDocument::captures) {
+                self.capture = Some(false);
+            }
         }
         if !self.controls.is_ready()
             && let Err(error) = self.controls.open(&game.project, &self.data_dir)?
@@ -524,7 +554,11 @@ fn update(state, event) {
     }
 
     fn host_with(data: &std::path::Path, script: &str, mode: BuildMode) -> Result<NativeHost> {
-        let files = BTreeMap::from([
+        host_from(data, mode, room(script))
+    }
+
+    fn room(script: &str) -> BTreeMap<&str, &str> {
+        BTreeMap::from([
             (
                 "game.toml",
                 r#"version = 1
@@ -542,7 +576,14 @@ room = "room.json"
                 r#"{"version":1,"id":"room","script":"room.rhai"}"#,
             ),
             ("room.rhai", script),
-        ]);
+        ])
+    }
+
+    fn host_from(
+        data: &std::path::Path,
+        mode: BuildMode,
+        files: BTreeMap<&str, &str>,
+    ) -> Result<NativeHost> {
         let project = Project::read(|path| Ok(files[path].as_bytes().to_vec()))?;
         let hashes: BTreeMap<_, _> = files
             .keys()
@@ -556,6 +597,76 @@ room = "room.json"
             .collect();
         let game = BundlePlayer::open(&index, 1, move |hash| Ok(blobs[hash.as_bytes()].clone()))?;
         Ok(NativeHost::new(game, data.to_owned(), mode))
+    }
+
+    #[test]
+    fn a_capture_button_and_then_a_scene_click_ask_for_the_mouse() -> Result<()> {
+        let mut files = room(
+            r#"fn update(state, event) {
+    if "start" in event.input.actions { return #{state:#{}, scene:"play"}; }
+    if "menu" in event.input.actions { return #{state:#{}, scene:"room"}; }
+    #{state:#{}}
+}"#,
+        );
+        files.insert(
+            "game.toml",
+            r#"version = 1
+name = "Capture"
+description = "Mouse capture"
+entry = "room"
+actions = ["start", "menu", "interact"]
+[scenes]
+room = "room.json"
+play = "play.json"
+[assets.ui-room]
+path = "room.html"
+"#,
+        );
+        files.insert(
+            "room.json",
+            r#"{"version":1,"id":"room","script":"room.rhai"}"#,
+        );
+        files.insert(
+            "room.html",
+            "<button data-action='start' data-capture style='position:absolute;left:0;top:0;width:50px;height:50px'></button>",
+        );
+        files.insert(
+            "play.json",
+            r#"{"version":1,"id":"play","script":"room.rhai"}"#,
+        );
+        let data = tempfile::tempdir()?;
+        let mut host = host_from(data.path(), BuildMode::Development, files)?;
+        let mut asked = |id, x, action: Option<&str>| -> Result<Option<bool>> {
+            for phase in [PointerPhase::Down, PointerPhase::Up] {
+                host.queue_pointer(Pointer {
+                    id,
+                    phase,
+                    x,
+                    y: 10.,
+                });
+            }
+            if let Some(action) = action {
+                host.controls.action(action);
+            }
+            let mut last = None;
+            // Loading a scene takes a few ticks and some real time.
+            for _ in 0..40 {
+                let now = host.next_tick();
+                advance(&mut host, now)?;
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                last = host.take_capture().or(last);
+            }
+            Ok(last)
+        };
+        // Entering the menu frees the cursor, and only its button takes it.
+        assert_eq!(asked(MOUSE + 1, 200., None)?, Some(false));
+        assert_eq!(asked(MOUSE, 200., None)?, None);
+        assert_eq!(asked(MOUSE, 10., None)?, Some(true));
+        assert_eq!(asked(MOUSE, 200., None)?, Some(true));
+        assert_eq!(asked(MOUSE + 1, 200., None)?, None);
+        assert_eq!(asked(MOUSE + 1, 200., Some("menu"))?, Some(false));
+        assert_eq!(asked(MOUSE + 1, 10., None)?, None);
+        Ok(())
     }
 
     fn advance(host: &mut NativeHost, now: Instant) -> Result<bool> {
