@@ -732,7 +732,7 @@ node tools/test-views.mjs
 
 `tools/test-outline.mjs` draws the [outline fixture](../fixtures/outline/stage.rhai) in Chrome on WebGPU and WebGL2. It checks the line around a static box and a moving mesh, that the image returns to its first state when the highlight ends, and that the mask is allocated once. The ignored `outline::` tests of `rgine-render` check exact line positions for static, movable, skinned and cutout meshes, an entity half behind another, the default look, fill, view volumes, a pixel-perfect camera and two cameras. The runtime contract tests cover rejected lists and settings.
 
-On 2026-12-23 these checks passed on Linux with the lavapipe software adapter, through Vulkan and through Chrome's WebGPU and WebGL2. No run on Metal or on a physical GPU has been recorded.
+On 2026-12-23 these checks passed on Linux with the lavapipe software adapter, through Vulkan and through Chrome's WebGPU and WebGL2. They also passed at `353e96c` on macOS 27.2.1 with an Apple M3 Max, on Metal and in Chrome 159 on WebGPU and WebGL2. Windows and mobile have not been run.
 
 ## Native background loading
 
