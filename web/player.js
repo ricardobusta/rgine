@@ -509,6 +509,8 @@ async function start() {
         inputMenu?.clear();
         look.fill(0);
     }
+    let touch = false;
+    window.addEventListener("pointerdown", event => { touch = event.pointerType === "touch"; }, true);
     window.addEventListener("blur", clearInput);
     document.addEventListener("visibilitychange", () => {
         if (document.hidden) clearInput();
@@ -677,7 +679,7 @@ async function start() {
 
     function step(input) {
         const started = performance.now();
-        const loading = advance(input);
+        const loading = advance({...input, touch});
         if (loading) return loading.then(committed=>{
             lastTime += performance.now()-started;
             if (committed) present();

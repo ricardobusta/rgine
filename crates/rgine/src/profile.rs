@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use rgine_runtime::{BuildMode, Input, PresentationPoolStats, Project, Session};
+use rgine_runtime::{BuildMode, PresentationPoolStats, Project, Session};
 use serde_json::{Value, json};
 use std::time::Instant;
 
@@ -72,10 +72,7 @@ pub fn measure(
             step = 0;
         }
         let current = &scenario.steps[step];
-        let held = Input {
-            movement: current.input.movement,
-            ..Default::default()
-        };
+        let held = current.input.held();
         let input = if elapsed == 0 { &current.input } else { &held };
         let overflows_before = session.presentation_overflows();
         let particle_overflows_before = session.particle_overflows();
@@ -195,10 +192,7 @@ pub fn logging_cost(
         .steps
         .iter()
         .flat_map(|step| {
-            let held = Input {
-                movement: step.input.movement,
-                ..Default::default()
-            };
+            let held = step.input.held();
             std::iter::once(step.input.clone()).chain(std::iter::repeat_n(
                 held,
                 (step.ticks as usize).saturating_sub(1),

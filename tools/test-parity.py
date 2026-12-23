@@ -8,6 +8,11 @@ import tempfile
 import tomllib
 
 
+def held_input(event):
+    """What a repeated tick keeps from its step, as `Input::held` does."""
+    return dict(movement=event.get("movement", [0, 0]), touch=event.get("touch", False))
+
+
 def native_preview(cli, route):
     requests = []
     checkpoints = set()
@@ -25,9 +30,10 @@ def native_preview(cli, route):
         controls = step.get("input", {})
         call("preview_input", **controls)
         remaining = step.get("ticks", 1) - 1
-        if any(controls.get("movement", [])):
+        held = held_input(controls)
+        if any(held["movement"]) or held["touch"]:
             for _ in range(remaining):
-                call("preview_input", movement=controls["movement"])
+                call("preview_input", **held)
         else:
             while remaining:
                 ticks = min(remaining, 3600)
@@ -104,8 +110,7 @@ def check(cli, folder, routes, sources):
         steps = []
         for step in route["steps"]:
             event = step.get("input", {})
-            held = {"movement":event.get("movement", [0, 0])}
-            steps.append(dict(input=json.dumps(event), held=json.dumps(held), ticks=step.get("ticks", 1)))
+            steps.append(dict(input=json.dumps(event), held=json.dumps(held_input(event)), ticks=step.get("ticks", 1)))
         payload[name] = dict(seed=route["seed"], steps=steps)
     web = json.loads(subprocess.check_output(["node", "tools/replay-web.mjs", folder],
                                              input=json.dumps(payload).encode(), timeout=240))

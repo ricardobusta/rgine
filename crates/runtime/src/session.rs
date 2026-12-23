@@ -19,11 +19,24 @@ pub struct Input {
     pub movement: [f32; 2],
     pub look: [f32; 2],
     pub pointer: Option<Pointer>,
+    /// The latest press came from a touch screen, on the HUD or the scene.
+    pub touch: bool,
     pub viewport: Option<Viewport>,
     pub calendar: Option<i64>,
     pub lifecycle: Option<Lifecycle>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub services: Vec<crate::ServiceResult>,
+}
+
+impl Input {
+    /// What continues when a replay step repeats: movement and the input device.
+    pub fn held(&self) -> Self {
+        Self {
+            movement: self.movement,
+            touch: self.touch,
+            ..Default::default()
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]

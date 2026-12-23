@@ -50,6 +50,7 @@ pub struct NativeHost {
     held: BTreeSet<u32>,
     touches: BTreeMap<u64, u32>,
     next_touch: u32,
+    touch: bool,
     dropped_pointers: bool,
     active: bool,
     // The change the game has not seen yet. Opposite changes cancel out.
@@ -81,6 +82,7 @@ impl NativeHost {
             held: BTreeSet::new(),
             touches: BTreeMap::new(),
             next_touch: 2,
+            touch: false,
             dropped_pointers: false,
             active: true,
             lifecycle: None,
@@ -200,6 +202,7 @@ impl NativeHost {
         let mut input = Input {
             saved: self.saved.take(),
             viewport: Some(display.viewport),
+            touch: self.touch,
             calendar: calendar(),
             ..Default::default()
         };
@@ -371,6 +374,7 @@ impl NativeHost {
             match pointer.phase {
                 PointerPhase::Down => {
                     self.held.insert(pointer.id);
+                    self.touch = self.touches.values().any(|id| *id == pointer.id);
                 }
                 PointerPhase::Up | PointerPhase::Cancel => {
                     self.held.remove(&pointer.id);
@@ -524,6 +528,45 @@ room = "room.json"
 
     fn state(host: &NativeHost, key: &str) -> serde_json::Value {
         host.session().unwrap().frame.state[key].clone()
+    }
+
+    #[test]
+    fn scripts_learn_whether_the_latest_press_was_a_touch() -> Result<()> {
+        use winit::event::{DeviceId, Touch, TouchPhase};
+        let script = "fn update(state, event) { #{state:#{touch:event.input.touch}} }";
+        let data = tempfile::tempdir()?;
+        let mut host = host_with(data.path(), script, BuildMode::Development)?;
+        let mut touched = |press: &dyn Fn(&mut NativeHost)| -> Result<serde_json::Value> {
+            press(&mut host);
+            let now = host.next_tick();
+            host.advance(now, DISPLAY, None::<&mut AudioMixer>, |_, _| Ok(()))?;
+            let game = host.game.session().expect("a loaded game");
+            Ok(game.frame.state["touch"].clone())
+        };
+        let finger = |phase| Touch {
+            device_id: DeviceId::dummy(),
+            phase,
+            location: (10., 10.).into(),
+            force: None,
+            id: 7,
+        };
+        let mouse = Pointer {
+            id: 1,
+            phase: PointerPhase::Down,
+            x: 10.,
+            y: 10.,
+        };
+        assert_eq!(touched(&|_| ())?, false);
+        assert_eq!(
+            touched(&|host| host.queue_touch(finger(TouchPhase::Started)))?,
+            true
+        );
+        assert_eq!(
+            touched(&|host| host.queue_touch(finger(TouchPhase::Ended)))?,
+            true
+        );
+        assert_eq!(touched(&|host| host.queue_pointer(mouse))?, false);
+        Ok(())
     }
 
     #[test]

@@ -56,7 +56,7 @@ try {
             const checks = [];
             for (const step of replay.steps) {
                 for(let i=0; i<(step.ticks??1); i++){
-                    const serialized = JSON.stringify(i ? {movement:step.input?.movement} : step.input??{});
+                    const serialized = JSON.stringify(i ? {movement:step.input?.movement, touch:step.input?.touch} : step.input??{});
                     await frame();
                     const start = performance.now();
                     for (;;) {

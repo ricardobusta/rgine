@@ -76,6 +76,8 @@ pub struct HudNode {
     pub style: HudStyle,
     pub action: Option<String>,
     pub capture: bool,
+    /// Activates on contact.
+    pub press: bool,
     pub binding: Option<String>,
     pub message: Option<String>,
     pub visible: Option<String>,
@@ -97,6 +99,7 @@ impl HudNode {
             style,
             action: None,
             capture: false,
+            press: false,
             binding: None,
             message: None,
             visible: None,
@@ -147,6 +150,8 @@ pub struct PlacedHudNode {
     pub rect: HudRect,
     pub action: Option<String>,
     pub capture: bool,
+    /// Activates on contact.
+    pub press: bool,
     pub background: Option<[f32; 4]>,
     pub color: Option<[f32; 4]>,
     pub font_size: Option<f32>,
@@ -203,7 +208,8 @@ impl HudPointerRouter {
     }
 
     /// Keep a HUD press out of world input and activate only its original node
-    /// when the same pointer is released inside it.
+    /// when the same pointer is released inside it. A `press` node activates on
+    /// contact instead.
     pub fn route(&mut self, layout: Option<&HudLayout>, pointer: Pointer) -> HudPointerRoute {
         let (mut action, mut capture) = (None, false);
         let consumed = match pointer.phase {
@@ -215,6 +221,10 @@ impl HudPointerRouter {
                     })
                 });
                 if let Some(node) = target.filter(|_| self.pressed.len() < 64) {
+                    if node.press {
+                        action.clone_from(&node.action);
+                        capture = node.capture;
+                    }
                     self.pressed.insert(pointer.id, node.id.clone());
                     true
                 } else {
@@ -227,7 +237,7 @@ impl HudPointerRouter {
                     if matches!(pointer.phase, PointerPhase::Up) {
                         let node = layout
                             .and_then(|layout| layout.nodes.iter().find(|node| node.id == id))
-                            .filter(|node| node.rect.contains(pointer.x, pointer.y));
+                            .filter(|node| !node.press && node.rect.contains(pointer.x, pointer.y));
                         action = node.and_then(|node| node.action.clone());
                         capture = node.is_some_and(|node| node.capture);
                     }
@@ -422,6 +432,7 @@ fn place(
         rect,
         action: node.action.clone(),
         capture: node.capture,
+        press: node.press,
         background: node.style.background,
         color: node.style.color,
         font_size: text
@@ -667,6 +678,32 @@ mod tests {
                 .pointer
                 .is_some()
         );
+    }
+
+    #[test]
+    fn a_press_button_activates_once_on_contact() {
+        let mut hud = hud();
+        fn press(nodes: &mut [HudNode]) {
+            for node in nodes {
+                node.press = node.action.is_some();
+                press(&mut node.children);
+            }
+        }
+        press(&mut hud);
+        let viewport = Viewport {
+            width: 390,
+            height: 844,
+            insets: [47, 0, 34, 0],
+        };
+        let layout = layout_hud(&hud, viewport).unwrap();
+        let mut router = HudPointerRouter::default();
+        let mut at = |phase| {
+            let (x, y) = (320., 760.);
+            router.route(Some(&layout), Pointer { id: 2, phase, x, y })
+        };
+        assert_eq!(at(PointerPhase::Down).action.as_deref(), Some("jump"));
+        let released = at(PointerPhase::Up);
+        assert!(released.pointer.is_none() && released.action.is_none());
     }
 
     #[test]

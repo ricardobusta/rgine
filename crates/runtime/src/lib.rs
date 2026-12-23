@@ -172,10 +172,7 @@ fn run_steps(
             .and_then(|()| observe(driver.current()))
             .with_context(|| format!("step {index}"))?;
         ticks += 1;
-        let held = Input {
-            movement: step.input.movement,
-            ..Default::default()
-        };
+        let held = step.input.held();
         for _ in 1..step.ticks {
             if ticks % 32 == 0 {
                 progress(ticks, total)?;

@@ -1135,6 +1135,14 @@ Use these controls inside a scene HUD. Declare the button action in the manifest
 <button data-button="press" data-action="jump">Jump</button>
 ```
 
+Canvas HUDs accept `data-button="press"`, which activates on contact, but not
+sticks or `hold`. There, a script can build its own stick from
+`event.input.pointer`, which reports contacts outside HUD buttons in viewport
+pixels. `event.input.touch` is true after a touch and false after a mouse
+press, so a scene can show touch controls when they are needed. Outside buttons
+the browser host also sends `interact` for a tap. A script with its own touch
+buttons can give them separate action names and ignore that one.
+
 A `look` stick produces look deltas. A `hold` button repeats its action each simulation step. Each active control captures one pointer, so players can move and act simultaneously. The host clears contacts on cancellation, focus loss, resize and scene replacement.
 
 For 3D scripts, a mesh entity with `movable: true` accepts a frame pose in `poses[entity_id]` with world x, y, z and yaw in degrees. Omitted poses fall back to the authored position and zero yaw. Set `state.hidden[entity_id]` to hide an entity. The renderer retains vertex data on the GPU, updates a small transform buffer and draws each visible moving mesh. A movable mesh requires a registered RGM asset. Its script owns collision and cannot attach static bounds.

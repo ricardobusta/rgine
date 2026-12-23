@@ -208,6 +208,7 @@ impl HudDocument {
                             | "data-l10n"
                             | "data-visible"
                             | "data-capture"
+                            | "data-button"
                             | "data-image"
                             | "data-opacity"
                             | "data-reference"
@@ -215,6 +216,11 @@ impl HudDocument {
                     )
                 })
             {
+                return false;
+            }
+            // A held button needs the browser's own controls.
+            let button = element.attributes.get("data-button");
+            if button.is_some_and(|kind| kind != "press") {
                 return false;
             }
             if [
@@ -998,6 +1004,10 @@ fn layout_nodes(markup: &[HudMarkupNode], rules: &[CssRule]) -> Vec<HudNode> {
                 let mut node = HudNode::new(&id, computed_style(element, rules).0);
                 node.action = element.attributes.get("data-action").cloned();
                 node.capture = element.attributes.contains_key("data-capture");
+                node.press = element
+                    .attributes
+                    .get("data-button")
+                    .is_some_and(|kind| kind == "press");
                 node.binding = element.attributes.get("data-bind").cloned();
                 node.message = element.attributes.get("data-l10n").cloned();
                 node.visible = element.attributes.get("data-visible").cloned();
@@ -1080,6 +1090,15 @@ mod tests {
         assert!(HudDocument::parse(simple, &actions).unwrap().canvas_ready());
         let styled = b"<style>/* direct boxes */ .bleed{position:absolute;inset:0;background:#123}button.action{position:absolute;right:24px;bottom:24px;width:80px;height:48px;background:#f00}</style><div class='bleed'></div><section data-safe-area><button class='action' data-action='begin'>Go</button></section>";
         assert!(HudDocument::parse(styled, &actions).unwrap().canvas_ready());
+        let pressed = b"<button data-button='press' data-action='begin' style='position:absolute'>Go</button>";
+        assert!(
+            HudDocument::parse(pressed, &actions)
+                .unwrap()
+                .canvas_ready()
+        );
+        let held =
+            b"<button data-button='hold' data-action='begin' style='position:absolute'>Go</button>";
+        assert!(!HudDocument::parse(held, &actions).unwrap().canvas_ready());
         for source in [
             "<style>button:hover{background:#f00}</style><button style='position:absolute'>Go</button>",
             "<style>@media(max-width:400px){button{background:#fff}}</style><button style='position:absolute'>Go</button>",
