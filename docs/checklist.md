@@ -95,6 +95,8 @@ Recommended order for the open engine work in M2.20–M2.34 and M3:
 
 The code for M2.21 to M2.24 and M2.26 is written. These items stay open until the runs below pass. They are grouped by device, so one session on a device can close several items. Take this list first when the needed device is at hand. Record each result in [Failure handling and logs](verification.md#failure-handling-and-logs) or [Rebindable controls](verification.md#rebindable-controls), then tick it here and update the item.
 
+Decided on 2026-12-23: the implementation of M2.21 to M2.24 is finished, and the project owner will run these checks when the devices are available. They do not block other work. If a run finds a defect, fix it under the item that it belongs to.
+
 - [ ] **Mac.** With the [failure probes](verification.md#run-it-again) on a current build: a failure on every tick, a missing property, a missing asset, a full pool, the last save after R, and restart after a panic. Repeat the defects with a release profile. Closes the macOS part of M2.21, M2.22 and M2.23.
 - [ ] **Mac, from Finder.** Open an exported `.app` from Finder. The exported signature is reported as incomplete, so fix it in the exporter if macOS refuses the app. M2.1, M2.21.
 - [ ] **Mac, automatic.** Add a `native-macos` acceptance case for `explain-error`. It has only been run by hand. M2.24.
