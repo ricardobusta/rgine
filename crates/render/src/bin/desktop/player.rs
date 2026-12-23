@@ -515,10 +515,11 @@ impl Player {
         {
             checkpoint.save(payload)?;
         }
-        if advanced && let Some(audio) = &mut self.audio {
-            if let Err(error) = rgine_render::native_audio::submit(audio, game) {
-                eprintln!("Audio cue unavailable: {error}");
-            }
+        if advanced
+            && let Some(audio) = &mut self.audio
+            && let Err(error) = rgine_render::native_audio::submit(audio, game)
+        {
+            eprintln!("Audio cue unavailable: {error}");
         }
         let placed = self
             .hud

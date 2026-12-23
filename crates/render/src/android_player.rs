@@ -228,10 +228,11 @@ impl Player {
             {
                 checkpoint.save(payload)?;
             }
-            if advanced && let Some(audio) = &mut self.audio {
-                if let Err(error) = crate::native_audio::submit(audio, session) {
-                    eprintln!("Android audio cue unavailable: {error}");
-                }
+            if advanced
+                && let Some(audio) = &mut self.audio
+                && let Err(error) = crate::native_audio::submit(audio, session)
+            {
+                eprintln!("Android audio cue unavailable: {error}");
             }
             let layout = self
                 .hud

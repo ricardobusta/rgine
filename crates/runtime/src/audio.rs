@@ -249,6 +249,10 @@ pub struct AudioOutput {
 }
 
 #[cfg(feature = "audio-device")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "a boxed mix would allocate every tick and free inside the audio callback"
+)]
 enum DeviceCommand {
     Play(Voice),
     SyncSpatial([SpatialMix; MAX_SPATIAL_MIXES], usize),
