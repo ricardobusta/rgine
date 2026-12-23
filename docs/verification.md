@@ -580,9 +580,9 @@ Milestones M2.20 and M2.25 are complete. The code for M2.21 to M2.24 is written,
 | Restart after a panic | Yes | Yes | No | No |
 | Notice after a killed process | Not applicable | Yes | Yes | No |
 | System dialog when the renderer fails | Not applicable | Yes | Yes | No |
-| Release error lookup | Yes | Yes | By hand | No |
+| Release error lookup | Yes | Yes | Automated | No |
 
-On 2026-12-23 the web and Linux tests passed on commit `48ecb12`. The macOS keyboard run used a development and a release profile on macOS 27.2 (arm64), built from `b3c7032` plus two fixes that `48ecb12` also contains. The window of a later macOS build has not been opened. The Windows, iOS and Android players only pass Clippy for their targets.
+On 2026-12-23 the web and Linux tests passed on commit `48ecb12`. The macOS keyboard run used a development and a release profile on macOS 27.2 (arm64), built from `b3c7032` plus two fixes that `48ecb12` also contains. The macOS symbol lookup now runs in the `native-macos` acceptance lane. It exports stripped players with separate symbol archives, provokes a script error on scene entry and a panic on the first frame, then resolves the authored script function and line and Rust stack from their logs. It also rejects a wrong or missing build ID. No keyboard automation or Accessibility permission is required. The Windows, iOS and Android players only pass Clippy for their targets.
 
 ### Run it again
 
