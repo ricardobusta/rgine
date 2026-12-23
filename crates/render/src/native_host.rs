@@ -4,11 +4,14 @@
 use crate::{
     native_audio::{self, AudioSink},
     native_checkpoint::NativeCheckpoint,
-    ui_html::HudDocument,
+    ui_html::{HudDocument, HudStateCheck},
     ui_layout::{HudLayout, HudPointerRouter},
 };
 use anyhow::Result;
-use rgine_runtime::{BundlePlayer, Input, Lifecycle, Pointer, PointerPhase, Session, Viewport};
+use rgine_runtime::{
+    BuildMode, BundlePlayer, Defect, Input, Level, Lifecycle, Pointer, PointerPhase, Pool, Session,
+    Viewport,
+};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     path::PathBuf,
@@ -20,6 +23,9 @@ const TICK: Duration = Duration::from_nanos(1_000_000_000 / rgine_runtime::TICK_
 /// so a long stall cannot make each following frame slower than the last.
 const MAX_TICKS_PER_FRAME: u32 = 4;
 const MAX_QUEUED_POINTERS: usize = 64;
+
+pub const SILENT: &str = "Sound is unavailable";
+const UNSAVED: &str = "New progress will not be saved";
 
 /// The physical surface a frame is prepared for.
 #[derive(Clone, Copy)]
@@ -44,15 +50,23 @@ pub struct NativeHost {
     held: BTreeSet<u32>,
     touches: BTreeMap<u64, u32>,
     next_touch: u32,
+    dropped_pointers: bool,
     active: bool,
     // The change the game has not seen yet. Opposite changes cancel out.
     lifecycle: Option<Lifecycle>,
+    mode: BuildMode,
+    hud_check: HudStateCheck,
+    notice: Option<&'static str>,
 }
 
 impl NativeHost {
-    pub fn new(game: BundlePlayer, data_dir: PathBuf) -> Self {
+    pub fn new(mut game: BundlePlayer, data_dir: PathBuf, mode: BuildMode) -> Self {
+        game.set_mode(mode);
         Self {
             game,
+            mode,
+            hud_check: HudStateCheck::default(),
+            notice: None,
             data_dir,
             checkpoint: None,
             checkpoint_opened: false,
@@ -67,6 +81,7 @@ impl NativeHost {
             held: BTreeSet::new(),
             touches: BTreeMap::new(),
             next_touch: 2,
+            dropped_pointers: false,
             active: true,
             lifecycle: None,
         }
@@ -74,6 +89,18 @@ impl NativeHost {
 
     pub fn session(&self) -> Option<&Session> {
         self.game.session()
+    }
+
+    /// A condition outside the game that the player should know about, such as
+    /// storage that cannot be written. Play continues.
+    pub fn notice(&self) -> Option<&'static str> {
+        self.notice
+    }
+
+    fn environment(&mut self, notice: &'static str, source: &str, error: &anyhow::Error) {
+        self.notice.get_or_insert(notice);
+        self.game
+            .write_log(Level::Warning, source, &format!("{error:#}"));
     }
 
     /// When the next tick is due.
@@ -117,6 +144,34 @@ impl NativeHost {
         audio: Option<&mut A>,
         controls: &mut impl FnMut(&Session, &mut Input) -> Result<()>,
     ) -> Result<bool> {
+        let restoring = self.saved.is_some() || self.restoring;
+        if let Err(error) = self.simulate(display, controls) {
+            // The failed load or step is discarded. The next tick starts over.
+            self.pending = false;
+            if !restoring || self.game.session().is_none() {
+                return Err(error);
+            }
+            // Keep the save that the game rejected. Writing a new one would
+            // destroy progress that a later version may still read.
+            self.saved = None;
+            self.restoring = false;
+            self.checkpoint = None;
+            self.environment(UNSAVED, "saves", &error);
+            return match self.mode {
+                BuildMode::Development => {
+                    Err(error.context("The game could not restore its saved progress"))
+                }
+                BuildMode::Release => Ok(false),
+            };
+        }
+        self.commit(audio)
+    }
+
+    fn simulate(
+        &mut self,
+        display: Display,
+        controls: &mut impl FnMut(&Session, &mut Input) -> Result<()>,
+    ) -> Result<()> {
         if self.pending || self.game.session().is_none() {
             self.pending = self.game.poll()?.is_pending();
         } else if self.idle() && self.lifecycle.is_some() {
@@ -125,7 +180,7 @@ impl NativeHost {
             let input = self.input(display, controls)?;
             self.pending = self.game.step(&input)?.is_pending();
         }
-        self.commit(audio)
+        Ok(())
     }
 
     /// Whether a new input can be stepped without disturbing a load or restore.
@@ -185,8 +240,11 @@ impl NativeHost {
             self.hud_scene = Some(game.frame.scene.clone());
         }
         if !self.checkpoint_opened {
-            self.checkpoint =
-                NativeCheckpoint::open(&self.data_dir, game.project.manifest.save_id.as_deref())?;
+            let save_id = game.project.manifest.save_id.as_deref();
+            match NativeCheckpoint::open(&self.data_dir, save_id) {
+                Ok(checkpoint) => self.checkpoint = checkpoint,
+                Err(error) => self.environment(UNSAVED, "saves", &error),
+            }
             self.saved = self
                 .checkpoint
                 .as_mut()
@@ -200,19 +258,50 @@ impl NativeHost {
         if self.restoring {
             return Ok(false);
         }
-        if advanced
-            && let Some(payload) = &game.frame.checkpoint
-            && let Some(checkpoint) = &mut self.checkpoint
-        {
-            checkpoint.save(payload)?;
-        }
-        if advanced
-            && let Some(audio) = audio
-            && let Err(error) = native_audio::submit(audio, game)
-        {
-            eprintln!("Audio cue unavailable: {error}");
+        if advanced {
+            self.finish_tick(audio)?;
         }
         Ok(true)
+    }
+
+    fn finish_tick<A: AudioSink>(&mut self, audio: Option<&mut A>) -> Result<()> {
+        let Some(game) = self.game.session() else {
+            return Ok(());
+        };
+        let saved = match (&game.frame.checkpoint, &mut self.checkpoint) {
+            (Some(payload), Some(checkpoint)) => checkpoint.save(payload),
+            _ => Ok(()),
+        };
+        let mut played = Ok(());
+        let mut dropped = false;
+        let mut stopped = None;
+        if let Some(audio) = audio {
+            played = native_audio::submit(audio, game);
+            dropped = audio.take_dropped() > 0;
+            stopped = audio.take_failure();
+        }
+        let hud = self.hud_check.check(game);
+        if let Err(error) = saved {
+            self.environment(UNSAVED, "saves", &error);
+        }
+        if let Err(error) = played {
+            let defect = error.downcast_ref::<Defect>();
+            if defect.is_some_and(|defect| defect.code == Defect::POOL) {
+                dropped = true;
+            } else {
+                self.environment(SILENT, "audio", &error);
+            }
+        }
+        if let Some(error) = stopped {
+            self.environment(SILENT, "audio", &anyhow::anyhow!(error));
+        }
+        if dropped {
+            self.game.pool_overflow(Pool::Audio);
+        }
+        if std::mem::take(&mut self.dropped_pointers) {
+            self.game.pool_overflow(Pool::Input);
+        }
+        hud.and_then(|()| self.game.check_pools())
     }
 
     fn step_lifecycle(&mut self, viewport: Option<Viewport>) -> Result<()> {
@@ -288,7 +377,7 @@ impl NativeHost {
                 }
                 PointerPhase::Move => {}
             }
-            queue(&mut self.pointers, pointer);
+            self.dropped_pointers |= !queue(&mut self.pointers, pointer);
         }
     }
 
@@ -340,7 +429,8 @@ fn calendar() -> Option<i64> {
 
 /// A tick consumes one event, so keep only the latest position of each moving
 /// contact. A release is always queued, or the game would keep the contact held.
-fn queue(pointers: &mut VecDeque<Pointer>, pointer: Pointer) {
+/// Returns whether the event was kept.
+fn queue(pointers: &mut VecDeque<Pointer>, pointer: Pointer) -> bool {
     if matches!(pointer.phase, PointerPhase::Move)
         && let Some(last) = pointers.iter_mut().rev().find(|last| last.id == pointer.id)
         && matches!(last.phase, PointerPhase::Move)
@@ -350,7 +440,10 @@ fn queue(pointers: &mut VecDeque<Pointer>, pointer: Pointer) {
         || matches!(pointer.phase, PointerPhase::Up | PointerPhase::Cancel)
     {
         pointers.push_back(pointer);
+    } else {
+        return false;
     }
+    true
 }
 
 #[cfg(test)]
@@ -387,6 +480,10 @@ fn update(state, event) {
     };
 
     fn host(data: &std::path::Path) -> Result<NativeHost> {
+        host_with(data, SCRIPT, BuildMode::Development)
+    }
+
+    fn host_with(data: &std::path::Path, script: &str, mode: BuildMode) -> Result<NativeHost> {
         let files = BTreeMap::from([
             (
                 "game.toml",
@@ -404,7 +501,7 @@ room = "room.json"
                 "room.json",
                 r#"{"version":1,"id":"room","script":"room.rhai"}"#,
             ),
-            ("room.rhai", SCRIPT),
+            ("room.rhai", script),
         ]);
         let project = Project::read(|path| Ok(files[path].as_bytes().to_vec()))?;
         let hashes: BTreeMap<_, _> = files
@@ -418,7 +515,7 @@ room = "room.json"
             .map(|(path, bytes)| (*project.source_hash(path).as_bytes(), bytes.clone()))
             .collect();
         let game = BundlePlayer::open(&index, 1, move |hash| Ok(blobs[hash.as_bytes()].clone()))?;
-        Ok(NativeHost::new(game, data.to_owned()))
+        Ok(NativeHost::new(game, data.to_owned(), mode))
     }
 
     fn advance(host: &mut NativeHost, now: Instant) -> Result<bool> {
@@ -514,5 +611,82 @@ room = "room.json"
         queue(&mut pointers, event(2, PointerPhase::Up, 5.));
         let last = pointers.back().unwrap();
         assert!(last.id == 2 && matches!(last.phase, PointerPhase::Up));
+    }
+
+    /// Accepts every sound and drops it later, like a full device mixer.
+    struct FullMixer;
+
+    impl AudioSink for FullMixer {
+        fn play_wav(&mut self, _: &[u8], _: f32, _: f32) -> Result<()> {
+            Ok(())
+        }
+        fn play_wav_with_pitch(&mut self, _: &[u8], _: f32, _: f32, _: f32) -> Result<()> {
+            Ok(())
+        }
+        fn play_spatial_wav(&mut self, _: &[u8], _: &rgine_runtime::SpatialVoice) -> Result<()> {
+            Ok(())
+        }
+        fn sync_spatial_voices(&mut self, _: &[rgine_runtime::SpatialVoice]) -> Result<()> {
+            Ok(())
+        }
+        fn take_dropped(&mut self) -> usize {
+            1
+        }
+    }
+
+    #[test]
+    fn dropped_sounds_stop_development_and_are_counted_in_release() -> Result<()> {
+        for mode in [BuildMode::Development, BuildMode::Release] {
+            let data = tempfile::tempdir()?;
+            let mut host = host_with(data.path(), SCRIPT, mode)?;
+            let now = host.next_tick();
+            let result = host.advance(now, DISPLAY, Some(&mut FullMixer), |_, _| Ok(()));
+            match mode {
+                BuildMode::Development => {
+                    let error = result.unwrap_err();
+                    assert_eq!(rgine_runtime::error_code(&error), Defect::POOL);
+                    assert!(error.to_string().contains("audio pool is full"));
+                }
+                BuildMode::Release => assert!(result?),
+            }
+            let log = host.session().unwrap().log();
+            assert!(log.records().any(|record| record.source == "audio"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_rejected_save_is_kept_and_play_continues() -> Result<()> {
+        let data = tempfile::tempdir()?;
+        let mut first = host(data.path())?;
+        let start = first.next_tick();
+        for tick in 0..=5 {
+            advance(&mut first, start + TICK * tick)?;
+        }
+        first.suspend(None::<&mut AudioMixer>)?;
+        drop(first);
+
+        let picky = SCRIPT.replace(
+            "state.restored = event.input.saved.ticks;",
+            "throw \"unknown save version\";",
+        );
+        for mode in [BuildMode::Development, BuildMode::Release] {
+            let mut host = host_with(data.path(), &picky, mode)?;
+            let start = host.next_tick();
+            assert!(!advance(&mut host, start)?);
+            let restored = advance(&mut host, start + TICK);
+            assert_eq!(restored.is_err(), mode == BuildMode::Development);
+            assert_eq!(host.notice(), Some(UNSAVED));
+            assert!(advance(&mut host, start + TICK * 2)?);
+            assert_eq!(state(&host, "ticks"), 1);
+            host.suspend(None::<&mut AudioMixer>)?;
+        }
+
+        let mut last = host(data.path())?;
+        let start = last.next_tick();
+        advance(&mut last, start)?;
+        advance(&mut last, start + TICK)?;
+        assert_eq!(state(&last, "restored"), 5);
+        Ok(())
     }
 }

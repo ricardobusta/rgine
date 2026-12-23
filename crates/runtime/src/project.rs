@@ -376,7 +376,7 @@ type BlobReader = Box<dyn Fn(blake3::Hash) -> Result<Arc<[u8]>>>;
 
 /// Metadata emitted after a full authoring-time validation. Players can compile
 /// all scene logic without fetching inactive meshes, atlases, sounds or HUDs.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct StreamIndex {
     pub files: BTreeMap<String, String>,
     #[serde(

@@ -66,3 +66,5 @@ quick m2_12_local_lights
 quick m2_12_sprite_lighting
 quick m2_12_cpu_particles
 web m2_12_cpu_particle_rendering
+native-linux m2_21_linux_development_errors
+native-linux m2_22_linux_release_errors

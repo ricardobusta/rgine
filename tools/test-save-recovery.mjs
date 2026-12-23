@@ -69,6 +69,10 @@ async function exercise(page, mode, failure) {
     await page.goto(base + "/?backend=" + mode);
     await canvas.waitFor();
     assert.equal(await canvas.getAttribute("data-backend"), mode === "webgl2" ? "Gl" : "BrowserWebGpu");
+    if (failure === "rejected") {
+        // A script that fails on a save is a defect. Play continues without it.
+        await page.locator('#rgine-error button[data-error="resume"]').click();
+    }
     await openSample(page, 3);
     await score.filter({hasText:"0 / 5"}).waitFor();
     if (failure === "concurrent") {

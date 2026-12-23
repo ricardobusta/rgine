@@ -2,7 +2,8 @@ use anyhow::{Context, Result, ensure};
 use rgine_render::{
     DesktopSurface,
     native_checkpoint::NativeCheckpoint,
-    native_host::{Display, NativeHost},
+    native_failure::{Choice, NativeGame, catch, copy_text, system_dialog},
+    native_host::{Display, SILENT},
     native_input::NativeBindings,
 };
 use rgine_runtime::{
@@ -21,7 +22,7 @@ use std::{
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalPosition},
-    event::{DeviceEvent, ElementState, MouseButton, WindowEvent},
+    event::{DeviceEvent, ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{Key, KeyCode, PhysicalKey},
     window::{CursorGrabMode, Window, WindowId},
@@ -56,6 +57,7 @@ struct Package {
 }
 
 pub fn run() -> Result<()> {
+    rgine_runtime::install_panic_hook();
     let mut args = std::env::args().skip(1);
     let mode = args.next();
     let count: u32 = if mode.is_some() {
@@ -108,19 +110,24 @@ pub fn run() -> Result<()> {
         } else {
             "../share/rgine"
         });
-    let package: Package = serde_json::from_slice(&fs::read(resources.join("project.json"))?)?;
-    let game = BundlePlayer::open(&package.index, 42, move |hash| {
-        let file = resources.join(hash.to_hex().as_str());
-        ensure!(
-            file.symlink_metadata()?.is_file(),
-            "expected a regular packed resource"
-        );
-        Ok(fs::read(file)?.into())
-    })?;
+    let document = fs::read(resources.join("project.json"))?;
+    let package: Package = serde_json::from_slice(&document)?;
+    let index = package.index.clone();
+    let open = move || {
+        let resources = resources.clone();
+        BundlePlayer::open(&index, 42, move |hash| {
+            let file = resources.join(hash.to_hex().as_str());
+            ensure!(
+                file.symlink_metadata()?.is_file(),
+                "expected a regular packed resource"
+            );
+            Ok(fs::read(file)?.into())
+        })
+    };
     if mode.as_deref() == Some("--probe-ticks") {
         return probe(
             &package,
-            game,
+            open()?,
             count,
             &data_dir,
             &held_keys.unwrap_or_default(),
@@ -131,10 +138,34 @@ pub fn run() -> Result<()> {
         mode.is_none() || mode.as_deref() == Some("--window-frames"),
         "unknown player argument"
     );
+    let name = package.name.clone();
+    let result = catch(|| play(package, &document, data_dir, open, count, hud_tap));
+    // The error window handles failures while a game runs. Without one, a
+    // closed window would be the only sign that the start failed.
+    if let Err(error) = &result
+        && count == 0
+        && !error.is::<ReportedErrors>()
+    {
+        system_dialog(&name, &format!("{error:#}"));
+    }
+    result
+}
+
+fn play(
+    package: Package,
+    document: &[u8],
+    data_dir: PathBuf,
+    open: impl Fn() -> Result<BundlePlayer> + 'static,
+    count: u32,
+    hud_tap: bool,
+) -> Result<()> {
     let event_loop = EventLoop::new()?;
+    // Smoke runs write no log and keep no crash marker.
+    let log_dir = (count == 0).then_some(data_dir.as_path());
+    let game = NativeGame::new(document, &package.name, &data_dir, log_dir, open)?;
     let mut app = Player {
         package,
-        host: NativeHost::new(game, data_dir),
+        game,
         surface: None,
         audio: None,
         bindings: None,
@@ -148,6 +179,10 @@ pub fn run() -> Result<()> {
         frame_limit: count,
         presented: 0,
         failure: None,
+        silent: false,
+        panic_tick: std::env::var("RGINE_PANIC_TICK")
+            .ok()
+            .and_then(|tick| tick.parse().ok()),
     };
     event_loop.run_app(&mut app)?;
     if let Some(error) = app.failure {
@@ -157,7 +192,7 @@ pub fn run() -> Result<()> {
         count == 0 || app.presented == count,
         "window closed before the smoke test completed"
     );
-    Ok(())
+    app.game.finish()
 }
 
 fn wait(game: &mut BundlePlayer, mut state: Poll<()>) -> Result<()> {
@@ -246,9 +281,19 @@ fn probe(
     Ok(())
 }
 
+/// The log and the error window already have the errors behind this one.
+#[derive(Debug)]
+struct ReportedErrors;
+
+impl std::fmt::Display for ReportedErrors {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("the game stopped after a reported error")
+    }
+}
+
 struct Player {
     package: Package,
-    host: NativeHost,
+    game: NativeGame,
     surface: Option<DesktopSurface>,
     audio: Option<AudioOutput>,
     bindings: Option<NativeBindings>,
@@ -262,6 +307,9 @@ struct Player {
     frame_limit: u32,
     presented: u32,
     failure: Option<anyhow::Error>,
+    silent: bool,
+    /// Panic once at this tick. Tests use it to check the error window.
+    panic_tick: Option<u64>,
 }
 
 fn display(surface: &DesktopSurface) -> Display {
@@ -278,7 +326,7 @@ fn display(surface: &DesktopSurface) -> Display {
 
 impl Player {
     fn queue_pointer(&mut self, phase: PointerPhase) {
-        self.host.queue_pointer(Pointer {
+        self.game.host.queue_pointer(Pointer {
             id: 1,
             phase,
             x: self.cursor.x as f32,
@@ -287,7 +335,7 @@ impl Player {
     }
 
     fn action(&mut self, action: &str) {
-        if self.host.session().is_some_and(|game| {
+        if self.game.host.session().is_some_and(|game| {
             game.project
                 .manifest
                 .actions
@@ -315,22 +363,29 @@ impl Player {
         }
     }
 
-    fn focus(&mut self, on: bool) -> Result<()> {
-        if on {
-            self.host.resume();
-            return Ok(());
-        }
+    fn clear_input(&mut self) {
         self.keys.clear();
         self.actions.clear();
         self.look = [0.; 2];
         self.capture(false);
-        self.host.suspend(self.audio.as_mut())
+    }
+
+    fn focus(&mut self, on: bool) -> Result<()> {
+        if on {
+            self.game.host.resume();
+            return Ok(());
+        }
+        self.clear_input();
+        self.game.host.suspend(self.audio.as_mut())
     }
 
     fn frame(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         let surface = self.surface.as_mut().context("missing window surface")?;
         let display = display(surface);
-        let ready = self.host.advance(
+        if self.game.failures.is_open() {
+            return self.game.draw_window(surface, display);
+        }
+        let ready = self.game.host.advance(
             Instant::now(),
             display,
             self.audio.as_mut(),
@@ -354,8 +409,19 @@ impl Player {
         if !ready {
             return Ok(());
         }
-        let placed = self.host.hud_layout(display)?;
-        let game = self.host.session().context("missing packaged session")?;
+        let placed = self.game.host.hud_layout(display)?;
+        let notice = self.game.host.notice().or(self.silent.then_some(SILENT));
+        let placed = self.game.failures.decorate(placed, display, notice)?;
+        let game = self
+            .game
+            .host
+            .session()
+            .context("missing packaged session")?;
+        self.game.failures.follow(game);
+        if self.panic_tick.is_some_and(|tick| game.frame.tick >= tick) {
+            self.panic_tick = None;
+            panic!("panic requested by RGINE_PANIC_TICK");
+        }
         if surface.draw_with_hud(game, placed.as_ref())? {
             self.presented = self.presented.saturating_add(1);
         }
@@ -368,7 +434,7 @@ impl Player {
             let x = button.rect.x + button.rect.width / 2.;
             let y = button.rect.y + button.rect.height / 2.;
             for phase in [PointerPhase::Down, PointerPhase::Up] {
-                self.host.queue_pointer(Pointer { id: 2, phase, x, y });
+                self.game.host.queue_pointer(Pointer { id: 2, phase, x, y });
             }
             return Ok(());
         }
@@ -404,7 +470,63 @@ impl Player {
         Ok(())
     }
 
+    /// Show a failure in the error window. Play stops until it is dismissed.
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: anyhow::Error) {
+        if self.frame_limit != 0 {
+            return self.stop(event_loop, error);
+        }
+        self.clear_input();
+        if let Err(error) = self.game.fail(error, &mut self.surface) {
+            return self.stop_with_dialog(event_loop, error);
+        }
+        match &self.surface {
+            Some(surface) => surface.window().request_redraw(),
+            None => {
+                let error = anyhow::anyhow!("the game has no window");
+                self.stop_with_dialog(event_loop, error);
+            }
+        }
+    }
+
+    fn stop_with_dialog(&mut self, event_loop: &ActiveEventLoop, error: anyhow::Error) {
+        self.game.show_system_dialog(&error);
+        self.stop(event_loop, error.context(ReportedErrors));
+    }
+
+    fn choose(&mut self, event_loop: &ActiveEventLoop, choice: Option<Choice>) {
+        match choice {
+            None => {}
+            Some(Choice::Resume) => self.game.failures.close(),
+            Some(Choice::Copy) => self.game.failures.copy(copy_text),
+            Some(Choice::Quit) => {
+                self.game.failures.close();
+                self.quit(event_loop);
+            }
+            Some(Choice::Restart) => {
+                if let Some(audio) = &mut self.audio {
+                    let _ = audio.clear();
+                }
+                self.bindings = None;
+                if let Err(error) = catch(|| self.game.restart()) {
+                    self.fail(event_loop, error);
+                }
+            }
+        }
+        if let Some(surface) = &self.surface {
+            surface.window().request_redraw();
+        }
+    }
+
+    fn quit(&mut self, event_loop: &ActiveEventLoop) {
+        if cfg!(target_os = "ios") {
+            // UIKit does not return from its main loop.
+            let failed = self.game.finish().is_err();
+            std::process::exit(failed.into());
+        }
+        event_loop.exit();
+    }
+
+    fn stop(&mut self, event_loop: &ActiveEventLoop, error: anyhow::Error) {
         if cfg!(target_os = "ios") {
             eprintln!("iOS player failed: {error:#}");
             event_loop.set_control_flow(ControlFlow::Wait);
@@ -414,9 +536,57 @@ impl Player {
     }
 }
 
+impl Player {
+    /// The error window owns the input while it is open.
+    fn window_input(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
+        let Some(display) = self.surface.as_ref().map(display) else {
+            return;
+        };
+        let failures = &mut self.game.failures;
+        let choice = match event {
+            WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
+                match event.physical_key {
+                    PhysicalKey::Code(code) if !event.repeat || code != KeyCode::Enter => {
+                        failures.key(&format!("{code:?}"))
+                    }
+                    _ => None,
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                failures.scroll(match delta {
+                    MouseScrollDelta::LineDelta(_, y) => -(y * 3.) as isize,
+                    MouseScrollDelta::PixelDelta(at) => -(at.y / 18.) as isize,
+                });
+                None
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.cursor = position;
+                failures.pointer(display, None, position.x as f32, position.y as f32)
+            }
+            WindowEvent::MouseInput {
+                button: MouseButton::Left,
+                state,
+                ..
+            } => {
+                let [x, y] = [self.cursor.x as f32, self.cursor.y as f32];
+                failures.pointer(display, Some(state.is_pressed()), x, y)
+            }
+            WindowEvent::Touch(touch) => failures.touch(display, touch),
+            WindowEvent::Focused(true) => {
+                self.game.host.resume();
+                None
+            }
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => None,
+            _ => return,
+        };
+        self.choose(event_loop, choice);
+    }
+}
+
 impl ApplicationHandler for Player {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        self.host.resume();
+        self.game.failures.set_running(true);
+        self.game.host.resume();
         if self.surface.is_none() {
             let attributes = Window::default_attributes().with_title(&self.package.name);
             let attributes = if cfg!(target_os = "ios") {
@@ -429,9 +599,12 @@ impl ApplicationHandler for Player {
                 .map_err(anyhow::Error::from)
                 .and_then(|window| DesktopSurface::new(Arc::new(window)));
             match created {
-                Ok(surface) => self.surface = Some(surface),
+                Ok(surface) => {
+                    self.game.started(&surface);
+                    self.surface = Some(surface);
+                }
                 Err(error) => {
-                    self.fail(event_loop, error);
+                    self.stop_with_dialog(event_loop, error);
                     return;
                 }
             }
@@ -440,6 +613,7 @@ impl ApplicationHandler for Player {
                     Ok(audio) => Some(audio),
                     Err(error) => {
                         eprintln!("Audio output unavailable: {error}");
+                        self.silent = true;
                         None
                     }
                 };
@@ -449,19 +623,21 @@ impl ApplicationHandler for Player {
 
     // iOS stops scheduling frames once the app leaves the foreground.
     fn suspended(&mut self, event_loop: &ActiveEventLoop) {
-        if let Err(error) = self.focus(false) {
+        if let Err(error) = catch(|| self.focus(false)) {
             self.fail(event_loop, error);
         }
+        self.game.failures.set_running(false);
     }
 
     // The game's last chance to save, whether the window or the system closes it.
     fn exiting(&mut self, _: &ActiveEventLoop) {
         if self.frame_limit == 0
             && self.failure.is_none()
-            && let Err(error) = self.focus(false)
+            && let Err(error) = catch(|| self.focus(false))
         {
-            eprintln!("Could not save on exit: {error:#}");
-            self.failure = Some(error);
+            // The log keeps the reason why the last save is missing.
+            let error = error.context("The game could not save on exit");
+            self.game.failures.report(&error, None, false);
         }
     }
 
@@ -475,18 +651,24 @@ impl ApplicationHandler for Player {
         }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::RedrawRequested => {
+                if let Err(error) = catch(|| self.frame(event_loop)) {
+                    if self.game.failures.is_open() {
+                        // The window itself could not be drawn.
+                        self.stop_with_dialog(event_loop, error);
+                    } else {
+                        self.fail(event_loop, error);
+                    }
+                }
+            }
+            event if self.game.failures.is_open() => self.window_input(event_loop, event),
             WindowEvent::Focused(on) => {
                 if let Err(error) = self.focus(on) {
                     self.fail(event_loop, error);
                 }
             }
             #[cfg(target_os = "ios")]
-            WindowEvent::Touch(touch) => self.host.queue_touch(touch),
-            WindowEvent::RedrawRequested => {
-                if let Err(error) = self.frame(event_loop) {
-                    self.fail(event_loop, error);
-                }
-            }
+            WindowEvent::Touch(touch) => self.game.host.queue_touch(touch),
             WindowEvent::CursorMoved { position, .. } if !self.captured => {
                 self.cursor = position;
                 self.queue_pointer(PointerPhase::Move);
@@ -563,14 +745,22 @@ impl ApplicationHandler for Player {
         if self.failure.is_some() {
             return;
         }
+        if self.game.failures.is_open() {
+            // The window redraws after input only.
+            event_loop.set_control_flow(ControlFlow::Wait);
+            return;
+        }
         let now = Instant::now();
-        if now >= self.host.next_tick()
+        if now >= self.game.host.next_tick()
             && let Some(surface) = &self.surface
         {
             surface.window().request_redraw();
         }
         event_loop.set_control_flow(ControlFlow::WaitUntil(
-            self.host.next_tick().max(now + Duration::from_millis(1)),
+            self.game
+                .host
+                .next_tick()
+                .max(now + Duration::from_millis(1)),
         ));
     }
 }

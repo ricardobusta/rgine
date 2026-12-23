@@ -11,8 +11,8 @@ crate-type = ["rlib","cdylib"]
 [features]
 physics-2d = ["rgine-runtime/physics-2d"]
 physics-3d = ["rgine-runtime/physics-3d"]
-desktop-player = ["dep:winit", "rgine-runtime/audio-device"]
-android-player = ["dep:winit", "rgine-runtime/audio-device"]
+desktop-player = ["dep:winit", "dep:objc2-foundation", "dep:objc2-ui-kit", "rgine-runtime/audio-device"]
+android-player = ["dep:winit", "dep:jni", "rgine-runtime/audio-device"]
 scene-inspector = ["rgine-runtime/scene-inspector"]
 
 [[bin]]
@@ -44,6 +44,12 @@ serde_json.workspace = true
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { version = "0.30", default-features = false, features = ["rwh_06", "android-native-activity"], optional = true }
 serde_json.workspace = true
+jni = { version = "0.22", optional = true }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+# These match the versions that winit uses.
+objc2-foundation = { version = "0.2.2", default-features = false, features = ["std", "NSString"], optional = true }
+objc2-ui-kit = { version = "0.2.2", default-features = false, features = ["std", "UIPasteboard"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "=0.2.130"

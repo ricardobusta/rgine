@@ -7,6 +7,15 @@ pub trait AudioSink {
     fn play_wav_with_pitch(&mut self, bytes: &[u8], gain: f32, pan: f32, pitch: f32) -> Result<()>;
     fn play_spatial_wav(&mut self, bytes: &[u8], voice: &SpatialVoice) -> Result<()>;
     fn sync_spatial_voices(&mut self, voices: &[SpatialVoice]) -> Result<()>;
+
+    /// Voices dropped after their submission succeeded.
+    fn take_dropped(&mut self) -> usize {
+        0
+    }
+
+    fn take_failure(&mut self) -> Option<String> {
+        None
+    }
 }
 
 impl AudioSink for AudioMixer {
@@ -42,6 +51,14 @@ impl AudioSink for AudioOutput {
 
     fn sync_spatial_voices(&mut self, voices: &[SpatialVoice]) -> Result<()> {
         AudioOutput::sync_spatial_voices(self, voices)
+    }
+
+    fn take_dropped(&mut self) -> usize {
+        AudioOutput::take_dropped(self)
+    }
+
+    fn take_failure(&mut self) -> Option<String> {
+        AudioOutput::take_failure(self)
     }
 }
 

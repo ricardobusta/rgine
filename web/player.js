@@ -201,7 +201,7 @@ async function start() {
             });
         }
     }
-    let saves, checkpointWritable = false;
+    let saves, checkpointWritable = false, restoreError;
     function saveError(error) {
         console.warn("Browser save storage unavailable", error);
         canvas.dataset.save = "unavailable";
@@ -252,7 +252,11 @@ async function start() {
             if (payload !== undefined) {
                 await saveCheckpoint(JSON.parse(game.snapshot()).checkpoint);
             }
-        } catch (error) { saveError(error); }
+        } catch (error) {
+            saveError(error);
+            // Storage may be denied, but a script that fails on a save is a defect.
+            if (verbose && error.code) restoreError = error;
+        }
     }
     canvas.dataset.backend = game.backend();
     status.hidden = true;
@@ -660,6 +664,7 @@ async function start() {
         resize();
         canvas.focus();
     };
+    if (restoreError) fail(restoreError);
 
     let meter;
     async function draw(now) {

@@ -1,6 +1,6 @@
 //! Device-independent native PCM mixing. Decode and enqueue away from the
 //! output callback, then fill caller-owned interleaved stereo blocks.
-use crate::{SpatialVoice, spatial_audio::stereo_gains};
+use crate::{Defect, SpatialVoice, spatial_audio::stereo_gains};
 #[cfg(feature = "audio-device")]
 use anyhow::Context;
 use anyhow::{Result, ensure};
@@ -22,6 +22,11 @@ struct Voice {
 }
 
 const MAX_SPATIAL_MIXES: usize = 32;
+
+/// The host reports a sound that a full mixer or queue dropped.
+fn full(message: &str) -> anyhow::Error {
+    Defect::new(Defect::POOL, message).into()
+}
 
 #[derive(Clone, Copy, Default)]
 struct SpatialMix {
@@ -112,10 +117,9 @@ impl AudioMixer {
         mono: bool,
         spatial_id: Option<u64>,
     ) -> Result<()> {
-        ensure!(
-            self.voices.len() < self.max_voices,
-            "audio voice limit reached"
-        );
+        if self.voices.len() >= self.max_voices {
+            return Err(full("audio voice limit reached"));
+        }
         ensure!(
             gain.is_finite() && (0.0..=4.0).contains(&gain),
             "invalid audio gain"
@@ -149,10 +153,9 @@ impl AudioMixer {
             .iter()
             .map(|voice| voice.samples.len() * 8)
             .sum::<usize>();
-        ensure!(
-            resident.saturating_add(samples.len() * 8) <= self.max_decoded_bytes,
-            "audio memory limit reached"
-        );
+        if resident.saturating_add(samples.len() * 8) > self.max_decoded_bytes {
+            return Err(full("audio memory limit reached"));
+        }
         let [left, right] = stereo_gains(gain, pan);
         self.voices.push(Voice {
             samples,
@@ -245,6 +248,8 @@ pub struct AudioOutput {
     decoded_bytes: Arc<AtomicUsize>,
     master_gain: Arc<std::sync::atomic::AtomicU32>,
     rate: u32,
+    dropped: Arc<AtomicUsize>,
+    failure: Arc<std::sync::Mutex<Option<String>>>,
     _stream: cpal::Stream,
 }
 
@@ -278,7 +283,14 @@ impl AudioOutput {
         let (sender, receiver) = mpsc::sync_channel::<DeviceCommand>(128);
         let decoded_bytes = Arc::new(AtomicUsize::new(0));
         let master_gain = Arc::new(std::sync::atomic::AtomicU32::new(1.0f32.to_bits()));
-        let error = |error| eprintln!("Rgine audio output failed: {error}");
+        let dropped = Arc::new(AtomicUsize::new(0));
+        let failure = Arc::new(std::sync::Mutex::new(None));
+        let failed = failure.clone();
+        let error = move |error: cpal::Error| {
+            if let Ok(mut failed) = failed.lock() {
+                *failed = Some(error.to_string());
+            }
+        };
         let stream = match format {
             cpal::SampleFormat::F32 => device.build_output_stream(
                 config,
@@ -288,6 +300,7 @@ impl AudioOutput {
                     channels,
                     max_voices,
                     decoded_bytes.clone(),
+                    dropped.clone(),
                     master_gain.clone(),
                 )?,
                 error,
@@ -301,6 +314,7 @@ impl AudioOutput {
                     channels,
                     max_voices,
                     decoded_bytes.clone(),
+                    dropped.clone(),
                     master_gain.clone(),
                 )?,
                 error,
@@ -314,6 +328,7 @@ impl AudioOutput {
                     channels,
                     max_voices,
                     decoded_bytes.clone(),
+                    dropped.clone(),
                     master_gain.clone(),
                 )?,
                 error,
@@ -327,8 +342,20 @@ impl AudioOutput {
             decoded_bytes,
             master_gain,
             rate,
+            dropped,
+            failure,
             _stream: stream,
         })
+    }
+
+    /// Voices that the output callback dropped since the last call.
+    pub fn take_dropped(&self) -> usize {
+        self.dropped.swap(0, Ordering::AcqRel)
+    }
+
+    /// The latest device failure, such as an unplugged output.
+    pub fn take_failure(&self) -> Option<String> {
+        self.failure.lock().ok()?.take()
     }
 
     /// Decodes and sends a voice. Returns an error if the handoff queue is full.
@@ -351,11 +378,9 @@ impl AudioOutput {
         let (mixes, len) = spatial_mixes(voices)?;
         self.sender
             .try_send(DeviceCommand::SyncSpatial(mixes, len))
-            .map_err(|error| {
-                anyhow::anyhow!(match error {
-                    TrySendError::Full(_) => "audio command queue is full",
-                    TrySendError::Disconnected(_) => "audio output stopped",
-                })
+            .map_err(|error| match error {
+                TrySendError::Full(_) => full("audio command queue is full"),
+                TrySendError::Disconnected(_) => anyhow::anyhow!("audio output stopped"),
             })
     }
 
@@ -391,7 +416,7 @@ impl AudioOutput {
                 .checked_add(bytes)
                 .filter(|next| *next <= 128 * 1024 * 1024)
             else {
-                anyhow::bail!("audio memory limit reached");
+                return Err(full("audio memory limit reached"));
             };
             match self.decoded_bytes.compare_exchange_weak(
                 used,
@@ -417,7 +442,7 @@ impl AudioOutput {
             Err(TrySendError::Full(DeviceCommand::Play(voice))) => {
                 self.decoded_bytes
                     .fetch_sub(voice.samples.len() * 8, Ordering::AcqRel);
-                anyhow::bail!("audio command queue is full")
+                Err(full("audio command queue is full"))
             }
             Err(TrySendError::Disconnected(DeviceCommand::Play(voice))) => {
                 self.decoded_bytes
@@ -452,6 +477,7 @@ impl AudioOutput {
 fn apply_device_command(
     mixer: &mut AudioMixer,
     decoded_bytes: &AtomicUsize,
+    dropped: &AtomicUsize,
     command: DeviceCommand,
 ) {
     match command {
@@ -467,6 +493,7 @@ fn apply_device_command(
                 mixer.voices.push(voice);
             } else {
                 decoded_bytes.fetch_sub(voice.samples.len() * 8, Ordering::AcqRel);
+                dropped.fetch_add(1, Ordering::AcqRel);
             }
         }
         DeviceCommand::SyncSpatial(mixes, len) => {
@@ -492,6 +519,7 @@ fn callback<T>(
     channels: usize,
     max_voices: usize,
     decoded_bytes: Arc<AtomicUsize>,
+    dropped: Arc<AtomicUsize>,
     master_gain: Arc<std::sync::atomic::AtomicU32>,
 ) -> Result<impl FnMut(&mut [T], &cpal::OutputCallbackInfo) + Send + 'static>
 where
@@ -504,7 +532,7 @@ where
             let Ok(command) = receiver.try_recv() else {
                 break;
             };
-            apply_device_command(&mut mixer, &decoded_bytes, command);
+            apply_device_command(&mut mixer, &decoded_bytes, &dropped, command);
         }
         mixer.master_gain = f32::from_bits(master_gain.load(Ordering::Acquire));
         let frames = output.len() / channels;
@@ -782,7 +810,8 @@ mod tests {
     #[test]
     fn device_spatial_sync_releases_only_retired_voice_bytes() -> Result<()> {
         let mut mixer = AudioMixer::new(16_000, 2)?;
-        let decoded = AtomicUsize::new(160);
+        let decoded = AtomicUsize::new(240);
+        let dropped = AtomicUsize::new(0);
         let voice = |spatial_id| Voice {
             samples: vec![[0.5; 2]; 10],
             cursor: 0.,
@@ -791,21 +820,45 @@ mod tests {
             right: 0.5,
             spatial_id,
         };
-        apply_device_command(&mut mixer, &decoded, DeviceCommand::Play(voice(Some(1))));
-        apply_device_command(&mut mixer, &decoded, DeviceCommand::Play(voice(None)));
+        apply_device_command(
+            &mut mixer,
+            &decoded,
+            &dropped,
+            DeviceCommand::Play(voice(Some(1))),
+        );
+        for _ in 0..2 {
+            apply_device_command(
+                &mut mixer,
+                &decoded,
+                &dropped,
+                DeviceCommand::Play(voice(None)),
+            );
+        }
         assert_eq!(mixer.active_voices(), 2);
+        assert_eq!(dropped.load(Ordering::Acquire), 1);
+        assert_eq!(decoded.load(Ordering::Acquire), 160);
         let mut mixes = [SpatialMix::default(); MAX_SPATIAL_MIXES];
         mixes[0] = SpatialMix {
             id: 1,
             left: 0.5,
             right: 0.,
         };
-        apply_device_command(&mut mixer, &decoded, DeviceCommand::SyncSpatial(mixes, 1));
+        apply_device_command(
+            &mut mixer,
+            &decoded,
+            &dropped,
+            DeviceCommand::SyncSpatial(mixes, 1),
+        );
         assert_eq!([mixer.voices[0].left, mixer.voices[0].right], [0.5, 0.]);
-        apply_device_command(&mut mixer, &decoded, DeviceCommand::SyncSpatial(mixes, 0));
+        apply_device_command(
+            &mut mixer,
+            &decoded,
+            &dropped,
+            DeviceCommand::SyncSpatial(mixes, 0),
+        );
         assert_eq!(mixer.active_voices(), 1);
         assert_eq!(decoded.load(Ordering::Acquire), 80);
-        apply_device_command(&mut mixer, &decoded, DeviceCommand::Clear);
+        apply_device_command(&mut mixer, &decoded, &dropped, DeviceCommand::Clear);
         assert_eq!(decoded.load(Ordering::Acquire), 0);
         Ok(())
     }

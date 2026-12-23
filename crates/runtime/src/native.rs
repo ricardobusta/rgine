@@ -1,7 +1,7 @@
 //! Pollable native bundle playback. Only immutable media crosses the worker boundary.
 use crate::{
-    AssetRequest, DecodeRequest, DecodedMedia, Input, LoggedError, Project, ReplayDriver, Scenario,
-    Session, Sources, StreamIndex, run_scenario,
+    AssetRequest, DecodeRequest, DecodedMedia, Defect, Input, LoggedError, Project, ReplayDriver,
+    Scenario, Session, Sources, StreamIndex, run_scenario,
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
@@ -179,6 +179,15 @@ impl BundlePlayer {
         self.game.check_pools()
     }
 
+    /// Report entries that the player itself dropped, such as native voices.
+    pub fn pool_overflow(&mut self, pool: crate::Pool) {
+        self.game.pool_overflow(pool);
+    }
+
+    pub fn write_log(&mut self, level: crate::Level, source: &str, message: &str) {
+        self.game.write_log(level, source, message);
+    }
+
     /// Release players record engine messages and skip script output.
     pub fn set_mode(&mut self, mode: crate::BuildMode) {
         self.game.set_mode(mode);
@@ -290,7 +299,9 @@ impl BundlePlayer {
         if let Some(pending) = &mut self.pending {
             pending.send(&self.worker)?;
             let (batch, elapsed) = match pending.reply.recv_timeout(timeout) {
-                Ok(result) => result?,
+                Ok(result) => {
+                    result.map_err(|error| Defect::new(Defect::ASSET, format!("{error:#}")))?
+                }
                 Err(RecvTimeoutError::Timeout) => return Ok(Poll::Pending),
                 Err(RecvTimeoutError::Disconnected) => bail!("asset worker stopped"),
             };

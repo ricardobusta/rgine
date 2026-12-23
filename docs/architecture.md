@@ -205,12 +205,7 @@ These choices can wait for the first online game:
 
 ### Failure handling
 
-[Development builds fail loudly and release builds fail gracefully](design.md#requirements). Browser games and live previews follow this section. Native players do not yet, and these paths hide or lose errors there:
-
-- Native players do not check HUD keys against scene state and do not report full pools.
-- They ignore undeclared actions. When their pointer queue is full they drop new presses and moves, and always keep releases.
-- Native audio failures print one line to standard error and play continues. The mixer drops voices beyond its limit without a report.
-- They have no log file, panic hook or error window. A fatal error prints to standard error and closes the game.
+[Development builds fail loudly and release builds fail gracefully](design.md#requirements). Browser games, live previews and the native players follow this section. macOS, Windows, iOS and Android share the Linux player's error handling, but its window has only been run on Linux.
 
 Classify each failure, then apply the build mode:
 
@@ -248,6 +243,10 @@ The first line of the copied text is the error code and message:
 | `RG-GRAPHICS` | Lost graphics device or a command that it rejected |
 | `RG-EDIT` | Rejected live edit |
 | `RG-ENGINE`, `RG-PAGE` | Any other engine or page error |
+
+Native players write a log for each game to `logs/` in their data folder, for example `~/Library/Application Support/Rgine/logs/` on macOS, `~/.local/share/rgine/logs/` on Linux and `%LOCALAPPDATA%\Rgine\logs\` on Windows. The file holds up to 1 MiB and the previous 1 MiB is kept beside it. The error window shows its path. In the native window Enter continues, R restarts, C copies, Q quits and the arrow keys scroll. Set `RGINE_PANIC_TICK=30` to make a desktop player panic at tick 30 and check the window on a new system. `--window-frames` and `--probe-ticks` runs open no window and fail immediately.
+
+A script that fails while it restores a save is a defect. The rejected save stays on disk, and play continues with a notice that new progress is not saved.
 
 Replays fail on a full pool that is not listed, like development play. A live preview copies script output and errors to its terminal and to `.rgine/logs/preview.log`, up to 1 MiB for each run.
 

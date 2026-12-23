@@ -32,6 +32,11 @@ mod mips;
 pub mod native_audio;
 #[cfg(any(feature = "desktop-player", feature = "android-player"))]
 pub mod native_checkpoint;
+#[cfg(all(
+    any(feature = "desktop-player", feature = "android-player"),
+    not(target_arch = "wasm32")
+))]
+pub mod native_failure;
 #[cfg(any(feature = "desktop-player", feature = "android-player"))]
 pub mod native_host;
 #[cfg(feature = "desktop-player")]

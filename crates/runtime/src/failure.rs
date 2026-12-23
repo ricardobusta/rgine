@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::{
     fmt::{self, Write as _},
-    sync::Mutex,
+    sync::{Mutex, Once},
 };
 
 /// Bounded queues that drop new work when they are full.
@@ -179,6 +179,11 @@ static LAST_PANIC: Mutex<Option<PanicRecord>> = Mutex::new(None);
 /// Keep the message, source location and stack of a panic on any thread. The
 /// default hook still prints it on native targets.
 pub fn install_panic_hook() {
+    static INSTALLED: Once = Once::new();
+    INSTALLED.call_once(add_panic_hook);
+}
+
+fn add_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let text = info
