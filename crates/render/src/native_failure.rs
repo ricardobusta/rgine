@@ -1085,6 +1085,24 @@ mod tests {
     }
 
     #[test]
+    fn a_release_error_copies_the_text_of_the_log() -> Result<()> {
+        let data = tempfile::tempdir()?;
+        let build = serde_json::from_str(r#"{"buildProfile":"release"}"#)?;
+        let mut failures = Failures::new(build, "Copy", Some(data.path()));
+        assert!(!failures.development());
+        failures.report(&anyhow::anyhow!("first line"), None, true);
+        let mut copied = String::new();
+        failures.copy(|text| {
+            copied = text.into();
+            Ok(())
+        });
+        let first = copied.lines().next().unwrap();
+        assert!(first.starts_with("RG-") && first.ends_with("first line"));
+        assert!(fs::read_to_string(failures.log_path().unwrap())?.contains(&copied));
+        Ok(())
+    }
+
+    #[test]
     fn log_files_rotate_and_offer_an_unfinished_run() -> Result<()> {
         let data = tempfile::tempdir()?;
         let (log, crashed) = LogFile::open(data.path(), "A/B")?;
