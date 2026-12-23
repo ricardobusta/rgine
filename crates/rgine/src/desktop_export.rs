@@ -7,6 +7,7 @@ use std::{
     fs,
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
+    process::Command,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -204,6 +205,9 @@ impl DesktopBuild<'_> {
         }
         export::seal_identity(&mut index, &program)?;
         fs::write(resources.join("project.json"), serde_json::to_vec(&index)?)?;
+        if target == DesktopTarget::Macos {
+            sign_macos_bundle(&resources)?;
+        }
         let entries = export::list_files(staging.path())?;
         let size = export::package_size(&entries)?;
         let limit = project
@@ -244,6 +248,34 @@ impl DesktopBuild<'_> {
         }
         Ok(report)
     }
+}
+
+fn sign_macos_bundle(resources: &Path) -> Result<()> {
+    let app = resources
+        .parent()
+        .and_then(Path::parent)
+        .context("macOS bundle has no application root")?;
+    let signed = Command::new("codesign")
+        .args(["--force", "--sign", "-", "--timestamp=none"])
+        .arg(app)
+        .output()
+        .context("run macOS ad hoc signing")?;
+    ensure!(
+        signed.status.success(),
+        "macOS ad hoc signing failed: {}",
+        String::from_utf8_lossy(&signed.stderr).trim()
+    );
+    let verified = Command::new("codesign")
+        .args(["--verify", "--deep", "--strict"])
+        .arg(app)
+        .output()
+        .context("verify macOS ad hoc signature")?;
+    ensure!(
+        verified.status.success(),
+        "macOS ad hoc signature verification failed: {}",
+        String::from_utf8_lossy(&verified.stderr).trim()
+    );
+    Ok(())
 }
 
 fn windows_architecture(path: &Path) -> Result<&'static str> {

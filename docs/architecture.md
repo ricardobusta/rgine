@@ -554,7 +554,10 @@ has been tested on any of these systems.
 
 Set `max_uncompressed_bytes` under the desktop target budget to cap the
 staged package size. Release export requires a clean pinned checkout and a matching player
-receipt. Developer ID signing, notarization, and an OS and architecture
+receipt. The macOS exporter signs the complete staged `.app` locally with an
+ad hoc signature after writing its resources, then verifies the seal before
+publishing. It uses no certificate or account. Developer ID signing,
+notarization, and an OS and architecture
 support matrix are separate release gates.
 
 ### Closed platforms

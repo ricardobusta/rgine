@@ -634,8 +634,13 @@ It runs the bundled executable for three ticks from a different working
 directory, then removes a required payload and checks the startup error.
 The local window smoke test ran the exported high-resolution scene for 12
 presented Metal frames on an Apple M3 Max. The probe checks startup and
-presentation. Input, audio, save persistence, and signing have separate
-acceptance gates.
+presentation. A gallery export opened through Finder on this Mac. Its original
+bundle failed `codesign --verify --deep --strict` because the executable
+signature did not seal the added resources. The exporter now signs the complete
+staged bundle ad hoc, before publication and package-size accounting. The
+`native-macos` acceptance case verifies the signature has no team ID and that
+changing a packaged resource invalidates it. Developer ID signing and
+notarization remain separate distribution gates.
 
 ## Linux desktop package
 

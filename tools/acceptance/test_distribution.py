@@ -829,6 +829,27 @@ greeting = "Pret"
         data = contents / "Resources"
         self.check_packaged_probe(report, executable, data)
 
+    def test_m2_1_macos_adhoc_signature(self):
+        """The complete exported bundle has a local signature sealing resources."""
+        self.assertEqual(sys.platform, "darwin", "run this case in the native-macos lane")
+        _, executable = self.check_native("macos", (bytes.fromhex("cffaedfe"), bytes.fromhex("cafebabe")))
+        app = executable.parents[2]
+        verified = subprocess.run(["codesign", "--verify", "--deep", "--strict", app],
+                                  capture_output=True, text=True)
+        self.assertEqual(verified.returncode, 0, verified.stderr)
+        signature = subprocess.run(["codesign", "--display", "--verbose=2", app],
+                                   capture_output=True, text=True, check=True).stderr
+        self.assertIn("Signature=adhoc", signature)
+        self.assertIn("TeamIdentifier=not set", signature)
+
+        resources = app / "Contents/Resources"
+        index = json.loads((resources / "project.json").read_text())
+        asset = resources / index["files"]["board.json"]
+        asset.write_bytes(asset.read_bytes() + b" ")
+        tampered = subprocess.run(["codesign", "--verify", "--deep", "--strict", app],
+                                  capture_output=True, text=True)
+        self.assertNotEqual(tampered.returncode, 0, "signature did not seal game resources")
+
     def test_m2_1_native_checkpoint(self):
         self.manifest = 'save_id = "acceptance.native"\n' + self.manifest
         self.script = '''

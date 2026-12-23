@@ -41,6 +41,7 @@ native-ios-sim m2_1_ios_installed_checkpoint
 quick m2_1_mobile_export_interfaces
 native-linux m2_1_linux
 native-macos m2_1_macos
+native-macos m2_1_macos_adhoc_signature
 native-macos m2_1_native_checkpoint
 native-macos m2_2_native_spatial_playback
 native-windows m2_1_windows
