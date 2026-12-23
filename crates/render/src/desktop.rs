@@ -335,6 +335,7 @@ impl DesktopSurface {
                 view,
                 hud,
                 [surface.width, surface.height],
+                game,
             )?;
         }
         Ok(commands)

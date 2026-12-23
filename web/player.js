@@ -15,7 +15,7 @@ safeProbe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;box-sizi
     "var(--rgine-safe-bottom) var(--rgine-safe-left)";
 document.body.append(safeProbe);
 const allowedTags = new Set("div section span button strong em br p h1 h2 h3 small label output style".split(" "));
-const allowedAttributes = new Set("style class data-action data-bind data-capture data-release data-visible data-move data-stick data-deadzone data-button data-look data-l10n data-locale data-presentation data-fake-reward data-safe-area aria-label aria-live role".split(" "));
+const allowedAttributes = new Set("style class data-action data-bind data-capture data-release data-visible data-move data-stick data-deadzone data-button data-look data-l10n data-locale data-presentation data-fake-reward data-safe-area data-image data-opacity data-reference data-shift aria-label aria-live role".split(" "));
 const fakeRewardStatuses = new Set(["accepted", "confirmed", "cancelled", "closed", "failed", "unavailable"]);
 
 function parseHud(bytes, actions, localization) {
@@ -572,6 +572,9 @@ async function start() {
                         canvas.setPointerCapture(event.pointerId);
                     }
                     if (route.action) action(route.action);
+                    if (route.capture && event.pointerType === "mouse") {
+                        canvas.requestPointerLock?.()?.catch(error => console.warn(error));
+                    }
                     return;
                 }
             }
@@ -628,9 +631,15 @@ async function start() {
             if (changedPresentation) resize();
             const layout = game.payload("ui-" + scene);
             hud.replaceChildren();
-            if (layout && !canvasHud) hud.append(parseHud(layout, project.actions, project.localization));
+            if (layout && !canvasHud) {
+                const content = parseHud(layout, project.actions, project.localization);
+                if (content.querySelector("[data-image],[data-opacity],[data-reference],[data-shift]")) {
+                    throw Error(`The HUD of ${scene} uses data-image, data-opacity, data-reference or data-shift with markup or CSS the engine canvas does not support`);
+                }
+                hud.append(content);
+            }
             localizeHud(hud, project.localization, selectedLocale);
-            if (hud.querySelector("[data-capture],[data-release]") && document.pointerLockElement === canvas) {
+            if ((hud.querySelector("[data-capture],[data-release]") || game.hud_captures()) && document.pointerLockElement === canvas) {
                 document.exitPointerLock();
             }
         }

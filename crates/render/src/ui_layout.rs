@@ -25,7 +25,29 @@ impl Length {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// The authored size a HUD is measured against. Lengths grow with the viewport.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reference {
+    /// Without a width, only the height sets the scale.
+    pub width: Option<f32>,
+    pub height: f32,
+}
+
+impl Reference {
+    fn scale(self, viewport: HudRect) -> f32 {
+        let height = viewport.height / self.height;
+        self.width
+            .map_or(height, |width| height.min(viewport.width / width))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shadow {
+    pub offset: [f32; 2],
+    pub color: [f32; 4],
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct HudStyle {
     pub safe_area: bool,
     /// Authored sRGB background, preserved for the native overlay pass.
@@ -33,6 +55,13 @@ pub struct HudStyle {
     pub color: Option<[f32; 4]>,
     pub font_size: Option<f32>,
     pub text_centered: bool,
+    /// Asset ID of a project TTF font.
+    pub font: Option<String>,
+    pub shadow: Option<Shadow>,
+    /// Bottom colour of a vertical text gradient.
+    pub color_end: Option<[f32; 4]>,
+    pub wrap: bool,
+    pub pixelated: bool,
     pub left: Option<Length>,
     pub right: Option<Length>,
     pub top: Option<Length>,
@@ -46,10 +75,18 @@ pub struct HudNode {
     pub id: String,
     pub style: HudStyle,
     pub action: Option<String>,
+    pub capture: bool,
     pub binding: Option<String>,
     pub message: Option<String>,
     pub visible: Option<String>,
     pub text: Option<String>,
+    /// Asset ID of a project PNG stretched over the node.
+    pub image: Option<String>,
+    /// State key of a number from 0 to 1 for the node and its descendants.
+    pub opacity: Option<String>,
+    /// State key of an `[x, y]` list that moves the node by authored pixels.
+    pub shift: Option<String>,
+    pub reference: Option<Reference>,
     pub children: Vec<Self>,
 }
 
@@ -59,10 +96,15 @@ impl HudNode {
             id: id.into(),
             style,
             action: None,
+            capture: false,
             binding: None,
             message: None,
             visible: None,
             text: None,
+            image: None,
+            opacity: None,
+            shift: None,
+            reference: None,
             children: Vec::new(),
         }
     }
@@ -96,16 +138,28 @@ impl HudRect {
     }
 }
 
+/// Colours for consecutive character counts of a text.
+pub type Runs = Vec<(usize, [f32; 4])>;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlacedHudNode {
     pub id: String,
     pub rect: HudRect,
     pub action: Option<String>,
+    pub capture: bool,
     pub background: Option<[f32; 4]>,
     pub color: Option<[f32; 4]>,
     pub font_size: Option<f32>,
     pub text_centered: bool,
     pub text: Option<String>,
+    pub runs: Runs,
+    pub font: Option<String>,
+    pub shadow: Option<Shadow>,
+    pub color_end: Option<[f32; 4]>,
+    pub wrap: bool,
+    pub image: Option<String>,
+    pub pixelated: bool,
+    pub opacity: f32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -138,6 +192,8 @@ pub struct HudPointerRouter {
 
 pub struct HudPointerRoute {
     pub pointer: Option<Pointer>,
+    /// The activated button also captures the mouse.
+    pub capture: bool,
     pub action: Option<String>,
 }
 
@@ -149,7 +205,7 @@ impl HudPointerRouter {
     /// Keep a HUD press out of world input and activate only its original node
     /// when the same pointer is released inside it.
     pub fn route(&mut self, layout: Option<&HudLayout>, pointer: Pointer) -> HudPointerRoute {
-        let mut action = None;
+        let (mut action, mut capture) = (None, false);
         let consumed = match pointer.phase {
             PointerPhase::Down => {
                 self.pressed.remove(&pointer.id);
@@ -169,10 +225,11 @@ impl HudPointerRouter {
             PointerPhase::Up | PointerPhase::Cancel => {
                 if let Some(id) = self.pressed.remove(&pointer.id) {
                     if matches!(pointer.phase, PointerPhase::Up) {
-                        action = layout
+                        let node = layout
                             .and_then(|layout| layout.nodes.iter().find(|node| node.id == id))
-                            .filter(|node| node.rect.contains(pointer.x, pointer.y))
-                            .and_then(|node| node.action.clone());
+                            .filter(|node| node.rect.contains(pointer.x, pointer.y));
+                        action = node.and_then(|node| node.action.clone());
+                        capture = node.is_some_and(|node| node.capture);
                     }
                     true
                 } else {
@@ -182,6 +239,7 @@ impl HudPointerRouter {
         };
         HudPointerRoute {
             pointer: (!consumed).then_some(pointer),
+            capture,
             action,
         }
     }
@@ -212,8 +270,8 @@ fn axis(
 }
 
 struct Placement<'a> {
+    full: HudRect,
     safe: HudRect,
-    scale: f32,
     state: Option<&'a Value>,
     catalog: Option<(&'a Locale, &'a Locale)>,
     seen: &'a mut BTreeSet<String>,
@@ -247,11 +305,35 @@ fn bound_text(value: Option<&Value>) -> String {
         .collect()
 }
 
+fn bound_shift(value: Option<&Value>) -> [f32; 2] {
+    let axis = |index| {
+        let value = value.and_then(|value| value.get(index)?.as_f64());
+        value.unwrap_or(0.).clamp(-8192., 8192.) as f32
+    };
+    [axis(0), axis(1)]
+}
+
+/// Read a list of `{text, color}` parts as one text with coloured runs.
+fn bound_runs(value: Option<&Value>) -> Option<(String, Runs)> {
+    let parts = value?.as_array()?;
+    let (mut text, mut runs, mut left) = (String::new(), Vec::new(), 1024);
+    for part in parts {
+        let words: String = part.get("text")?.as_str()?.chars().take(left).collect();
+        let color = crate::ui_html::css_color(part.get("color")?.as_str()?)?;
+        let count = words.chars().count();
+        left -= count;
+        text.push_str(&words);
+        runs.push((count, color));
+    }
+    (!parts.is_empty()).then_some((text, runs))
+}
+
 fn place(
     node: &HudNode,
     parent: HudRect,
     inside_safe: bool,
     depth: usize,
+    (scale, opacity): (f32, f32),
     context: &mut Placement<'_>,
 ) -> Result<()> {
     if let (Some(state), Some(key)) = (context.state, node.visible.as_deref())
@@ -271,6 +353,13 @@ fn place(
         !node.style.safe_area || !inside_safe,
         "nested safe-area container"
     );
+    let scale = node
+        .reference
+        .map_or(scale, |reference| reference.scale(context.full));
+    let shift = match (context.state, node.shift.as_deref()) {
+        (Some(state), Some(key)) => bound_shift(state.get(key)),
+        _ => [0.; 2],
+    };
     let rect = if node.style.safe_area {
         context.safe
     } else {
@@ -280,7 +369,7 @@ fn place(
             node.style.left,
             node.style.right,
             node.style.width,
-            context.scale,
+            scale,
         )?;
         let (y, height) = axis(
             parent.y,
@@ -288,16 +377,31 @@ fn place(
             node.style.top,
             node.style.bottom,
             node.style.height,
-            context.scale,
+            scale,
         )?;
         HudRect {
-            x,
-            y,
+            x: x + shift[0] * scale,
+            y: y + shift[1] * scale,
             width,
             height,
         }
     };
-    let text = if let (Some(state), Some(key)) = (context.state, node.binding.as_deref()) {
+    let opacity = match (context.state, node.opacity.as_deref()) {
+        (Some(state), Some(key)) => {
+            let value = state.get(key).and_then(Value::as_f64);
+            opacity * value.unwrap_or(1.).clamp(0., 1.) as f32
+        }
+        _ => opacity,
+    };
+    let rich = match (context.state, node.binding.as_deref()) {
+        (Some(state), Some(key)) => bound_runs(state.get(key)),
+        _ => None,
+    };
+    let mut runs = Vec::new();
+    let text = if let Some((value, colors)) = rich {
+        runs = colors;
+        (!value.is_empty()).then_some(value)
+    } else if let (Some(state), Some(key)) = (context.state, node.binding.as_deref()) {
         let value = bound_text(state.get(key));
         (!value.is_empty()).then_some(value)
     } else if let Some(key) = node.message.as_deref() {
@@ -317,13 +421,25 @@ fn place(
         id: node.id.clone(),
         rect,
         action: node.action.clone(),
+        capture: node.capture,
         background: node.style.background,
         color: node.style.color,
         font_size: text
             .as_ref()
-            .map(|_| node.style.font_size.unwrap_or(16.) * context.scale),
+            .map(|_| node.style.font_size.unwrap_or(16.) * scale),
         text_centered: node.style.text_centered,
         text,
+        runs,
+        font: node.style.font.clone(),
+        shadow: node.style.shadow.map(|shadow| Shadow {
+            offset: shadow.offset.map(|axis| axis * scale),
+            ..shadow
+        }),
+        color_end: node.style.color_end,
+        wrap: node.style.wrap,
+        image: node.image.clone(),
+        pixelated: node.style.pixelated,
+        opacity,
     });
     for child in &node.children {
         place(
@@ -331,6 +447,7 @@ fn place(
             rect,
             inside_safe || node.style.safe_area,
             depth + 1,
+            (scale, opacity),
             context,
         )?;
     }
@@ -410,15 +527,15 @@ fn layout_hud_inner(
     let mut output = HudLayout::default();
     let mut seen = BTreeSet::new();
     let mut context = Placement {
+        full,
         safe,
-        scale,
         state,
         catalog,
         seen: &mut seen,
         output: &mut output.nodes,
     };
     for node in nodes {
-        place(node, full, false, 0, &mut context)?;
+        place(node, full, false, 0, (scale, 1.), &mut context)?;
     }
     Ok(output)
 }

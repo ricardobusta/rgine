@@ -3,8 +3,8 @@
 //! Direct text is retained for the native compositor.
 
 use crate::ui_layout::{
-    HudLayout, HudNode, HudStyle, Length, layout_hud, layout_hud_localized, layout_hud_scaled,
-    layout_hud_state,
+    HudLayout, HudNode, HudStyle, Length, Reference, Shadow, layout_hud, layout_hud_localized,
+    layout_hud_scaled, layout_hud_state,
 };
 use anyhow::{Context, Result, ensure};
 use rgine_runtime::{Defect, Localization, Session, TextDirection, Viewport};
@@ -33,6 +33,10 @@ const ATTRIBUTES: &[&str] = &[
     "data-presentation",
     "data-fake-reward",
     "data-safe-area",
+    "data-image",
+    "data-opacity",
+    "data-reference",
+    "data-shift",
     "aria-label",
     "aria-live",
     "role",
@@ -85,7 +89,7 @@ impl HudDocument {
         fn collect(nodes: &[HudMarkupNode], keys: &mut Vec<(&'static str, String)>) {
             for node in nodes {
                 if let HudMarkupNode::Element(element) = node {
-                    for attribute in ["data-bind", "data-visible"] {
+                    for attribute in ["data-bind", "data-visible", "data-opacity", "data-shift"] {
                         if let Some(key) = element.attributes.get(attribute) {
                             keys.push((attribute, key.clone()));
                         }
@@ -97,6 +101,14 @@ impl HudDocument {
         let mut keys = Vec::new();
         collect(&self.children, &mut keys);
         keys
+    }
+
+    /// Whether any button captures the mouse.
+    pub fn captures(&self) -> bool {
+        fn any(nodes: &[HudNode]) -> bool {
+            nodes.iter().any(|node| node.capture || any(&node.children))
+        }
+        any(&self.nodes)
     }
 
     /// Resolve the compiled box styles into physical HUD rectangles.
@@ -195,23 +207,33 @@ impl HudDocument {
                             | "data-bind"
                             | "data-l10n"
                             | "data-visible"
+                            | "data-capture"
+                            | "data-image"
+                            | "data-opacity"
+                            | "data-reference"
+                            | "data-shift"
                     )
                 })
             {
                 return false;
             }
-            if ["data-bind", "data-l10n", "data-visible"]
-                .iter()
-                .any(|name| {
-                    element.attributes.get(*name).is_some_and(|key| {
-                        key.is_empty()
-                            || key.len() > 128
-                            || !key.bytes().all(|byte| {
-                                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
-                            })
-                    })
+            if [
+                "data-bind",
+                "data-l10n",
+                "data-visible",
+                "data-opacity",
+                "data-shift",
+            ]
+            .iter()
+            .any(|name| {
+                element.attributes.get(*name).is_some_and(|key| {
+                    key.is_empty()
+                        || key.len() > 128
+                        || !key
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
                 })
-            {
+            }) {
                 return false;
             }
             let style = element
@@ -423,6 +445,9 @@ impl Parser<'_> {
                         "data-safe-area requires a non-nested div or section"
                     );
                 }
+                if let Some(value) = attributes.get("data-reference") {
+                    reference(value)?;
+                }
                 if let Some(action) = attributes.get("data-action") {
                     ensure!(
                         self.actions.iter().any(|candidate| candidate == action),
@@ -481,7 +506,7 @@ fn length(value: &str) -> Option<Length> {
         .map(Length::Percent)
 }
 
-fn css_color(value: &str) -> Option<[f32; 4]> {
+pub(crate) fn css_color(value: &str) -> Option<[f32; 4]> {
     let hex = value.split_ascii_whitespace().next()?.strip_prefix('#')?;
     if !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
@@ -516,6 +541,50 @@ fn css_color(value: &str) -> Option<[f32; 4]> {
         ]),
         _ => None,
     }
+}
+
+/// A quoted `font-family` names a TTF asset. Other families keep the
+/// bundled font.
+fn font_asset(value: &str) -> Option<String> {
+    let name = value.strip_prefix(['\'', '"'])?;
+    let name = name.strip_suffix(['\'', '"'])?;
+    (!name.is_empty() && !name.contains(['\'', '"', ','])).then(|| name.to_owned())
+}
+
+/// `Xpx Ypx 0 #color`: a hard shadow without blur.
+fn shadow(value: &str) -> Option<Shadow> {
+    let parts: Vec<_> = value.split_ascii_whitespace().collect();
+    let [x, y, "0", color] = parts.as_slice() else {
+        return None;
+    };
+    let axis = |value: &str| match length(value)? {
+        Length::Px(value) if value.abs() <= 64. => Some(value),
+        _ => None,
+    };
+    Some(Shadow {
+        offset: [axis(x)?, axis(y)?],
+        color: css_color(color)?,
+    })
+}
+
+/// `WIDTHxHEIGHT` fits both axes. `xHEIGHT` follows the height alone.
+fn reference(value: &str) -> Result<Reference> {
+    let size = value.split_once('x').and_then(|(width, height)| {
+        let axis = |text: &str| {
+            text.parse::<f32>()
+                .ok()
+                .filter(|size| (16. ..=8192.).contains(size))
+        };
+        Some(Reference {
+            width: if width.is_empty() {
+                None
+            } else {
+                Some(axis(width)?)
+            },
+            height: axis(height)?,
+        })
+    });
+    size.with_context(|| format!("data-reference expects WIDTHxHEIGHT or xHEIGHT, got {value}"))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -604,6 +673,11 @@ fn supported_style(source: &str) -> Option<bool> {
                 .and_then(|size| size.trim().parse::<f32>().ok())
                 .is_some_and(|size| size.is_finite() && (1. ..=128.).contains(&size)),
             "text-align" => matches!(value, "left" | "start" | "center"),
+            "font-family" => font_asset(value).is_some(),
+            "text-shadow" => shadow(value).is_some(),
+            "--text-end-color" => css_color(value).is_some(),
+            "white-space" => value == "normal",
+            "image-rendering" => value == "pixelated",
             "top" | "right" | "bottom" | "left" | "width" | "height" => length(value).is_some(),
             "inset" => {
                 let edges = value.split_ascii_whitespace().collect::<Vec<_>>();
@@ -673,6 +747,11 @@ fn declarations(source: &str) -> Vec<(String, String)> {
                     | "color"
                     | "font-size"
                     | "text-align"
+                    | "font-family"
+                    | "text-shadow"
+                    | "--text-end-color"
+                    | "white-space"
+                    | "image-rendering"
                     | "inset"
                     | "top"
                     | "right"
@@ -816,6 +895,11 @@ fn apply_declarations(
             "text-align" if matches!(value.as_str(), "left" | "start" | "right" | "end") => {
                 style.text_centered = false
             }
+            "font-family" => style.font = font_asset(value),
+            "text-shadow" => style.shadow = shadow(value),
+            "--text-end-color" => style.color_end = css_color(value),
+            "white-space" => style.wrap = value == "normal",
+            "image-rendering" => style.pixelated = value == "pixelated",
             "inset" => {
                 let edges = value
                     .split_ascii_whitespace()
@@ -913,9 +997,17 @@ fn layout_nodes(markup: &[HudMarkupNode], rules: &[CssRule]) -> Vec<HudNode> {
                 };
                 let mut node = HudNode::new(&id, computed_style(element, rules).0);
                 node.action = element.attributes.get("data-action").cloned();
+                node.capture = element.attributes.contains_key("data-capture");
                 node.binding = element.attributes.get("data-bind").cloned();
                 node.message = element.attributes.get("data-l10n").cloned();
                 node.visible = element.attributes.get("data-visible").cloned();
+                node.image = element.attributes.get("data-image").cloned();
+                node.opacity = element.attributes.get("data-opacity").cloned();
+                node.shift = element.attributes.get("data-shift").cloned();
+                node.reference = element
+                    .attributes
+                    .get("data-reference")
+                    .and_then(|value| reference(value).ok());
                 let text = element
                     .children
                     .iter()
@@ -1029,6 +1121,50 @@ mod tests {
         assert_eq!(hidden.nodes[0].text.as_deref(), Some("Done"));
         assert!(hidden.rect("1").is_none());
         assert_eq!(hidden.action_at(300., 720.), None);
+    }
+
+    #[test]
+    fn images_fonts_runs_and_references_reach_the_layout() {
+        let source = br#"<style>.words{position:absolute;left:10px;top:20px;width:100px;height:30px;font-family:"title";font-size:15px;text-shadow:-1px 1px 0 #000;white-space:normal;--text-end-color:#0f0}.icon{position:absolute;left:0;top:0;width:9px;height:9px;image-rendering:pixelated}</style><div data-reference='400x200' style='position:absolute;inset:0' data-opacity='shown'><p class='words' data-bind='tip'></p><div class='icon' data-image='cross' data-shift='at'></div></div><button data-reference='x100' data-capture data-action='go' style='position:absolute;left:0;top:0;width:10px;height:10px'></button>"#;
+        let document = HudDocument::parse(source, &["go".to_owned()]).unwrap();
+        assert!(document.canvas_ready() && document.captures());
+        assert!(
+            document
+                .state_keys()
+                .contains(&("data-opacity", "shown".into()))
+        );
+        let viewport = Viewport {
+            width: 1000,
+            height: 400,
+            insets: [0; 4],
+        };
+        let state = json!({"at":[5,-1],"shown":0.5,"tip":[{"text":"Use ","color":"#ff0"},{"text":"Mouse","color":"#f00"}]});
+        // The reference replaces the display scale.
+        let layout = document.layout_state(viewport, 3., &state).unwrap();
+        let words = &layout.nodes[1];
+        assert_eq!(words.rect.as_array(), [20., 40., 200., 60.]);
+        assert_eq!(words.text.as_deref(), Some("Use Mouse"));
+        assert_eq!(words.runs, [(4, [1., 1., 0., 1.]), (5, [1., 0., 0., 1.])]);
+        assert_eq!(words.font.as_deref(), Some("title"));
+        assert_eq!(words.shadow.unwrap().offset, [-2., 2.]);
+        assert_eq!(
+            (words.font_size, words.opacity, words.wrap),
+            (Some(30.), 0.5, true)
+        );
+        let icon = &layout.nodes[2];
+        assert_eq!(
+            (icon.image.as_deref(), icon.pixelated),
+            (Some("cross"), true)
+        );
+        assert_eq!(icon.rect.as_array(), [10., -2., 18., 18.]);
+        assert_eq!(layout.nodes[3].rect.as_array(), [0., 0., 40., 40.]);
+        assert!(layout.nodes[3].capture);
+        for source in [
+            "<div data-reference='400'></div>",
+            "<div data-reference='0x10'></div>",
+        ] {
+            assert!(HudDocument::parse(source.as_bytes(), &[]).is_err());
+        }
     }
 
     #[test]

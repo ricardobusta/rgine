@@ -5,7 +5,11 @@ use crate::ui_layout::{HudLayout, PlacedHudNode};
 use anyhow::{Context, Result, ensure};
 use bytemuck::{Pod, Zeroable};
 use fontdue::{Font, FontSettings};
-use std::sync::OnceLock;
+use rgine_runtime::Session;
+use std::{
+    collections::{BTreeMap, btree_map::Entry},
+    sync::OnceLock,
+};
 use wgpu::util::DeviceExt;
 
 /// Largest display scale and texture size in the portable browser profile.
@@ -93,6 +97,9 @@ pub(super) struct TextOverlay {
     bind_group_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     srgb_attachment: bool,
+    /// Project fonts of the cached revision, by asset ID.
+    fonts: BTreeMap<String, Font>,
+    revision: String,
     cached: Option<(HudLayout, [u32; 2])>,
     layers: Vec<Layer>,
 }
@@ -178,6 +185,8 @@ impl TextOverlay {
             bind_group_layout,
             sampler,
             srgb_attachment: format.is_srgb(),
+            fonts: BTreeMap::new(),
+            revision: String::new(),
             cached: None,
             layers: Vec::new(),
         })
@@ -185,13 +194,18 @@ impl TextOverlay {
 
     pub(super) fn draw(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
         layout: &HudLayout,
         extent: [u32; 2],
+        game: &Session,
     ) -> Result<()> {
+        if self.revision != game.project.revision {
+            self.revision.clone_from(&game.project.revision);
+            self.fonts.clear();
+            self.cached = None;
+        }
         if self
             .cached
             .as_ref()
@@ -200,7 +214,15 @@ impl TextOverlay {
             self.layers.clear();
             let mut pixel_budget = 0u64;
             for node in &layout.nodes {
-                if let Some(layer) =
+                if node.opacity <= 0. {
+                    continue;
+                }
+                if rich(node) {
+                    self.load_font(game, node.font.as_deref())?;
+                    let layers =
+                        self.rich_layers(device, queue, node, extent, &mut pixel_budget)?;
+                    self.layers.extend(layers);
+                } else if let Some(layer) =
                     self.make_layer(device, queue, node, extent, &mut pixel_budget)?
                 {
                     self.layers.push(layer);
@@ -308,6 +330,45 @@ impl TextOverlay {
                 }
             }
         }
+        let rect = node.rect;
+        let x = if node.text_centered {
+            rect.x + (rect.width - width as f32) / 2.
+        } else {
+            rect.x + 4.
+        };
+        let y = if node.text_centered {
+            rect.y + (rect.height - height as f32) / 2.
+        } else {
+            rect.y + 4.
+        };
+        let mut color = node.color.unwrap_or([1., 1., 1., 1.]);
+        color[3] *= node.opacity;
+        let mask = Mask {
+            coverage,
+            stride,
+            size: [width, height],
+        };
+        Ok(Some(self.quad(
+            device,
+            queue,
+            &mask,
+            [x, y],
+            extent,
+            [color; 2],
+        )))
+    }
+
+    /// Upload one glyph mask. `colors` tint its top and bottom edges.
+    fn quad(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mask: &Mask,
+        [x, y]: [f32; 2],
+        extent: [u32; 2],
+        mut colors: [[f32; 4]; 2],
+    ) -> Layer {
+        let ([width, height], stride) = (mask.size, mask.stride);
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("HUD text mask"),
             size: wgpu::Extent3d {
@@ -324,7 +385,7 @@ impl TextOverlay {
         });
         queue.write_texture(
             texture.as_image_copy(),
-            &coverage,
+            &mask.coverage,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(stride),
@@ -352,24 +413,12 @@ impl TextOverlay {
                 },
             ],
         });
-        let rect = node.rect;
-        let x = if node.text_centered {
-            rect.x + (rect.width - width as f32) / 2.
-        } else {
-            rect.x + 4.
-        };
-        let y = if node.text_centered {
-            rect.y + (rect.height - height as f32) / 2.
-        } else {
-            rect.y + 4.
-        };
         let x0 = x / extent[0] as f32 * 2. - 1.;
         let x1 = (x + width as f32) / extent[0] as f32 * 2. - 1.;
         let y0 = 1. - y / extent[1] as f32 * 2.;
         let y1 = 1. - (y + height as f32) / extent[1] as f32 * 2.;
-        let mut color = node.color.unwrap_or([1., 1., 1., 1.]);
-        if self.srgb_attachment {
-            for channel in &mut color[..3] {
+        for color in &mut colors {
+            for channel in color[..3].iter_mut().filter(|_| self.srgb_attachment) {
                 *channel = if *channel <= 0.04045 {
                     *channel / 12.92
                 } else {
@@ -388,17 +437,242 @@ impl TextOverlay {
         let vertices = points.map(|(position, uv)| Vertex {
             position,
             uv,
-            color,
+            color: colors[usize::from(uv[1] > 0.)],
         });
         let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("HUD text quad"),
             contents: bytemuck::cast_slice(&vertices),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        Ok(Some(Layer {
+        Layer {
             _texture: texture,
             bind_group,
             vertices,
-        }))
+        }
+    }
+
+    fn load_font(&mut self, game: &Session, id: Option<&str>) -> Result<()> {
+        let Some(id) = id else { return Ok(()) };
+        if let Entry::Vacant(slot) = self.fonts.entry(id.to_owned()) {
+            let bytes = game.assets.payload(id).with_context(|| {
+                format!("HUD font {id} is not a loaded TTF asset. List it in the scene's required")
+            })?;
+            slot.insert(
+                Font::from_bytes(bytes, FontSettings::default())
+                    .map_err(|error| anyhow::anyhow!("invalid HUD font {id}: {error}"))?,
+            );
+        }
+        Ok(())
+    }
+
+    /// Text with a project font, wrapping, a shadow or coloured runs. The
+    /// first line starts exactly at the node's edge, or at its centre.
+    fn rich_layers(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        node: &PlacedHudNode,
+        extent: [u32; 2],
+        pixel_budget: &mut u64,
+    ) -> Result<Vec<Layer>> {
+        let Some(text) = node.text.as_deref() else {
+            return Ok(Vec::new());
+        };
+        let font = node.font.as_ref().map_or(&self.font, |id| &self.fonts[id]);
+        let size = node.font_size.unwrap_or(16.);
+        ensure!(
+            size.is_finite() && (1. ..=512.).contains(&size),
+            "invalid HUD font size"
+        );
+        let metrics = font
+            .horizontal_line_metrics(size)
+            .context("HUD font has no horizontal metrics")?;
+        let characters: Vec<char> = text.chars().take(1024).collect();
+        let limit = if node.wrap {
+            node.rect.width
+        } else {
+            f32::INFINITY
+        };
+        let lines = break_lines(font, &characters, size, limit);
+        let block = metrics.new_line_size * lines.len() as f32;
+        let top = if node.text_centered {
+            node.rect.y + (node.rect.height - block) / 2.
+        } else {
+            node.rect.y
+        };
+        let mut glyphs = Vec::new();
+        for (row, line) in lines.iter().enumerate() {
+            let left = if node.text_centered {
+                node.rect.x + (node.rect.width - line.width) / 2.
+            } else {
+                node.rect.x
+            };
+            let baseline = top + metrics.ascent + metrics.new_line_size * row as f32;
+            for &(index, pen) in &line.glyphs {
+                let (shape, bitmap) = font.rasterize(characters[index], size);
+                let x = (left + pen).round() as i32 + shape.xmin;
+                let y = baseline.round() as i32 - shape.ymin - shape.height as i32;
+                glyphs.push((index, x, y, shape, bitmap));
+            }
+        }
+        let base = node.color.unwrap_or([1.; 4]);
+        let mut passes = Vec::new();
+        if let Some(shadow) = node.shadow {
+            passes.push((
+                0..characters.len(),
+                shadow.offset.map(f32::round),
+                [shadow.color; 2],
+            ));
+        }
+        if node.runs.is_empty() {
+            let end = node.color_end.unwrap_or(base);
+            passes.push((0..characters.len(), [0.; 2], [base, end]));
+        }
+        let mut start = 0;
+        for &(count, color) in &node.runs {
+            passes.push((start..start + count, [0.; 2], [color; 2]));
+            start += count;
+        }
+        let max = device.limits().max_texture_dimension_2d;
+        let mut layers = Vec::new();
+        for (range, offset, mut colors) in passes {
+            let parts = || {
+                glyphs
+                    .iter()
+                    .filter(|(index, _, _, shape, _)| range.contains(index) && shape.width > 0)
+            };
+            let Some(x0) = parts().map(|part| part.1).min() else {
+                continue;
+            };
+            let y0 = parts().map(|part| part.2).min().unwrap_or(0);
+            let right = parts().map(|part| part.1 + part.3.width as i32).max();
+            let bottom = parts().map(|part| part.2 + part.3.height as i32).max();
+            // A clear border keeps linear sampling away from the edge.
+            let width = (right.unwrap_or(x0) - x0 + 2) as u32;
+            let height = (bottom.unwrap_or(y0) - y0 + 2) as u32;
+            ensure!(
+                width <= max && height <= max,
+                "HUD text exceeds GPU texture limit"
+            );
+            *pixel_budget += u64::from(width) * u64::from(height);
+            ensure!(
+                *pixel_budget <= 16_777_216,
+                "HUD text texture budget exceeded"
+            );
+            let stride = width.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+            let mut coverage = vec![0u8; stride as usize * height as usize];
+            for (_, x, y, shape, bitmap) in parts() {
+                let origin = (y - y0 + 1) as usize * stride as usize + (x - x0 + 1) as usize;
+                for (row, source) in bitmap.chunks_exact(shape.width).enumerate() {
+                    let at = origin + row * stride as usize;
+                    for (target, value) in coverage[at..].iter_mut().zip(source) {
+                        *target = (*target).max(*value);
+                    }
+                }
+            }
+            for color in &mut colors {
+                color[3] *= node.opacity;
+            }
+            let mask = Mask {
+                coverage,
+                stride,
+                size: [width, height],
+            };
+            let origin = [(x0 - 1) as f32 + offset[0], (y0 - 1) as f32 + offset[1]];
+            layers.push(self.quad(device, queue, &mask, origin, extent, colors));
+        }
+        Ok(layers)
+    }
+}
+
+struct Mask {
+    coverage: Vec<u8>,
+    stride: u32,
+    size: [u32; 2],
+}
+
+fn rich(node: &PlacedHudNode) -> bool {
+    node.font.is_some()
+        || node.wrap
+        || node.shadow.is_some()
+        || node.color_end.is_some()
+        || !node.runs.is_empty()
+}
+
+#[derive(Debug, Default)]
+struct Line {
+    /// Character index and pen position.
+    glyphs: Vec<(usize, f32)>,
+    width: f32,
+}
+
+/// Break at spaces so that each line fits `limit`. A longer word keeps its
+/// own line. A newline always breaks.
+fn break_lines(font: &Font, text: &[char], size: f32, limit: f32) -> Vec<Line> {
+    let mut lines = vec![Line::default()];
+    let (mut pen, mut previous) = (0f32, None);
+    let mut word = None;
+    for (index, &character) in text.iter().enumerate() {
+        if character == '\n' {
+            lines.push(Line::default());
+            (pen, previous, word) = (0., None, None);
+            continue;
+        }
+        if let Some(previous) = previous {
+            pen += font
+                .horizontal_kern(previous, character, size)
+                .unwrap_or(0.);
+        }
+        let advance = font.metrics(character, size).advance_width;
+        let line = lines.last_mut().expect("a line always exists");
+        if character == ' ' {
+            line.glyphs.push((index, pen));
+            word = Some((line.glyphs.len(), line.width));
+        } else {
+            if pen + advance > limit
+                && let Some((start, width)) = word.take()
+            {
+                let moved = line.glyphs.split_off(start);
+                line.width = width;
+                let origin = moved.first().map_or(pen, |glyph| glyph.1);
+                pen -= origin;
+                lines.push(Line {
+                    glyphs: moved.into_iter().map(|(i, x)| (i, x - origin)).collect(),
+                    width: 0.,
+                });
+            }
+            let line = lines.last_mut().expect("a line always exists");
+            line.glyphs.push((index, pen));
+            line.width = pen + advance;
+        }
+        pen += advance;
+        previous = Some(character);
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lines_break_at_spaces_and_newlines() {
+        let bytes = include_bytes!("../../../assets/fonts/NotoSans-Regular.ttf") as &[u8];
+        let font = Font::from_bytes(bytes, FontSettings::default()).unwrap();
+        let split = |text: &str, limit| {
+            let text: Vec<char> = text.chars().collect();
+            let lines = break_lines(&font, &text, 16., limit);
+            for line in &lines {
+                assert!(line.glyphs.first().is_none_or(|glyph| glyph.1 == 0.));
+            }
+            lines
+                .iter()
+                .map(|line| line.glyphs.iter().map(|glyph| text[glyph.0]).collect())
+                .collect::<Vec<String>>()
+        };
+        assert_eq!(split("one two three", f32::INFINITY), ["one two three"]);
+        assert_eq!(split("one two three", 66.), ["one two ", "three"]);
+        assert_eq!(split("unbreakable two", 20.), ["unbreakable ", "two"]);
+        assert_eq!(split("a\nb", 200.), ["a", "b"]);
     }
 }

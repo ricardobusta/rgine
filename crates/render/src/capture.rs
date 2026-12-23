@@ -85,6 +85,7 @@ pub fn capture(game: &Session) -> Result<Capture> {
             &view,
             &hud,
             [width, height],
+            game,
         )?;
     }
     encoder.copy_texture_to_buffer(

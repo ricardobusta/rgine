@@ -52,6 +52,7 @@ mod safe_area;
 mod shadow;
 mod sprites;
 pub mod ui_html;
+mod ui_image;
 pub mod ui_layout;
 mod ui_overlay;
 mod ui_text;

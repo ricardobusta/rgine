@@ -317,9 +317,15 @@ impl Player {
             .map_err(js_error)?;
         let route = self.hud_router.route(Some(&layout), pointer);
         Ok(
-            serde_json::json!({"consumed":route.pointer.is_none(),"action":route.action})
+            serde_json::json!({"consumed":route.pointer.is_none(),"action":route.action,"capture":route.capture})
                 .to_string(),
         )
+    }
+
+    /// Whether the active canvas HUD has a button that captures the mouse.
+    /// Such a screen starts with the cursor free.
+    pub fn hud_captures(&self) -> bool {
+        self.canvas_ui && self.hud.as_ref().is_some_and(HudDocument::captures)
     }
 
     /// Start a fresh window, dropping any outstanding reads from the prior scene.
@@ -622,6 +628,7 @@ impl Player {
                 &view,
                 &hud,
                 [width, height],
+                &self.game,
             )?;
         }
         if let (Some(timer), Some(index)) = (&mut self.timer, slot) {

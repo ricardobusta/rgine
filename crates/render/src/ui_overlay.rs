@@ -1,7 +1,9 @@
+use crate::ui_image::ImageOverlay;
 use crate::ui_layout::HudLayout;
 use crate::ui_text::TextOverlay;
 use anyhow::Result;
 use bytemuck::{Pod, Zeroable};
+use rgine_runtime::Session;
 use wgpu::util::DeviceExt;
 
 #[repr(C)]
@@ -14,6 +16,7 @@ struct Vertex {
 pub(crate) struct UiOverlay {
     pipeline: wgpu::RenderPipeline,
     srgb_attachment: bool,
+    images: ImageOverlay,
     text: TextOverlay,
 }
 
@@ -58,10 +61,13 @@ impl UiOverlay {
         Ok(Self {
             pipeline,
             srgb_attachment: format.is_srgb(),
+            images: ImageOverlay::new(device, format),
             text: TextOverlay::new(device, format)?,
         })
     }
 
+    /// Boxes are painted first, then images, then text.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw(
         &mut self,
         device: &wgpu::Device,
@@ -70,6 +76,7 @@ impl UiOverlay {
         view: &wgpu::TextureView,
         layout: &HudLayout,
         extent: [u32; 2],
+        game: &Session,
     ) -> Result<()> {
         let mut vertices = Vec::new();
         let [width, height] = extent.map(|axis| axis as f32);
@@ -80,6 +87,7 @@ impl UiOverlay {
             let Some(mut color) = node.background else {
                 continue;
             };
+            color[3] *= node.opacity;
             if color[3] <= 0. || node.rect.width <= 0. || node.rect.height <= 0. {
                 continue;
             }
@@ -123,8 +131,10 @@ impl UiOverlay {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..vertices.len() as u32, 0..1);
         }
+        self.images
+            .draw((device, queue), encoder, view, layout, extent, game)?;
         self.text
-            .draw(device, queue, encoder, view, layout, extent)?;
+            .draw((device, queue), encoder, view, layout, extent, game)?;
         Ok(())
     }
 }
