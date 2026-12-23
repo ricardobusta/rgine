@@ -1,9 +1,9 @@
 import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, openSample} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 import {mkdir} from "node:fs/promises";
 
-const captures = "samples/arcade/.rgine/captures";
+const captures = "samples/gallery/.rgine/captures";
 await mkdir(captures,{recursive:true});
 const {server,base} = process.argv[2].startsWith("http:") ? {base:process.argv[2]} : await hostBuild(process.argv[2]);
 let browser;
@@ -66,28 +66,31 @@ try {
             await page.goto(base+"/project.json");
             await page.evaluate(async()=>{
                 const {openSaves}=await import("./saves.js");
-                const saves=await openSaves("pocket-arcade");
-                await saves.replace("checkpoint",1,{version:1,completed:["push","push"]});
+                const saves=await openSaves("rgine.gallery");
+                await saves.replace("checkpoint",1,{version:1,games:{arcade:{version:1,completed:["push","push"]}}});
                 saves.close();
             });
             const loadProgress=()=>page.evaluate(async()=>{
                 const {openSaves}=await import("./saves.js");
-                const saves=await openSaves("pocket-arcade");
+                const saves=await openSaves("rgine.gallery");
                 try {
                     return await saves.load("checkpoint");
                 } finally {
                     saves.close();
                 }
             });
+            const stored=completed=>({version:1,payload:{version:1,games:{arcade:{version:2,completed}}}});
             const progress=page.locator('[data-bind="completionCount"]');
             await page.goto(base+"/?backend="+mode);
             await page.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
-            assert.deepEqual(await loadProgress(),{version:1,payload:{version:2,completed:["push"]}},
-                "startup must commit the migrated checkpoint before gameplay");
             await step(4);
+            await openSample(page,7,step);
+            await step(4);
+            await page.locator('canvas[data-save="saved"]').waitFor();
+            assert.deepEqual(await loadProgress(),stored(["push"]),"opening the arcade must commit the migrated record");
             assert.equal(await progress.textContent(),"1");
             const dimensions=()=>page.evaluate(()=>[document.querySelector("canvas").width,document.querySelector("canvas").height]);
-            assert.deepEqual(await dimensions(),[256,224]);
+            assert.deepEqual(await dimensions(),[768,672],"the canvas keeps the display resolution");
             assert.equal(await page.locator("canvas").getAttribute("data-backend"), mode==="webgl2"?"Gl":"BrowserWebGpu");
             await shot("menu");
             for(let i=1;i<=9;i++){
@@ -128,9 +131,11 @@ try {
             }
             const allStages=["push","jump","aim","command","drive","quest","leap","kart","grove"];
             await page.locator('canvas[data-save="saved"]').waitFor();
-            assert.deepEqual(await loadProgress(),{version:1,payload:{version:2,completed:allStages}});
+            assert.deepEqual(await loadProgress(),stored(allStages));
             await page.reload();
             await page.locator("canvas[data-backend]").waitFor();
+            await step(4);
+            await openSample(page,7,step);
             await step(4);
             assert.equal(await progress.textContent(),"9");
             await page.setViewportSize({width:390,height:844});
@@ -209,7 +214,7 @@ try {
                     assert.equal(Object.values(entry.gpuAssets).reduce((a,b)=>a+b),entry.gpuAssetBytes);
                     return entry;
                 };
-                const menu=await sample("menu");
+                const menu=await sample("arcade");
                 assert.equal(menu.gpuAssets.spriteBytes,96);
                 assert.equal(menu.gpuAssets.atlasBytes,512*448*4);
                 assert.equal(menu.gpuAssets.geometryBytes,0);
@@ -223,7 +228,7 @@ try {
                     if(previous)assert.deepEqual(scene,previous);
                     previous=scene;
                     await press("Escape");
-                    assert.deepEqual(await sample("menu"),menu);
+                    assert.deepEqual(await sample("arcade"),menu);
                 }
                 console.log(mode,"stable menu and leap GPU asset bytes",menu.gpuAssetBytes,previous.gpuAssetBytes);
                 await press("F3");
@@ -256,6 +261,7 @@ try {
         await page.goto(base+"/?locale="+tag);
         await page.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
         await page.evaluate(()=>window.advance(2));
+        await openSample(page,7,ticks=>page.evaluate(n=>window.advance(n),ticks));
         assert.equal(await page.locator("html").getAttribute("lang"),tag);
         assert.equal(await page.locator("main").getAttribute("dir"),direction);
         assert.equal(await page.locator("h1").textContent(),title);
@@ -268,7 +274,7 @@ try {
     await seedPage.goto(base+"/project.json");
     await seedPage.evaluate(async()=>{
         const {openSaves}=await import("./saves.js");
-        const saves=await openSaves("pocket-arcade");
+        const saves=await openSaves("rgine.gallery");
         await saves.replace("locale",1,"ja");
         saves.close();
     });
@@ -285,12 +291,16 @@ try {
     });
     await switchPage.goto(base+"/");
     await switchPage.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
-    await switchPage.evaluate(()=>window.advance(2));
+    const enter=async()=>{
+        await switchPage.evaluate(()=>window.advance(2));
+        await openSample(switchPage,7,ticks=>switchPage.evaluate(n=>window.advance(n),ticks));
+    };
+    await enter();
     assert.equal(await switchPage.locator("h1").textContent(),"ポケットアーケード",
         "legacy locale preference should migrate before the first HUD frame");
     assert.deepEqual(await switchPage.evaluate(async()=>{
         const {openSaves}=await import("./saves.js");
-        const saves=await openSaves("pocket-arcade");
+        const saves=await openSaves("rgine.gallery");
         const record=await saves.load("locale");saves.close();return record;
     }),{version:2,payload:{tag:"ja"}});
     await switchPage.locator('[data-locale="ar"]').click();
@@ -298,7 +308,7 @@ try {
     assert.equal(await switchPage.locator('[data-locale="ar"]').getAttribute("aria-pressed"),"true");
     await switchPage.waitForFunction(async()=>{
         const {openSaves}=await import("./saves.js");
-        const saves=await openSaves("pocket-arcade");
+        const saves=await openSaves("rgine.gallery");
         const record=await saves.load("locale");saves.close();
         return record?.version===2&&record.payload.tag==="ar";
     });
@@ -310,7 +320,7 @@ try {
         "the selected locale should survive scene changes");
     await switchPage.reload();
     await switchPage.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
-    await switchPage.evaluate(()=>window.advance(2));
+    await enter();
     assert.equal(await switchPage.locator("h1").textContent(),"أركيد الجيب",
         "the selected locale should survive reloads");
     await saveContext.close();

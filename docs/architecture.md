@@ -583,21 +583,44 @@ Request device limits from the selected tier. A project declares its minimum tie
 
 ### View styles
 
-Status **Accepted, not implemented** · One game must be able to mix pixel-perfect and realistic scenes, which is a developer [requirement](design.md#requirements). Setting the style on each camera is our design decision and can change.
-
-Today `[pixel]` in `game.toml` applies one pixel grid to the whole project. A frame has one optional camera pose and the renderer draws one world view, so neither several cameras in a scene nor different styles per scene are possible yet.
+Status **Partly implemented** · One game must be able to mix pixel-perfect and realistic scenes, which is a developer [requirement](design.md#requirements). Setting the style on each camera is our design decision and can change. Styles, several cameras and composition work. Loading pipelines on demand and leaving realistic shaders out of a package are open in [M2.34](checklist.md).
 
 | Style | Rendering |
 | --- | --- |
-| Pixel-perfect | Draws to its own low-resolution target, snaps to the pixel grid and scales by whole numbers with nearest sampling. Skips tone mapping, temporal anti-aliasing and other passes that alter pixels |
-| Realistic | Uses the lighting, global illumination and post-processing configured by its scene |
+| Pixel-perfect | Draws to its own low-resolution target and scales by whole numbers with nearest sampling. Uses no filter or anti-aliasing after that |
+| Realistic | Draws at the display resolution with the lighting configured by its scene |
 
-- **Selection.** A scene contains its cameras, and each camera has a view style. A scene can set a default that its cameras inherit. Giving every camera the same style makes the choice per scene.
-- **Why the camera.** It owns what the style changes: projection, target resolution, grid snapping, scaling and the list of passes. A scene-only setting could not show a pixel-art minimap or a 3D backdrop behind pixel art. A per-material setting is too fine, because snapping and global illumination apply to a whole view.
-- **Composition.** Views are composited in an explicit order, with UI last. Adding a view does not change the pixels rendered by another view.
-- **Resources.** Passes, targets, pipelines and global illumination data are allocated only when an active or preloading view needs them. When no view does, they are released under the [memory rules](#memory-rules), which allow optional retention for faster loading. Lighting and global illumination data belong to the scene and load only if one of its views uses them.
-- **Packaging.** The cook step includes the union of styles used by the shipped scenes. A game with only pixel-perfect views ships no realistic shaders or data.
+A scene sets a default for its cameras with `view_style`. Without one it uses the project's optional [`[pixel]` grid](#pixel-grid-touch-controls-and-scripted-3d), and otherwise the realistic style.
+
+```json
+"view_style": {"kind":"pixel", "width":256, "height":224, "lock":"expand"},
+"cameras": [
+  {"id":"backdrop", "view_style":{"kind":"realistic"}, "pose":[0,4,8,0,-26]},
+  {"id":"board", "main":true, "world":false}
+]
+```
+
+A scene without `cameras` has one main camera that fills the display. A scene can list up to eight:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Unique in the scene. The script moves the camera by this name |
+| `main` | The camera that follows the player or the script's `camera`. It draws sprites, tiles and particles, and sets `event.viewport` and pointer coordinates. The first camera is the main one if none is marked |
+| `view_style` | `{"kind":"pixel","width":W,"height":H,"lock":L}` or `{"kind":"realistic"}`. Replaces the scene's style. `lock` works as in the [pixel grid](#pixel-grid-touch-controls-and-scripted-3d) |
+| `area` | Left, top, width and height as fractions of the display. Defaults to all of it |
+| `pose` | World x, y, z, yaw and pitch in degrees. A camera without one looks where the main camera does |
+| `vertical_fov` | Defaults to the scene's. `min_horizontal_fov` applies to the main camera only |
+| `world` | `false` on the main camera skips the 3D world, so the cameras behind show wherever it has no sprite |
+
+A script moves the other cameras with `cameras: #{backdrop: [x, y, z, yaw, pitch]}` in its result. In a scene with a `view` function, that function returns it. The main camera still uses `camera`.
+
+- **Why the camera.** It owns what the style changes: projection, target resolution, scaling and passes. A scene-only setting could not show a pixel-art minimap or a 3D backdrop behind pixel art. A per-material setting is too fine, because the grid applies to a whole view.
+- **Composition.** Cameras draw in list order, each over the ones before, and the HUD draws last. Adding a camera does not change the pixels rendered by another one.
+- **Resources.** Each camera has its own colour, depth and reflection targets. They are created with the scene and released when it ends. `gpuTargetBytes` in the browser's resource counters is their total. Shadow maps belong to the scene and are drawn once for all cameras. Every extra camera that draws the world submits its geometry again. Pipelines are still created for every style at startup.
+- **Packaging.** The cook step should include only the styles used by the shipped scenes. Today the prebuilt player contains the shaders of both, so a game with only pixel-perfect views still ships the realistic ones.
 - **Tiers.** A [rendering tier](#rendering-tiers) describes what a device or build can do. The view style describes what the author wants. On a weaker target a realistic view uses fallbacks within its own style and never becomes pixel art. A pixel-perfect view looks the same on every tier.
+
+[Two Views](../samples/gallery/game/two-views/README.md) shows a pixel-perfect map over a realistic scene, and pixel sprites over a realistic backdrop.
 
 ### Sprite contract
 
@@ -790,8 +813,8 @@ A `data-bind` value can also be a list of `#{text, color}` parts for coloured te
 
 Expose the full viewport and safe content insets independently so world views and scrims can fill the display while interactive UI fits the safe area. In browser HUDs, wrap controls in a non-nested `<div data-safe-area>` or `<section data-safe-area>`. The engine positions that node inside the platform safe insets; siblings can still fill the whole viewport. Its children use the node's content rectangle for positioning, so controls inside it should use ordinary offsets instead of adding `env(safe-area-inset-*)` again. The built-in virtual controls use ordinary offsets when placed there. The browser reads the same CSS inset values into `event.viewport.insets` in top, right, bottom, left order; pixel-grid projects receive the corresponding logical insets after presentation scaling. Android converts the window content rectangle to viewport insets. Preserve gameplay coordinates across UI reflow. The native HUD layout core resolves a fixed safe-area node independently of its full-viewport siblings, positions descendants relative to their containing rectangle and exposes the same rectangles for hit testing. A bounded native parser retains the authored HTML tree, checks safe-area nesting and declared actions, and maps pixel or percentage offsets from inline styles and simple tag/class stylesheet rules into that geometry. Supported rules cascade by selector specificity and source order, then inline styles override them. Authored `px` lengths and font sizes use logical display units; native players multiply them by the window scale factor, and the canvas path uses its physical-pixel to CSS-pixel ratio. Safe insets arrive in physical pixels, while percentages use the containing physical rectangle. Desktop/iOS and Android players composite hexadecimal solid backgrounds and direct text for explicitly positioned nodes and safe-area containers; offscreen CLI and MCP captures use that same compositor for resident scene HUD assets at scale 1. Direct text uses a bundled Noto Sans face, hexadecimal color, 1–128 authored pixel font sizes, and retained GPU glyph masks that are rebuilt when the HUD layout changes. A pointer pressed over an action node is withheld from world input; releasing it inside that same node sends its declared action, while cancellation or release outside sends none. Scene changes and focus loss clear captures. Media queries, complex selectors, normal flow and flex layout, nested text composition, wrapping, clipping, image drawing, and richer controls remain open. The production UI needs locale variants, font fallback, shaping and bidirectional text. Use a modal stack with focus ownership and route Back/Escape to the topmost modal first. Allow previews to set viewport, scale, insets, locale, and pointer type for inspection and tests.
 
-When a pixel-grid project uses the supported canvas HUD, the web player renders the world into a low-resolution texture, presents it with nearest sampling inside the physical canvas, then draws the HUD at display resolution on that same canvas. Its letterbox remains part of the engine viewport, and full-bleed HUD siblings can cover it. Browser HUD hit testing uses physical canvas coordinates; world pointer input keeps the pixel-grid presentation transform. Pixel-grid HUDs using richer HTML still use the DOM path.
-Offscreen CLI and MCP captures use the session's physical surface viewport. For pixel-grid projects they use the same nearest-sampled world presentation before compositing the HUD at display resolution, so the PNG includes the full viewport and any letterbox.
+The web player renders a pixel-grid camera into a low-resolution texture and presents it with nearest sampling inside the physical canvas. A supported canvas HUD then draws at display resolution on that same canvas. Its letterbox remains part of the engine viewport, and full-bleed HUD siblings can cover it. Browser HUD hit testing uses physical canvas coordinates; world pointer input keeps the pixel-grid presentation transform. Pixel-grid HUDs using richer HTML still use the DOM path.
+Offscreen CLI and MCP captures and render profiles use the session's physical surface viewport. For pixel-grid projects they use the same nearest-sampled world presentation before compositing the HUD at display resolution, so the PNG includes the full viewport and any letterbox.
 Installed native windows use that same world presentation pass. The world stays at the pixel-grid simulation size while the window surface and supported HUD use physical display pixels, including safe insets and full-viewport siblings.
 
 The UI supports game-owned inline message catalogs in `game.toml`. Set `localization.default`, `localization.fallback`, and locale entries with `direction` and a `messages` table. Mark leaf text elements with `data-l10n="key"`; a missing key in the selected catalog uses the fallback catalog. The shared canvas/native compositor now resolves catalog text for positioned leaf nodes. Native players and offscreen captures use the default catalog; the browser passes its selected locale into the same layout. Canvas selection requires a left-to-right locale whose messages need no shaping and fit the bundled font and one line of the portable glyph texture at 2× display scale. Other catalogs keep the HUD on the browser DOM. Live catalog edits update either path, and removing the selected locale returns to the default. A `?locale=TAG` query parameter selects a configured locale for previews and browser exports. HUD buttons with `data-locale="TAG"` switch languages at runtime on the DOM path. When `save_id` is configured, the browser stores the selected locale in the versioned `locale` slot, migrates older string values to the current record, and restores it before the first HUD frame. The host sets the HUD's `lang` and `dir` attributes so browser shaping and bidirectional layout can apply. Keep fallback entries complete for every key used by the HUD. Canvas locale buttons, native locale preference selection, font fallback, shaping and bidirectional text remain open.
@@ -1201,7 +1224,7 @@ another device of that player also ends the state.
 
 ## Pixel grid, touch controls and scripted 3D
 
-[**Pocket Arcade**](../samples/arcade/README.md) runs all nine scenarios through the same runtime. The sample opts into a logical pixel grid in `game.toml`. Projects that omit `[pixel]` use the ordinary drawing-buffer resolution. [Verdant Reach](../samples/gallery/game/verdant-walk/README.md) demonstrates filtered material atlases, foliage wind, planar water reflections, an animated cascade, directional shadows, metal/roughness lighting, atmospheric scattering and distance fog.
+[**Pocket Arcade**](../samples/gallery/game/pocket-arcade/README.md) runs all nine scenarios through the same runtime. Each of its scenes sets a pixel-perfect [view style](#view-styles). A game that uses one grid everywhere can set it once in `game.toml`. [Verdant Reach](../samples/gallery/game/verdant-walk/README.md) demonstrates filtered material atlases, foliage wind, planar water reflections, an animated cascade, directional shadows, metal/roughness lighting, atmospheric scattering and distance fog.
 
 ```toml
 [pixel]
@@ -1210,9 +1233,9 @@ height = 224
 lock = "expand"
 ```
 
-Omit this section for the standard resolution. Both dimensions are configurable positive integers. The browser chooses the largest whole number of device pixels per logical pixel that fits the constrained axes. It centres any remainder. If even 1× cannot fit, the canvas shrinks fractionally with nearest sampling. HUD text and controls use independent CSS coordinates.
+Omit this section for the standard resolution. Both dimensions are configurable positive integers. The player chooses the largest whole number of device pixels per logical pixel that fits the constrained axes. It centres any remainder and leaves black bars. If even 1× cannot fit, the view shrinks fractionally with nearest sampling. The canvas or window always has the display's own resolution, so other cameras stay sharp. HUD text and controls use independent CSS coordinates.
 
-This section currently applies to every scene in the project. [View styles](#view-styles) describe the accepted per-camera replacement.
+This is the default for every scene. A scene or camera replaces it with its own [`view_style`](#view-styles), including `{"kind":"realistic"}`.
 
 | Lock | Result |
 | --- | --- |

@@ -1,0 +1,153 @@
+{
+ "seed": 9,
+ "steps": [
+  {
+   "input": {
+    "actions": [
+     "7"
+    ]
+   },
+   "expect": {
+    "/scene": "arcade"
+   }
+  },
+  {
+   "input": {
+    "movement": [
+     0,
+     0
+    ],
+    "actions": [
+     "5"
+    ]
+   },
+   "ticks": 1,
+   "expect": {
+    "/scene": "drive"
+   }
+  },
+  {
+   "input": {
+    "movement": [
+     0,
+     1
+    ],
+    "actions": []
+   },
+   "ticks": 38
+  },
+  {
+   "input": {
+    "movement": [
+     1,
+     0
+    ],
+    "actions": []
+   },
+   "ticks": 16
+  },
+  {
+   "input": {
+    "movement": [
+     0,
+     1
+    ],
+    "actions": []
+   },
+   "ticks": 60
+  },
+  {
+   "input": {
+    "movement": [
+     1,
+     0
+    ],
+    "actions": []
+   },
+   "ticks": 16
+  },
+  {
+   "input": {
+    "movement": [
+     0,
+     1
+    ],
+    "actions": []
+   },
+   "ticks": 76
+  },
+  {
+   "input": {
+    "movement": [
+     1,
+     0
+    ],
+    "actions": []
+   },
+   "ticks": 16
+  },
+  {
+   "input": {
+    "movement": [
+     0,
+     1
+    ],
+    "actions": []
+   },
+   "ticks": 60
+  },
+  {
+   "input": {
+    "movement": [
+     1,
+     0
+    ],
+    "actions": []
+   },
+   "ticks": 16
+  },
+  {
+   "input": {
+    "movement": [
+     0,
+     1
+    ],
+    "actions": []
+   },
+   "ticks": 38,
+   "expect": {
+    "/state/won": true
+   }
+  },
+  {
+   "input": {
+    "movement": [
+     0,
+     0
+    ],
+    "actions": [
+     "restart"
+    ]
+   },
+   "ticks": 1,
+   "expect": {
+    "/state/won": false
+   }
+  },
+  {
+   "input": {
+    "movement": [
+     0,
+     0
+    ],
+    "actions": [
+     "Escape"
+    ]
+   },
+   "ticks": 1,
+   "expect": {
+    "/scene": "arcade"
+   }
+  }
+ ]
+}

@@ -21,9 +21,8 @@ WEB = {
     "fixtures/contracts": ["web", "iframe", "spatial"],
     "fixtures/physics": ["physics"],
     "fixtures/players": ["players"],
-    "samples/arcade": ["arcade", "stream"],
     "samples/gallery": ["sunwake", "signal-vault", "target-run", "save-recovery",
-                        "orchard", "verdant", "decode"],
+                        "orchard", "verdant", "decode", "arcade", "stream"],
 }
 
 
@@ -109,6 +108,7 @@ def web():
     run("node", "tools/test-preview.mjs", timeout=240)
     run("node", "tools/test-errors.mjs", timeout=240)
     run("node", "tools/test-instance-grid.mjs", "samples/gallery", timeout=240)
+    run("node", "tools/test-views.mjs", "samples/gallery", timeout=240)
 
 
 def migration():

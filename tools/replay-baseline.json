@@ -10,19 +10,8 @@
   "fixtures/physics": {
     "crossing": 14
   },
-  "samples/arcade": {
-    "jump": 4,
-    "push": 4,
-    "aim": 4,
-    "command": 4,
-    "drive": 4,
-    "quest": 4,
-    "leap": 10,
-    "kart": 10,
-    "grove": 10
-  },
   "samples/gallery": {
-    "tour": 37,
+    "tour": 49,
     "crossing": 26,
     "resume": 10,
     "escape": 33,
@@ -37,6 +26,17 @@
     "save_migration": 6,
     "walk": 9,
     "field": 5,
-    "controls": 13
+    "controls": 13,
+    "jump": 5,
+    "push": 5,
+    "aim": 5,
+    "command": 5,
+    "drive": 5,
+    "quest": 5,
+    "leap": 11,
+    "kart": 11,
+    "grove": 11,
+    "arcade_migration": 6,
+    "two_views": 14
   }
 }

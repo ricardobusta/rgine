@@ -1,0 +1,18 @@
+{
+  "version": 1, "id": "two-views", "script": "game/two-views/scripts/views.rhai",
+  "required": ["ui-two-views"], "fixed_camera": true, "vertical_fov": 45,
+  "data": {"title":"Realistic view with a pixel-perfect map", "other":"two-views-pixel"},
+  "cameras": [
+    {"id":"main", "main":true},
+    {"id":"map", "area":[0.72,0.08,0.25,0.4], "pose":[0,13,0.2,0,-89], "vertical_fov":50,
+     "view_style":{"kind":"pixel", "width":64, "height":64, "lock":"fit"}}
+  ],
+  "sky": [[0.16,0.38,0.78],[0.75,0.86,0.95]],
+  "atmosphere": {"scattering":0.6, "clouds":0.5},
+  "lighting": {"ambient":[0.42,0.46,0.55], "sunlight":[0.75,0.68,0.55], "direction":[0.5,0.8,0.35],
+    "shadows":{"center":[0,0,0], "radius":8, "resolution":2048, "strength":0.8}},
+  "entities": [
+    {"id":"garden", "position":[0,0,0], "components":{"asset":"garden"}},
+    {"id":"hero", "movable":true, "position":[0,0,2], "components":{"asset":"fox"}}
+  ]
+}

@@ -8,8 +8,8 @@ import tomllib
 TARGETS = ("web", "macos", "windows", "linux", "ios", "android")
 # These fixtures deliberately exercise worker decoding, even if content changes.
 MEDIA = {
-    "samples/arcade": {"jump", "push", "aim", "command", "drive", "quest", "leap", "kart", "grove"},
-    "samples/gallery": {"tour", "crossing", "resume", "walk", "field", "controls"},
+    "samples/gallery": {"tour", "crossing", "resume", "walk", "field", "controls",
+                        "jump", "push", "aim", "command", "drive", "quest", "leap", "kart", "grove", "two_views"},
 }
 
 
@@ -42,7 +42,7 @@ def discover():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--quick", action="store_true", help="use debug CLI and authored inputs only")
-    parser.add_argument("--project", help="limit to one project, e.g. samples/arcade")
+    parser.add_argument("--project", help="limit to one project, e.g. samples/gallery")
     args = parser.parse_args()
     cli = Path("target") / ("debug" if args.quick else "release") / "rgine"
     validated = set()

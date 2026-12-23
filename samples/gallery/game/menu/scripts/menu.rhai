@@ -10,6 +10,8 @@ fn update(state, event) {
         #{scene:"orchard", save:"orchard", version:2},
         #{scene:"meadow"},
         #{scene:"field"},
+        #{scene:"arcade", save:"arcade", version:2},
+        #{scene:"two-views"},
     ];
     // Drop the state of the sample that was open and keep the saved records.
     let saves = state.saves;

@@ -386,12 +386,14 @@ harden = true
             replay["snapshot"].pop("appliedRevision")
         self.assertEqual(actual["snapshot"], expected["snapshot"])
 
+    def copy_ktx2_gallery(self, entry=None):
+        self.copy_project("samples/gallery", entry)
+        with (self.root / "game.toml").open("a", encoding="utf8") as manifest:
+            manifest.write('\n[cook.web]\ntexture_format = "ktx2"\ntexture_fallback = "png"\n')
+
     def test_m1_3_gpu_sprite_package(self):
-        self.copy_project("samples/arcade")
-        manifest = self.root / "game.toml"
-        manifest.write_text(manifest.read_text().replace(
-            "[cook.web]", '[cook.web]\ntexture_format = "ktx2"\ntexture_fallback = "png"'))
-        destination = self.root / "arcade.zip"
+        self.copy_ktx2_gallery()
+        destination = self.root / "gallery.zip"
         result = self.invoke("export", "--development", "--itch", "--output", destination)
         with zipfile.ZipFile(destination) as archive:
             index = json.loads(archive.read("project.json"))
@@ -404,12 +406,7 @@ harden = true
                 self.assertTrue(archive.read(index["files"][path]).startswith(b"\x89PNG\r\n\x1a\n"))
 
     def test_m1_3_live_sprite_selection(self):
-        self.copy_project("samples/arcade")
-        manifest = self.root / "game.toml"
-        source = manifest.read_text(encoding="utf8")
-        manifest.write_text(source.replace('entry = "menu"', 'entry = "jump"').replace(
-            "[cook.web]", '[cook.web]\ntexture_format = "ktx2"\ntexture_fallback = "png"'),
-            encoding="utf8")
+        self.copy_ktx2_gallery("jump")
         output = self.root / ".rgine/builds/texture-probe"
         self.invoke("export", "--development", "--output", output)
         subprocess.run(["node", "tools/test-texture.mjs", output], cwd=ROOT,
@@ -577,10 +574,7 @@ greeting = "Pret"
 
     def test_m1_3_gpu_texture_and_portable_fallback(self):
         # The same PNG must remain playable on a host without compressed texture support.
-        self.copy_project("samples/arcade")
-        path = self.root / "game.toml"
-        path.write_text(path.read_text(encoding="utf8").replace(
-            "[cook.web]", '[cook.web]\ntexture_format = "ktx2"\ntexture_fallback = "png"'), encoding="utf8")
+        self.copy_ktx2_gallery()
         report = self.invoke("cook", "--target", "web")
         index = json.loads(Path(report["index"]).read_text())
         textures = [name for name in index["variants"] if name.endswith(".png")]

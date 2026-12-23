@@ -1,6 +1,6 @@
 # Rgine Gallery
 
-One project with six engine samples behind a menu. Use it to try the engine and
+One project with eight engine samples behind a menu. Use it to try the engine and
 check features together, including scene changes, saves and asset release from
 one sample to the next. All content is original to the engine.
 
@@ -23,6 +23,8 @@ the menu. If the browser captured the mouse, the first Escape releases it.
 | 4 | [Pocket Orchard](game/pocket-orchard/README.md), offline progress and fake services | `orchard` | `growth`, `offline`, `provider`, `clock_rollback`, `save_migration` |
 | 5 | [Verdant Reach](game/verdant-walk/README.md), full-resolution lighting and water | `meadow` | `walk` |
 | 6 | [Instance Grid](game/instance-grid/README.md), 256 instanced moving meshes | `field` | `field`, `controls` |
+| 7 | [Pocket Arcade](game/pocket-arcade/README.md), nine tiny games on a pixel grid | `arcade` and one per game | `arcade_migration` and one per game |
+| 8 | [Two Views](game/two-views/README.md), pixel-perfect and realistic cameras together | `two-views`, `two-views-pixel` | `two_views` |
 
 The `tour` replay opens every sample in turn. It checks that the menu keeps one
 live asset after each visit and that saved progress survives the other samples.
@@ -48,19 +50,19 @@ game/
     assets/        models/, audio/, textures/
     source/        generators and original images
   signal-vault/  target-run/  pocket-orchard/  verdant-walk/  instance-grid/
+  pocket-arcade/  two-views/
 .rgine/            builds, exports, captures and caches, ignored
 ```
 
-No file is used by two samples yet, so `shared/` does not exist. Create it with
-the same type folders when one is. This is the
+Pocket Arcade and Two Views share the garden and fox meshes in `shared/`. This is the
 [layout for several small games](../../docs/architecture.md#recommended-project-layout).
 
 ## Saves
 
 The engine stores one checkpoint per project and delivers it to the entry scene.
 The menu receives it as `{"version":1,"games":{...}}` and passes the records on
-in `state.saves`. A sample changes only its own record: `sunwake`, `target_run`
-or `orchard`. The menu rejects the whole checkpoint if any record is newer than
+in `state.saves`. A sample changes only its own record: `sunwake`, `target_run`,
+`orchard` or `arcade`. The menu rejects the whole checkpoint if any record is newer than
 its sample supports, so an unsupported save is never overwritten.
 
 ## Add a sample
@@ -74,10 +76,3 @@ its sample supports, so an unsupported save is never overwritten.
 4. Handle `Escape` in each script, return to `menu` and keep `state.saves`.
 5. Start each replay with the menu action. A replay cannot choose its scene.
    Add a visit to `tour`.
-
-## Pocket Arcade is separate
-
-[Pocket Arcade](../arcade/README.md) needs the `[pixel]` grid, which applies to
-the whole project. Adding it here would draw the other samples at 256 × 224. It
-can move once the engine supports [view styles](../../docs/architecture.md#view-styles)
-per camera ([M2.34](../../docs/checklist.md)).

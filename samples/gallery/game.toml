@@ -1,12 +1,47 @@
 version = 1
 name = "Rgine Gallery"
-description = "Six engine samples in one project. Pick one from the menu with 1 to 6. Escape returns to the menu. Each replay opens its own sample first."
+description = "Eight engine samples in one project. Pick one from the menu with 1 to 8. Escape returns to the menu. Each replay opens its own sample first."
 entry = "menu"
 save_id = "rgine.gallery"
-actions = ["1", "2", "3", "4", "5", "6", "Escape", "start", "restart", "interact", "jump", "pause", "claim", "upgrade", "service_request", "freeze", "hide_row"]
+actions = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "Escape", "start", "restart", "interact", "jump", "pause", "claim", "upgrade", "service_request", "freeze", "hide_row"]
 
 [services]
 rewarded_ads = "fake"
+
+# Texts of the Pocket Arcade menu.
+[localization]
+default = "en"
+fallback = "en"
+
+[localization.locales.en]
+direction = "ltr"
+
+[localization.locales.en.messages]
+sample_title = "Pocket Arcade"
+stages_cleared = "Stages cleared"
+genre_platformer = "Platformer"
+genre_puzzle = "Puzzle"
+genre_fps = "FPS"
+genre_rts = "RTS"
+genre_racing = "Racing"
+genre_action_rpg = "Action RPG"
+genre_platformer_3d = "3D Platformer"
+genre_racing_3d = "3D Racing"
+genre_action_rpg_3d = "3D Action RPG"
+
+[localization.locales.ar]
+direction = "rtl"
+
+[localization.locales.ar.messages]
+sample_title = "أركيد الجيب"
+stages_cleared = "المراحل المكتملة"
+
+[localization.locales.ja]
+direction = "ltr"
+
+[localization.locales.ja.messages]
+sample_title = "ポケットアーケード"
+stages_cleared = "クリアしたステージ"
 
 [scenes]
 menu = "game/menu/scenes/menu.json"
@@ -20,6 +55,18 @@ range = "game/target-run/scenes/range.json"
 orchard = "game/pocket-orchard/scenes/orchard.json"
 meadow = "game/verdant-walk/scenes/meadow.json"
 field = "game/instance-grid/scenes/field.json"
+arcade = "game/pocket-arcade/scenes/menu.json"
+jump = "game/pocket-arcade/scenes/jump.json"
+push = "game/pocket-arcade/scenes/push.json"
+aim = "game/pocket-arcade/scenes/aim.json"
+command = "game/pocket-arcade/scenes/command.json"
+drive = "game/pocket-arcade/scenes/drive.json"
+quest = "game/pocket-arcade/scenes/quest.json"
+leap = "game/pocket-arcade/scenes/leap.json"
+kart = "game/pocket-arcade/scenes/kart.json"
+grove = "game/pocket-arcade/scenes/grove.json"
+two-views = "game/two-views/scenes/garden.json"
+two-views-pixel = "game/two-views/scenes/board.json"
 
 [prefabs]
 prism = "game/sunwake/prefabs/prism.json"
@@ -41,6 +88,17 @@ save_migration = "game/pocket-orchard/tests/save-migration.json"
 walk = "game/verdant-walk/tests/walk.json"
 field = "game/instance-grid/tests/field-replay.json"
 controls = "game/instance-grid/tests/controls.json"
+jump = "game/pocket-arcade/tests/jump.json"
+push = "game/pocket-arcade/tests/push.json"
+aim = "game/pocket-arcade/tests/aim.json"
+command = "game/pocket-arcade/tests/command.json"
+drive = "game/pocket-arcade/tests/drive.json"
+quest = "game/pocket-arcade/tests/quest.json"
+leap = "game/pocket-arcade/tests/leap.json"
+kart = "game/pocket-arcade/tests/kart.json"
+grove = "game/pocket-arcade/tests/grove.json"
+arcade_migration = "game/pocket-arcade/tests/migration.json"
+two_views = "game/two-views/tests/switch.json"
 
 [assets]
 ui-menu = { path = "game/menu/ui/menu.html" }
@@ -81,3 +139,38 @@ ui-meadow = { path = "game/verdant-walk/ui/meadow.html" }
 # instance-grid
 marker = { path = "game/instance-grid/assets/models/marker.rgm" }
 ui-field = { path = "game/instance-grid/ui/field.html" }
+# shared
+garden = { path = "game/shared/assets/models/garden.rgm" }
+fox = { path = "game/shared/assets/models/fox.rgm" }
+# pocket-arcade
+isles = { path = "game/pocket-arcade/assets/models/isles.rgm" }
+shade = { path = "game/pocket-arcade/assets/models/shade.rgm" }
+course = { path = "game/pocket-arcade/assets/models/course.rgm" }
+car = { path = "game/pocket-arcade/assets/models/car.rgm" }
+slime = { path = "game/pocket-arcade/assets/models/slime.rgm" }
+pulse = { path = "game/pocket-arcade/assets/models/pulse.rgm" }
+key = { path = "game/pocket-arcade/assets/models/key.rgm" }
+left = { path = "game/pocket-arcade/assets/models/left.rgm" }
+middle = { path = "game/pocket-arcade/assets/models/middle.rgm" }
+right = { path = "game/pocket-arcade/assets/models/right.rgm" }
+arcade-art = { path = "game/pocket-arcade/assets/textures/atlas.png" }
+jump-art = { path = "game/pocket-arcade/assets/textures/jump.png" }
+push-art = { path = "game/pocket-arcade/assets/textures/push.png" }
+drive-art = { path = "game/pocket-arcade/assets/textures/drive.png" }
+command-art = { path = "game/pocket-arcade/assets/textures/command.png" }
+quest-art = { path = "game/pocket-arcade/assets/textures/quest.png" }
+pop = { path = "game/pocket-arcade/assets/audio/pop.wav" }
+clear = { path = "game/pocket-arcade/assets/audio/clear.wav" }
+ui-arcade = { path = "game/pocket-arcade/ui/menu.html" }
+ui-jump = { path = "game/pocket-arcade/ui/play.html" }
+ui-push = { path = "game/pocket-arcade/ui/play.html" }
+ui-aim = { path = "game/pocket-arcade/ui/play.html" }
+ui-command = { path = "game/pocket-arcade/ui/play.html" }
+ui-drive = { path = "game/pocket-arcade/ui/play.html" }
+ui-quest = { path = "game/pocket-arcade/ui/play.html" }
+ui-leap = { path = "game/pocket-arcade/ui/play.html" }
+ui-kart = { path = "game/pocket-arcade/ui/play.html" }
+ui-grove = { path = "game/pocket-arcade/ui/play.html" }
+# two-views
+ui-two-views = { path = "game/two-views/ui/views.html" }
+ui-two-views-pixel = { path = "game/two-views/ui/views.html" }

@@ -167,21 +167,22 @@ greeting = "Ready"
         path.write_text(json.dumps(dict(seed=31, steps=steps)))
 
     def test_m2_7_arcade_progress_upgrade(self):
-        self.copy_project("samples/arcade")
-        route = "jump-route.json"
-        first = {"version": 1, "completed": ["jump", "push", "jump"]}
-        self.route(route, [
-            dict(input={"saved": first}, expect={"/checkpoint/version": 2,
-                 "/checkpoint/completed": ["jump", "push"], "/state/completed": ["jump", "push"]})
-        ])
-        migrated = self.invoke("test", "--scenario", "jump")["snapshot"]["checkpoint"]
-        self.route(route, [dict(input={"saved": migrated},
-                                expect={"/state/completed":["jump","push"], "/state/completionCount":2})])
+        self.copy_project("samples/gallery")
+        route = "game/pocket-arcade/tests/jump.json"
+
+        def write(record, expect):
+            self.route(route, [dict(input={"saved": {"version": 1, "games": {"arcade": record}}}),
+                               dict(input={"actions": ["7"]}, expect=expect)])
+
+        upgraded = {"version": 2, "completed": ["jump", "push"]}
+        write({"version": 1, "completed": ["jump", "push", "jump"]},
+              {"/checkpoint/games/arcade": upgraded, "/state/saves/arcade": upgraded})
+        self.invoke("test", "--scenario", "jump")
+        write(upgraded, {"/state/saves/arcade": upgraded, "/state/completionCount": 2})
         self.assertNotIn("checkpoint", self.invoke("test", "--scenario", "jump")["snapshot"])
-        self.route(route, [dict(input={"saved": {"version": 999}}, expect={"/tick":1})])
-        self.invoke("test", "--scenario", "jump", reject="newer")
-        self.route(route, [dict(input={"saved": {"version": 2, "completed": ["missing"]}},
-                                expect={"/tick":1})])
+        write({"version": 999}, {"/tick": 2})
+        self.invoke("test", "--scenario", "jump", reject="Unsupported save version for arcade")
+        write({"version": 2, "completed": ["missing"]}, {"/tick": 2})
         self.invoke("test", "--scenario", "jump", reject="Invalid Arcade stage")
 
     def test_m2_8_suspension_does_not_consume_animation_ticks(self):

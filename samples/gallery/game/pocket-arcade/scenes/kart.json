@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "id": "kart",
+  "script": "game/pocket-arcade/scripts/three.rhai",
+  "view_style": {"kind":"pixel", "width":256, "height":224, "lock":"expand"},
+  "data": {
+    "mode": "kart",
+    "title": "Ridge Rush",
+    "goal": "Pass all three gates in 8s",
+    "help": "Gas · A/D steer"
+  },
+  "required": [
+    "ui-kart",
+    "pop",
+    "clear"
+  ],
+  "fixed_camera": true,
+  "min_horizontal_fov": 62,
+  "ambient": [
+    1,
+    0.52,
+    0.32
+  ],
+  "entities": [
+    {
+      "id": "course",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "components": {
+        "asset": "course"
+      }
+    },
+    {
+      "id": "hero",
+      "movable": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "components": {
+        "asset": "car"
+      }
+    }
+  ]
+}

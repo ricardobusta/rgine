@@ -21,9 +21,9 @@ Each game project keeps generated local engine data under its ignored `.rgine/` 
 
 Start with the [product design](docs/design.md) and the [design interview](docs/interview.md).
 
-Open the [Rgine Gallery](samples/gallery/README.md) to try six samples from one menu. Each sample keeps its code and assets in its own folder.
+Open the [Rgine Gallery](samples/gallery/README.md) to try eight samples from one menu. Each sample keeps its code and assets in its own folder.
 
-Open [Pocket Arcade](samples/arcade/README.md) for nine tiny genre demos. It opts into a configurable 256 × 224 pixel grid for a retro-console look. For a standard-resolution 3D showcase, try [Verdant Reach](samples/gallery/game/verdant-walk/README.md), a first-person walk through a sunlit meadow with a pond, flowers, trees and a waterfall overlook. The engine enables pixel-grid scaling only when a game declares `[pixel]` in its own `game.toml`. That setting covers a whole project, so the arcade stays outside the gallery.
+Open [Pocket Arcade](samples/gallery/game/pocket-arcade/README.md) for nine tiny genre demos on a configurable 256 × 224 pixel grid. For a standard-resolution 3D showcase, try [Verdant Reach](samples/gallery/game/verdant-walk/README.md), a first-person walk through a sunlit meadow with a pond, flowers, trees and a waterfall overlook. Each scene and camera chooses its own [view style](docs/architecture.md#view-styles), and [Two Views](samples/gallery/game/two-views/README.md) draws both at the same time.
 
 Play [Sunwake](samples/gallery/game/sunwake/README.md) to try a complete first-person game with checkpoints, sound and a deterministic replay. The [sample report](samples/gallery/game/sunwake/report.md) includes export sizes, image checks and CPU timings.
 

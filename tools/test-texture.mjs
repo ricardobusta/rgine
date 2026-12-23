@@ -41,7 +41,7 @@ try {
                 assert.equal(started.path, undefined);
                 console.log(backend, "portable sprite atlas passed (BC unavailable)");
             } else {
-                assert.equal(started.path, "jump.png");
+                assert.equal(started.path, "game/pocket-arcade/assets/textures/jump.png");
                 const result = await page.evaluate(async () => {
                     const path = game.sprite_texture_path();
                     const digest = pack.spriteTextures[path];

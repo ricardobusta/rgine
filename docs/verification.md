@@ -279,7 +279,8 @@ reactivation, and rollback when a patch also contains an invalid ID.
 The [Pocket Arcade browser test](../tools/test-arcade.mjs) passed in Chrome on
 macOS on both WebGPU and WebGL2. It upgraded a seeded v1 checkpoint before
 gameplay, preserved the record while clearing and retrying stages, and
-restored all nine clears after reload. The quick lane verifies migration
+restored all nine clears after reload. That was before the arcade moved into
+the gallery. The quick lane verifies migration
 idempotence and rejects newer versions and invalid stage IDs.
 
 The [Pocket Orchard sample](../samples/gallery/game/pocket-orchard/README.md) runs five controlled-calendar replays for growth, capped offline accrual, fake provider results, clock rollback, and v1 save migration. Its browser test restores a legacy checkpoint, advances time without waiting, persists a claim across reload, checks the upgraded storage cap, and rejects cancelled, failed, unavailable, unsolicited, and duplicate rewards. The probe runs against exported WebGPU and WebGL2 builds and is included in CI. This verifies save and progression behavior; it does not measure an instanced rendering workload or sustained physical-device performance.
@@ -674,15 +675,31 @@ The browser audio contract spies on decoded buffers and playback starts. Repeate
 
 Run `tools/check` for the 100-cycle lease test, budget rejection, six target cook profiles, selective invalidation, corrupt cache recovery and MCP discovery. With a web host built, `python3 tools/test-cook.py` also compares ZIPs from a warmed cache and a fresh copy of the same fixture after removing its generated workspace. Both ZIPs matched byte for byte locally.
 
-For an interactive check, use **F3** or `?stats=1` on the live preview. Every 30 frame intervals the panel shows FPS, p95 frame time, CPU time for simulation plus UI, CPU time for render submission, triangles, CPU residency and GPU asset bytes. WebGPU also reports render pass p95 when timestamp queries are supported. Each result counts positive, zero and missed intervals separately. Only positive intervals enter the percentile. Four asynchronous readback slots bound pending work. The renderer skips samples if all slots are busy. Results may arrive in the next window. Switching scenes, resizing, reloading or hiding the panel discards the old window. WebGL2 and devices without timestamp queries display an explicit unavailable status. Only the preview host serves the panel. Run `node tools/test-arcade.mjs http://127.0.0.1:8732` against the arcade preview to exercise the panel on WebGPU and WebGL2.
+For an interactive check, use **F3** or `?stats=1` on the live preview. Every 30 frame intervals the panel shows FPS, p95 frame time, CPU time for simulation plus UI, CPU time for render submission, triangles, CPU residency and GPU asset bytes. WebGPU also reports render pass p95 when timestamp queries are supported. Each result counts positive, zero and missed intervals separately. Only positive intervals enter the percentile. Four asynchronous readback slots bound pending work. The renderer skips samples if all slots are busy. Results may arrive in the next window. Switching scenes, resizing, reloading or hiding the panel discards the old window. WebGL2 and devices without timestamp queries display an explicit unavailable status. Only the preview host serves the panel. Run `node tools/test-arcade.mjs http://127.0.0.1:8731` against the gallery preview to exercise the panel on WebGPU and WebGL2.
 
 Run `node tools/profile-web.mjs EXTRACTED_DIRECTORY REPLAY.json [OUTPUT.json]` to measure an exported player in Chrome. Pass an unused output path in the project's ignored profiles directory. The [standalone report](../samples/gallery/game/sunwake/report.md) records the results for an extracted ZIP. The tool prefetches content, warms the starting view for 30 frames, advances one fixed tick per animation frame, checks replay assertions and drains outstanding queries. CPU times include the Wasm step and render submission respectively. The harness excludes network transfer, DOM UI, audio playback and save writes. Browser timer quantization and device load can affect short intervals.
 
 On 2026-12-16, four cycles from the menu to Sky Steps and back on each browser backend returned to 917,600 and 75,228 active GPU asset bytes respectively with the current vertex layout. Renderer-owned fallback bindings are excluded. The menu previously used 5,767,264 bytes. Splitting the artwork by scene saved 84% of the menu's GPU payload. The menu and five 2D scene screenshots matched the previous PNGs byte for byte. The web cook reused all eight media variants on a warm run, and the development ZIP passed the package check and all nine Chrome routes. The earlier streaming build contained 45 files and measured 2,381,030 bytes compressed and 10,679,419 expanded. Two exports had identical SHA-256 digests. The extracted files matched the browser-tested static directory.
 
-Run `node tools/test-stream.mjs EXTRACTED_ARCADE_DIRECTORY` against an arcade export. The Chrome probe compares requested content hashes with the startup inventory. On WebGPU and WebGL2 the initial 16 files accounted for 44,793 of 722,517 cooked game bytes. That defers about 94% of game content. The figures exclude the engine, player scripts, index, notices, and transport compression. They measure body sizes from the requested files and do not predict startup latency.
+Run `node tools/test-stream.mjs EXTRACTED_GALLERY_DIRECTORY` against a gallery export. The Chrome probe compares requested content hashes with the startup inventory. When the arcade was its own project, the initial 16 files on WebGPU and WebGL2 accounted for 44,793 of 722,517 cooked game bytes. That defers about 94% of game content. The figures exclude the engine, player scripts, index, notices, and transport compression. They measure body sizes from the requested files and do not predict startup latency.
 
 The same probe checks actual worker messages, transfer sizes and digests. It cancels a completed decode before scene activation and verifies the old scene stays playable and the worker is released. It also delays a request, cancels it and enters a different scene, then corrupts a response and retries it successfully. It checks reuse on restart and a fresh request after leaving and re-entering the course. A runtime test compares 100 cycles of deferred loading against the eager simulator, including failed digest verification, canceled staging, explicit retention and release. A separate test checks hot reload with stale bytes. The browser preview probe verifies that an inactive asset stays deferred, 22 scene parameter edits reuse the resident mesh, and changing that mesh causes exactly one new fetch and decode while preserving selection. It also checks that a scene without a sky retains its background when directional lighting changes.
+
+## View styles
+
+On 2026-12-23 the renderer gained separate state for each [camera](architecture.md#view-styles). Captures of 29 scenes from the fixtures and samples, taken before and after the split with the same software Vulkan driver, are byte-identical. The nine Pocket Arcade stages also kept their exact pixels after the move into the gallery.
+
+```sh
+tools/cargo test --locked -p rgine-render --lib view:: -- --ignored
+target/debug/rgine --project samples/gallery test --scenario two_views
+node tools/test-views.mjs
+```
+
+- The GPU tests need a graphics adapter. One draws a pixel-perfect camera alone and then beside a realistic one, and compares its output. One puts pixel sprites over a realistic backdrop. One switches scenes 20 times and expects the starting asset and target bytes.
+- The browser probe checks that each logical pixel of the map in [Two Views](../samples/gallery/game/two-views/README.md) covers an even 4 × 4 block while the main view uses the full 1280 × 720. It then switches styles repeatedly and compares the GPU counters. It passed on WebGL2 with software rendering.
+- The arcade and streaming probes passed on WebGL2 after the move. The container's headless Chrome loses its WebGPU device with the previous engine version too, so WebGPU still needs a run on a machine with a GPU. Metal, Windows and mobile players were not run.
+
+`rgine profile --render` now draws a pixel-perfect scene at its logical resolution. Earlier versions drew it at 1280 × 720, so their GPU times are not comparable.
 
 ## Native background loading
 
@@ -692,7 +709,7 @@ Run `python3 tools/test-native-stream.py` to compare every authored route across
 
 Run `node tools/test-decode.mjs EXTRACTED_GALLERY_DIRECTORY` to compare a worker, a missing worker API and a blocked worker constructor. The [browser sample report](../samples/gallery/game/verdant-walk/report.md#browser-decoding) records event-loop responsiveness and frame equality. Runtime contracts cover budget rejection before decode, stale results, worker vertices with nonfinite values, negative RGB or out-of-range UV, legacy UV rejection, partial cancellation, both mesh layouts and texture reload. The separate `profile-web.mjs` harness drives the Wasm player directly with synchronous decoding.
 
-All nine arcade routes passed native cooked replay for each of the six profile names. For example, `target/release/rgine --project samples/arcade test --scenario kart --target web` read 299,352 bytes during the route. A profile selects data conversion. Device launch, native distribution and platform-specific graphics require separate checks.
+All nine arcade routes passed native cooked replay for each of the six profile names. For example, `target/release/rgine --project samples/gallery test --scenario kart --target web` read 299,352 bytes during the route before the arcade moved into the gallery. A profile selects data conversion. Device launch, native distribution and platform-specific graphics require separate checks.
 
 The table records local release CLI profiles for arcade source revision `55155e7f613184bfec54c1765120efddcde40a828d167ab3e7e4fd4de5e2e01c`. Each run used Metal on an Apple M3 Max, three warmup ticks and 70 measured ticks at a fixed 426 × 240 logical render size. These are short samples of each route. The final column shows the limited number of positive GPU timestamp intervals. Timing comparisons need wider coverage.
 
@@ -703,7 +720,7 @@ The table records local release CLI profiles for arcade source revision `55155e7
 | kart | 259,025 | 1,179,238 | 228,568 | 3,174 | 36/70 |
 | grove | 226,337 | 1,146,550 | 195,940 | 2,616 | 36/70 |
 
-For example, run `target/release/rgine --project samples/arcade profile --scenario jump --warmup 3 --frames 70 --render`. The `gpuAssetsAtPeak` categories sum to `peakGpuAssetBytes`. These count the renderer's active vertex, pose and sprite buffers and uncompressed atlas textures. They exclude attachments, driver overhead, pipeline state, upload staging and allocations retained by submitted GPU work. CPU asset bytes follow the [runtime lease contract](architecture.md#runtime-leases). Process memory and device-wide GPU memory require separate measurements.
+For example, run `target/release/rgine --project samples/gallery profile --scenario jump --warmup 3 --frames 70 --render`. The `gpuAssetsAtPeak` categories sum to `peakGpuAssetBytes`. These count the renderer's active vertex, pose and sprite buffers and uncompressed atlas textures. They exclude attachments, driver overhead, pipeline state, upload staging and allocations retained by submitted GPU work. CPU asset bytes follow the [runtime lease contract](architecture.md#runtime-leases). Process memory and device-wide GPU memory require separate measurements.
 
 ## Coordinated edits and recovery
 

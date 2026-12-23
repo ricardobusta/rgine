@@ -27,6 +27,13 @@
     {"input":{"actions":["Escape"]}},
     {"input":{"actions":["3"]},"expect":{"/state/bestScore":1}},
     {"input":{"actions":["Escape"]}},
-    {"input":{"actions":["4"],"calendar":1015},"expect":{"/state/credits":20,"/state/pending":5}}
+    {"input":{"actions":["4"],"calendar":1015},"expect":{"/state/credits":20,"/state/pending":5}},
+    {"input":{"actions":["Escape"],"calendar":1015}},
+    {"input":{"actions":["7"]},"expect":{"/scene":"arcade","/viewport/width":426,"/viewport/height":240}},
+    {"input":{"actions":["9"]},"expect":{"/scene":"grove"}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"arcade"}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/assets/live":1,"/viewport/width":1280}},
+    {"input":{"actions":["8"]},"expect":{"/scene":"two-views","/viewport/width":1280}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/assets/live":1}}
   ]
 }

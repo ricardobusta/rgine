@@ -1,12 +1,14 @@
-// Exercise actual browser requests, cancellation and digest verification on a cooked arcade.
+// Exercise actual browser requests, cancellation and digest verification on a cooked gallery.
 import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, openSample} from "./browser-host.mjs";
 import {readFile,stat} from "node:fs/promises";
 import {join} from "node:path";
 import assert from "node:assert/strict";
 
 const directory=process.argv[2];
-assert(directory,"usage: node tools/test-stream.mjs ARCADE_DIRECTORY");
+assert(directory,"usage: node tools/test-stream.mjs GALLERY_DIRECTORY");
+const arcade="game/pocket-arcade/", models=arcade+"assets/models/";
+const art=arcade+"assets/textures/atlas.png";
 const index=JSON.parse(await readFile(join(directory,"project.json")));
 const expected=new Set(index.stream.bootstrap.map(path=>index.files[path]));
 const all=new Set(Object.values(index.files));
@@ -51,7 +53,7 @@ try {
         // Simulate a delayed course and then a damaged response for the same URL.
         let attempts=0,resume;
         const gate=new Promise(resolve=>{resume=resolve;});
-        const course=index.files["course.rgm"];
+        const course=index.files[models+"course.rgm"];
         await page.route(base+"/"+course,async route=>{
             const attempt=++attempts;
             if(attempt===1) {
@@ -66,19 +68,23 @@ try {
             const menu=page.getByRole("heading",{name:"Pocket Arcade"});
             const panel=page.locator("#asset-transfer");
             const title=page.locator('[data-bind="title"]');
-            await menu.waitFor();
+            await page.locator(".grid").waitFor();
             const startupDecode=await page.evaluate(()=>decoding);
             assert.equal(startupDecode.active,0);
-            assert.deepEqual(startupDecode.results,[["atlas.png",index.files["atlas.png"],"Uint8Array",512*448*4]]);
+            assert.deepEqual(startupDecode.results,[]);
             assert.deepEqual(new Set(requests),expected);
             assert.equal(requests.length,expected.size,"duplicate startup fetches");
-            for(const path of ["course.rgm","car.rgm","jump.png","play.html","pop.wav","clear.wav"]){
+            for(const path of [models+"course.rgm",models+"car.rgm",art,arcade+"assets/textures/jump.png",
+                arcade+"ui/play.html",arcade+"assets/audio/pop.wav",arcade+"assets/audio/clear.wav"]){
                 assert(!requests.includes(index.files[path]),"eager fetch of "+path);
             }
             const startup=await bytes(requests);
             assert.equal(index.stream.bootstrapBytes,startup);
             assert.equal(index.stream.bootstrapFiles,requests.length);
             assert(startup<total/4);
+            await openSample(page,7);
+            await menu.waitFor();
+            assert.deepEqual(await page.evaluate(()=>decoding.results),[[art,index.files[art],"Uint8Array",512*448*4]]);
             await page.evaluate(()=>{decoding.hold=true;});
             await page.keyboard.press("1");
             await page.waitForFunction(()=>decoding.held);
@@ -102,14 +108,14 @@ try {
             await page.keyboard.press("Escape");
             await menu.waitFor();
             await page.keyboard.press("8");
-            await panel.getByText(/content hash mismatch for course.rgm/).waitFor();
+            await panel.getByText(/content hash mismatch for \S*course.rgm/).waitFor();
             assert(await menu.isVisible());
             await panel.getByRole("button",{name:"Retry"}).click();
             await page.getByText("Ridge Rush",{exact:true}).waitFor();
             assert.equal(attempts,3);
             assert.equal(await title.textContent(),"Ridge Rush");
             const count=hash=>requests.filter(v=>v===hash).length;
-            const car=index.files["car.rgm"];
+            const car=index.files[models+"car.rgm"];
             const previous=count(car);
             await page.keyboard.down("w");
             await page.waitForFunction(()=>document.querySelector(".score").innerText.includes("7s"));
@@ -125,12 +131,12 @@ try {
             assert.equal(attempts,4);
             const done=await page.evaluate(()=>decoding);
             assert.equal(done.active,0);
-            const meshes=done.results.filter(([path])=>path==="course.rgm");
+            const meshes=done.results.filter(([path])=>path===models+"course.rgm");
             assert.equal(meshes.length,2,"corrupt and cancelled downloads never reach the decoder");
             const source=await readFile(join(directory,course));
             const stride=source.subarray(0,4).toString()==="RGM1"?24:32;
             for (const result of meshes) assert.deepEqual(result,
-                ["course.rgm",course,"Float32Array",(source.length-4)/stride*32]);
+                [models+"course.rgm",course,"Float32Array",(source.length-4)/stride*32]);
             assert.deepEqual(errors,[]);
             console.log(backend, startup,"of",total,"content bytes at startup, worker PNG and mesh decode, cancellation, retry, eviction and re-entry passed");
         } catch(error) {
