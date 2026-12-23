@@ -2,9 +2,12 @@
 //! Native geometry reads a bounded subset of inline and stylesheet rules.
 //! Direct text is retained for the native compositor.
 
-use crate::ui_layout::{HudLayout, HudNode, HudStyle, Length, layout_hud, layout_hud_scaled};
+use crate::ui_layout::{
+    HudLayout, HudNode, HudStyle, Length, layout_hud, layout_hud_scaled, layout_hud_state,
+};
 use anyhow::{Context, Result, ensure};
 use rgine_runtime::Viewport;
+use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
 
 const TAGS: &[&str] = &[
@@ -85,6 +88,10 @@ impl HudDocument {
         layout_hud_scaled(&self.nodes, viewport, scale)
     }
 
+    pub fn layout_state(&self, viewport: Viewport, scale: f32, state: &Value) -> Result<HudLayout> {
+        layout_hud_state(&self.nodes, viewport, scale, state)
+    }
+
     pub fn element_count(&self) -> usize {
         fn count(nodes: &[HudMarkupNode]) -> usize {
             nodes
@@ -114,10 +121,26 @@ impl HudDocument {
                 || element.attributes.keys().any(|name| {
                     !matches!(
                         name.as_str(),
-                        "style" | "class" | "data-action" | "data-safe-area"
+                        "style"
+                            | "class"
+                            | "data-action"
+                            | "data-safe-area"
+                            | "data-bind"
+                            | "data-visible"
                     )
                 })
             {
+                return false;
+            }
+            if ["data-bind", "data-visible"].iter().any(|name| {
+                element.attributes.get(*name).is_some_and(|key| {
+                    key.is_empty()
+                        || key.len() > 128
+                        || !key
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+                })
+            }) {
                 return false;
             }
             let style = element
@@ -136,6 +159,9 @@ impl HudDocument {
                 .children
                 .iter()
                 .any(|child| matches!(child, HudMarkupNode::Element(_)));
+            if has_child_element && element.attributes.contains_key("data-bind") {
+                return false;
+            }
             let direct = element.children.iter().filter_map(|child| match child {
                 HudMarkupNode::Text(text) => Some(text),
                 HudMarkupNode::Element(_) => None,
@@ -770,6 +796,8 @@ fn layout_nodes(markup: &[HudMarkupNode], rules: &[CssRule]) -> Vec<HudNode> {
                 };
                 let mut node = HudNode::new(&id, computed_style(element, rules).0);
                 node.action = element.attributes.get("data-action").cloned();
+                node.binding = element.attributes.get("data-bind").cloned();
+                node.visible = element.attributes.get("data-visible").cloned();
                 let text = element
                     .children
                     .iter()
@@ -793,6 +821,7 @@ fn layout_nodes(markup: &[HudMarkupNode], rules: &[CssRule]) -> Vec<HudNode> {
 mod tests {
     use super::{HudDocument, HudMarkupNode, css_color};
     use rgine_runtime::Viewport;
+    use serde_json::json;
     use std::{fs, path::PathBuf};
 
     #[test]
@@ -846,7 +875,8 @@ mod tests {
             "<style>@media(max-width:400px){button{background:#fff}}</style><button style='position:absolute'>Go</button>",
             "<style>button{display:flex}</style><button style='position:absolute'>Go</button>",
             "<style>button{background:#f00</style><button style='position:absolute'>Go</button>",
-            "<button data-bind='label' style='position:absolute'>Go</button>",
+            "<button data-bind='label' style='position:absolute'><span>nested</span></button>",
+            "<button data-visible='a.b' style='position:absolute'>Go</button>",
             "<button style='position:absolute;display:flex'>Go</button>",
             "<section><button style='position:absolute'>Go</button></section>",
             "<button style='position:absolute'>A<span style='position:absolute'>B</span></button>",
@@ -858,6 +888,29 @@ mod tests {
                 "{source}"
             );
         }
+    }
+
+    #[test]
+    fn canvas_state_binding_and_visibility_share_layout_and_hit_regions() {
+        let source = b"<style>.label{position:absolute;left:24px;top:24px;width:160px;height:48px;background:#f00}.control{position:absolute;right:24px;bottom:24px;width:80px;height:48px;background:#0f0}</style><output class='label' data-bind='caption'></output><section data-safe-area data-visible='show'><button class='control' data-action='begin'>Go</button></section>";
+        let document = HudDocument::parse(source, &["begin".to_owned()]).unwrap();
+        assert!(document.canvas_ready());
+        let viewport = Viewport {
+            width: 400,
+            height: 800,
+            insets: [40, 30, 30, 20],
+        };
+        let visible = document
+            .layout_state(viewport, 1., &json!({"caption":"Ready","show":true}))
+            .unwrap();
+        assert_eq!(visible.nodes[0].text.as_deref(), Some("Ready"));
+        assert_eq!(visible.action_at(300., 720.), Some("begin"));
+        let hidden = document
+            .layout_state(viewport, 1., &json!({"caption":"Done","show":false}))
+            .unwrap();
+        assert_eq!(hidden.nodes[0].text.as_deref(), Some("Done"));
+        assert!(hidden.rect("1").is_none());
+        assert_eq!(hidden.action_at(300., 720.), None);
     }
 
     #[test]

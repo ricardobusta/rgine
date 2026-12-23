@@ -140,6 +140,19 @@ compiles there; physical mobile input and insets still need device checks.
 The installed `native-ios-sim` lane, `tools/build-ios`, `tools/build-android`
 and `tools/check` passed after the change.
 
+The `m1_4_canvas_state_hud` packaged case first showed four visible DOM HUD
+children. Positioned `data-bind` and `data-visible` nodes now resolve scene
+state in the shared Rust layout. Chrome WebGPU and WebGL2 at 1× and 2× show a
+bound label changing on the canvas and a hidden button disappearing from draw
+and hit testing. The `m1_4_capture_bound_hud` Metal case checks that two bound
+values change capture pixels and a false visibility value reveals the blue
+background beneath the button. Dynamic state on richer flow and nested-text
+HUDs still uses the browser DOM path.
+The installed iOS pixel-grid case now also hides its action button after an
+injected tap and confirms that it leaves the reported HUD layout and GPU
+samples. `tools/build-ios`, `tools/build-android`, `tools/build-web`, the
+required `web` and `gpu` lanes, and `tools/check` passed.
+
 The iOS surface now converts screen-positioned window geometry through the
 same bounded content-rectangle rule as Android. Synthetic portrait and
 landscape cases cover offsets, negative origins and oversized content. The

@@ -49,6 +49,40 @@ class Workloads(ProjectCase):
         self.assertNotEqual(hashlib.sha256(with_text.read_bytes()).hexdigest(),
                             hashlib.sha256(without_text.read_bytes()).hexdigest())
 
+    def test_m1_4_capture_bound_hud(self):
+        self.manifest += '\n[assets.ui-stage]\npath = "hud.html"\n'
+        self.scene["required"] = ["ui-stage"]
+        self.script = '''fn update(state, event) {
+    if event.phase == "enter" { return #{state:#{label:"One", show:true}}; }
+    #{state:state}
+}'''
+        self.write()
+        (self.root / "hud.html").write_text(
+            '<div style="position:absolute;inset:0;background:#0000ff"></div>'
+            '<button data-bind="label" data-visible="show" '
+            'style="position:absolute;left:0;top:0;width:128px;height:48px;'
+            'background:#ff0000;color:#ffffff"></button>', encoding="utf8")
+        first = self.root / ".rgine/captures/bound-one.png"
+        self.invoke("capture", "--output", first)
+        (self.root / "stage.rhai").write_text(self.script.replace('label:"One"', 'label:"Two"'))
+        second = self.root / ".rgine/captures/bound-two.png"
+        self.invoke("capture", "--output", second)
+        self.assertNotEqual(hashlib.sha256(first.read_bytes()).digest(),
+                            hashlib.sha256(second.read_bytes()).digest())
+        (self.root / "stage.rhai").write_text(
+            self.script.replace('label:"One", show:true', 'label:"Two", show:false'))
+        hidden = self.root / ".rgine/captures/bound-hidden.png"
+        self.invoke("capture", "--output", hidden)
+        data = hidden.read_bytes()
+        offset = 8
+        compressed = bytearray()
+        while offset < len(data):
+            length = struct.unpack_from(">I", data, offset)[0]
+            if data[offset + 4:offset + 8] == b"IDAT":
+                compressed.extend(data[offset + 8:offset + 8 + length])
+            offset += length + 12
+        self.assertEqual(zlib.decompress(compressed)[1:5], bytes((0, 0, 255, 255)))
+
     def test_m1_4_pixel_capture_hud(self):
         self.manifest += ('\n[assets.ui-stage]\npath = "hud.html"\n'
                           '[pixel]\nwidth = 320\nheight = 180\nlock = "fit"\n')

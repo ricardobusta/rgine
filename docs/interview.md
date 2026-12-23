@@ -134,6 +134,10 @@ come from the session's physical surface viewport; HUD geometry uses that
 viewport while the world renderer keeps the pixel-grid simulation dimensions.
 Use the shared presenter for installed native windows too, including their
 GPU HUD smoke capture, so letterboxing and HUD geometry agree with exports.
+Resolve `data-bind` and `data-visible` against top-level scene state in the
+shared HUD layout for positioned nodes. Hidden subtrees leave both the draw
+list and hit regions; bound leaf text uses the same value in browser, native
+and offscreen capture. Cap the drawn value to the compositor's text budget.
 
 **Native checkpoints.** Use the existing `save_id` as the stable storage
 identity. The native player writes complete version-one checkpoints to SQLite

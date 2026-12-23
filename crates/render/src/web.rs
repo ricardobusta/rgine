@@ -206,7 +206,7 @@ impl Player {
             .hud
             .as_ref()
             .unwrap()
-            .layout_scaled(viewport, self.hud_scale)
+            .layout_state(viewport, self.hud_scale, &self.game.frame.state)
             .map_err(js_error)?;
         let route = self.hud_router.route(Some(&layout), pointer);
         Ok(
@@ -491,13 +491,14 @@ impl Player {
                 .hud
                 .as_ref()
                 .unwrap()
-                .layout_scaled(
+                .layout_state(
                     Viewport {
                         width,
                         height,
                         insets: self.hud_insets,
                     },
                     self.hud_scale,
+                    &self.game.frame.state,
                 )
                 .map_err(js_error)?;
             self.ui

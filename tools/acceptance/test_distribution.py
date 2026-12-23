@@ -476,6 +476,30 @@ harden = true
         subprocess.run(["node", "tools/test-canvas-hud.mjs", output], cwd=ROOT,
                        check=True, timeout=90)
 
+    def test_m1_4_canvas_state_hud(self):
+        self.manifest += '\n[assets.ui-stage]\npath = "hud.html"\n'
+        self.scene["required"] = ["ui-stage"]
+        self.script = '''fn update(state, event) {
+    if event.phase == "enter" { state = #{caption:"Ready", show:true}; }
+    if "begin" in event.input.actions { state.caption = "Done"; state.show = false; }
+    #{state:state}
+}'''
+        self.write()
+        (self.root / "hud.html").write_text(
+            '<style>.bleed{position:absolute;inset:0;background:#0000ff}'
+            '.label{position:absolute;left:24px;top:24px;width:160px;height:48px;'
+            'background:#ff0000;color:#ffffff}'
+            '.control{position:absolute;right:24px;bottom:24px;width:80px;height:48px;'
+            'background:#00ff00}</style>'
+            '<div class="bleed"></div>'
+            '<output class="label" data-bind="caption"></output>'
+            '<section data-safe-area><button class="control" data-visible="show" '
+            'data-action="begin">Go</button></section>', encoding="utf8")
+        output = self.root / ".rgine/builds/canvas-state-hud-probe"
+        self.invoke("export", "--development", "--output", output)
+        subprocess.run(["node", "tools/test-canvas-state-hud.mjs", output], cwd=ROOT,
+                       check=True, timeout=90)
+
     def test_m1_4_pixel_canvas_hud(self):
         self.manifest = self.manifest.replace(
             'stage = "stage.json"', 'stage = "stage.json"\ndone = "done.json"')
@@ -916,13 +940,14 @@ max_uncompressed_bytes = 1
         self.scene["sky"] = [[0, 1, 1], [0, 1, 1]]
         self.script = '''fn update(state, event) {
     if state.pressed == () { state.pressed = 0; }
-    if "begin" in event.input.actions { state.pressed += 1; }
+    if state.show == () { state.show = true; }
+    if "begin" in event.input.actions { state.pressed += 1; state.show = false; }
     #{state: state}
 }'''
         self.write()
         (self.root / "hud.html").write_text(
             '<div style="position:absolute;inset:0"></div>'
-            '<section data-safe-area><button data-action="begin" '
+            '<section data-safe-area><button data-action="begin" data-visible="show" '
             'style="position:absolute;right:24px;bottom:24px;width:80px;height:48px;'
             'background:#ff0000">Go</button></section>', encoding="utf8")
         app = self.root / ".rgine/builds/pixel-grid.app"
@@ -953,7 +978,8 @@ max_uncompressed_bytes = 1
             sky = report["hudPixels"]["0"]
             self.assertGreater(sky[1], 100)
             self.assertGreater(sky[2], 100)
-            self.assertEqual(report["hudPixels"]["1.0"], [255, 0, 0, 255])
+            self.assertNotIn("1.0", report["hudLayout"])
+            self.assertNotIn("1.0", report["hudPixels"])
             self.assertEqual(report["state"]["pressed"], 1)
         finally:
             subprocess.run([*simctl, "uninstall", device, bundle],

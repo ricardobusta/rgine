@@ -4,6 +4,7 @@
 
 use anyhow::{Result, ensure};
 use rgine_runtime::{Pointer, PointerPhase, Viewport};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,6 +46,8 @@ pub struct HudNode {
     pub id: String,
     pub style: HudStyle,
     pub action: Option<String>,
+    pub binding: Option<String>,
+    pub visible: Option<String>,
     pub text: Option<String>,
     pub children: Vec<Self>,
 }
@@ -55,6 +58,8 @@ impl HudNode {
             id: id.into(),
             style,
             action: None,
+            binding: None,
+            visible: None,
             text: None,
             children: Vec::new(),
         }
@@ -207,8 +212,36 @@ fn axis(
 struct Placement<'a> {
     safe: HudRect,
     scale: f32,
+    state: Option<&'a Value>,
     seen: &'a mut BTreeSet<String>,
     output: &'a mut Vec<PlacedHudNode>,
+}
+
+fn state_truthy(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+        Some(Value::Number(number)) => number.as_f64().is_some_and(|value| value != 0.),
+        Some(Value::String(value)) => !value.is_empty(),
+        Some(Value::Bool(true) | Value::Array(_) | Value::Object(_)) => true,
+    }
+}
+
+fn bound_text(value: Option<&Value>) -> String {
+    fn stringify(value: &Value) -> String {
+        match value {
+            Value::Null => String::new(),
+            Value::String(value) => value.clone(),
+            Value::Array(values) => values.iter().map(stringify).collect::<Vec<_>>().join(","),
+            Value::Object(_) => "[object Object]".into(),
+            value => value.to_string(),
+        }
+    }
+    value
+        .map(stringify)
+        .unwrap_or_default()
+        .chars()
+        .take(1024)
+        .collect()
 }
 
 fn place(
@@ -218,6 +251,11 @@ fn place(
     depth: usize,
     context: &mut Placement<'_>,
 ) -> Result<()> {
+    if let (Some(state), Some(key)) = (context.state, node.visible.as_deref())
+        && !state_truthy(state.get(key))
+    {
+        return Ok(());
+    }
     ensure!(
         depth <= 64 && context.output.len() < 4096,
         "HUD hierarchy limit exceeded"
@@ -256,18 +294,23 @@ fn place(
             height,
         }
     };
+    let text = if let (Some(state), Some(key)) = (context.state, node.binding.as_deref()) {
+        let value = bound_text(state.get(key));
+        (!value.is_empty()).then_some(value)
+    } else {
+        node.text.clone()
+    };
     context.output.push(PlacedHudNode {
         id: node.id.clone(),
         rect,
         action: node.action.clone(),
         background: node.style.background,
         color: node.style.color,
-        font_size: node
-            .text
+        font_size: text
             .as_ref()
             .map(|_| node.style.font_size.unwrap_or(16.) * context.scale),
         text_centered: node.style.text_centered,
-        text: node.text.clone(),
+        text,
     });
     for child in &node.children {
         place(
@@ -286,6 +329,24 @@ pub fn layout_hud(nodes: &[HudNode], viewport: Viewport) -> Result<HudLayout> {
 }
 
 pub fn layout_hud_scaled(nodes: &[HudNode], viewport: Viewport, scale: f32) -> Result<HudLayout> {
+    layout_hud_inner(nodes, viewport, scale, None)
+}
+
+pub fn layout_hud_state(
+    nodes: &[HudNode],
+    viewport: Viewport,
+    scale: f32,
+    state: &Value,
+) -> Result<HudLayout> {
+    layout_hud_inner(nodes, viewport, scale, Some(state))
+}
+
+fn layout_hud_inner(
+    nodes: &[HudNode],
+    viewport: Viewport,
+    scale: f32,
+    state: Option<&Value>,
+) -> Result<HudLayout> {
     ensure!(
         scale.is_finite() && (0.25..=16.).contains(&scale),
         "invalid HUD display scale"
@@ -312,6 +373,7 @@ pub fn layout_hud_scaled(nodes: &[HudNode], viewport: Viewport, scale: f32) -> R
     let mut context = Placement {
         safe,
         scale,
+        state,
         seen: &mut seen,
         output: &mut output.nodes,
     };

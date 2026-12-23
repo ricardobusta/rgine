@@ -412,7 +412,13 @@ impl Player {
             let layout = self
                 .hud
                 .as_ref()
-                .map(|hud| hud.layout_scaled(viewport, surface.hud_scale_factor()))
+                .map(|hud| {
+                    if let Some(game) = self.game.session() {
+                        hud.layout_state(viewport, surface.hud_scale_factor(), &game.frame.state)
+                    } else {
+                        hud.layout_scaled(viewport, surface.hud_scale_factor())
+                    }
+                })
                 .transpose()?;
             let routed = self.hud_router.route(layout.as_ref(), pointer);
             if let Some(action) = routed.action {
@@ -514,13 +520,14 @@ impl Player {
             .map(|hud| {
                 let surface = self.surface.as_ref().unwrap();
                 let size = surface.size();
-                hud.layout_scaled(
+                hud.layout_state(
                     Viewport {
                         width: size.width.max(1),
                         height: size.height.max(1),
                         insets: surface.safe_insets(),
                     },
                     surface.hud_scale_factor(),
+                    &game.frame.state,
                 )
             })
             .transpose()?;
