@@ -1,5 +1,5 @@
 use anyhow::{Result, bail};
-use rgine_runtime::{Input, Project, Session, replay, saves::Saves};
+use rgine_runtime::{Input, Project, Session, replay};
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 
@@ -233,8 +233,10 @@ fn rejects_broken_reloads_and_transitions_without_partial_updates() -> Result<()
     Ok(())
 }
 
+#[cfg(feature = "sqlite")]
 #[test]
 fn claim_migration_retry_and_relaunch() -> Result<()> {
+    use rgine_runtime::saves::Saves;
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("save.sqlite");
     let mut db = Saves::open(&path)?;

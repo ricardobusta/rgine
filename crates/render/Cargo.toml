@@ -11,8 +11,8 @@ crate-type = ["rlib","cdylib"]
 [features]
 physics-2d = ["rgine-runtime/physics-2d"]
 physics-3d = ["rgine-runtime/physics-3d"]
-desktop-player = ["dep:winit", "dep:gilrs", "dep:objc2", "dep:objc2-foundation", "dep:objc2-game-controller", "dep:objc2-ui-kit", "rgine-runtime/audio-device"]
-android-player = ["dep:winit", "dep:jni", "rgine-runtime/audio-device"]
+desktop-player = ["rgine-host/sqlite", "dep:winit", "dep:gilrs", "dep:objc2", "dep:objc2-foundation", "dep:objc2-game-controller", "dep:objc2-ui-kit", "rgine-host/audio-device"]
+android-player = ["rgine-host/sqlite", "dep:winit", "dep:jni", "rgine-host/audio-device"]
 scene-inspector = ["rgine-runtime/scene-inspector"]
 
 [[bin]]
@@ -21,6 +21,7 @@ required-features = ["desktop-player"]
 
 [dependencies]
 anyhow.workspace = true
+rgine-host.workspace = true
 rgine-runtime.workspace = true
 wgpu = { version = "26", features = ["webgl"] }
 bytemuck = { version = "1", features = ["derive"] }
@@ -66,4 +67,3 @@ serde_json.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
-toml = "0.9"

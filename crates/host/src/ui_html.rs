@@ -201,11 +201,11 @@ impl HudDocument {
         matches!(chosen.direction, TextDirection::Ltr)
             && used.into_iter().all(|(key, size)| {
                 if let Some(message) = chosen.messages.get(key) {
-                    crate::ui_text::supports_simple_text(message, size)
+                    crate::ui_font::supports_simple_text(message, size)
                 } else {
                     matches!(fallback.direction, TextDirection::Ltr)
                         && fallback.messages.get(key).is_some_and(|message| {
-                            crate::ui_text::supports_simple_text(message, size)
+                            crate::ui_font::supports_simple_text(message, size)
                         })
                 }
             })

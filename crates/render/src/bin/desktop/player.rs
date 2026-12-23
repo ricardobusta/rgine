@@ -1,10 +1,16 @@
 use anyhow::{Context, Result, ensure};
+use rgine_host::{
+    native_audio,
+    native_checkpoint::{NativeCheckpoint, SqliteStorage},
+    native_failure::{Choice, NativeGame, catch},
+    native_host::{MOUSE, SILENT},
+    platform::{Display, Graphics},
+};
 use rgine_render::{
     DesktopSurface,
-    native_checkpoint::NativeCheckpoint,
-    native_failure::{Choice, NativeGame, catch, copy_text, system_dialog},
     native_gamepads::Gamepads,
-    native_host::{Display, MOUSE, SILENT},
+    native_system::{copy_text, system_dialog},
+    touch,
 };
 use rgine_runtime::{
     AudioMixer, AudioOutput, BundlePlayer, Gamepad, Input, InputMapper, Pointer, PointerPhase,
@@ -16,6 +22,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::PathBuf,
+    rc::Rc,
     sync::Arc,
     task::Poll,
     time::{Duration, Instant},
@@ -169,7 +176,13 @@ fn play(
     let event_loop = EventLoop::new()?;
     // Smoke runs write no log and keep no crash marker.
     let log_dir = (count == 0).then_some(data_dir.as_path());
-    let game = NativeGame::new(document, &package.name, &data_dir, log_dir, open)?;
+    let game = NativeGame::new(
+        document,
+        &package.name,
+        Rc::new(SqliteStorage(data_dir.clone())),
+        log_dir,
+        open,
+    )?;
     let (gamepads, unavailable) = Gamepads::open();
     if let Some(reason) = unavailable {
         eprintln!("Controllers unavailable: {reason}");
@@ -271,7 +284,7 @@ fn probe(
         .manifest
         .save_id
         .as_deref();
-    let mut checkpoint = NativeCheckpoint::open(data_dir, save_id)?;
+    let mut checkpoint = NativeCheckpoint::open(&SqliteStorage(data_dir.to_owned()), save_id)?;
     let mut saved = checkpoint.as_mut().and_then(NativeCheckpoint::take_loaded);
     let session = game.session().context("missing packaged session")?;
     let mut mapper = InputMapper::new(&session.project.manifest, None)?;
@@ -300,7 +313,7 @@ fn probe(
         }
         if let Some(audio) = &mut audio {
             let session = game.session().context("missing packaged session")?;
-            rgine_render::native_audio::submit(audio, session)?;
+            native_audio::submit(audio, session)?;
             let mut block = [[0.0; 2]; 48_000 / rgine_runtime::TICK_RATE as usize];
             audio.render(&mut block);
             for frame in block {
@@ -439,7 +452,7 @@ impl Player {
             self.panic_tick = None;
             panic!("panic requested by RGINE_PANIC_TICK");
         }
-        if surface.draw_with_hud(game, placed.as_ref())? {
+        if surface.draw(game, placed.as_ref())? {
             self.presented = self.presented.saturating_add(1);
         }
         if self.hud_tap && self.presented == 1 {
@@ -511,7 +524,7 @@ impl Player {
     }
 
     fn stop_with_dialog(&mut self, event_loop: &ActiveEventLoop, error: anyhow::Error) {
-        self.game.show_system_dialog(&error);
+        self.game.show_system_dialog(&error, system_dialog);
         self.stop(event_loop, error.context(ReportedErrors));
     }
 
@@ -592,7 +605,7 @@ impl Player {
                 let [x, y] = [self.cursor.x as f32, self.cursor.y as f32];
                 failures.pointer(display, Some(state.is_pressed()), x, y)
             }
-            WindowEvent::Touch(touch) => failures.touch(display, touch),
+            WindowEvent::Touch(event) => failures.touch(display, touch(event)),
             WindowEvent::Focused(true) => {
                 self.game.host.resume();
                 None
@@ -689,7 +702,7 @@ impl ApplicationHandler for Player {
                 }
             }
             #[cfg(target_os = "ios")]
-            WindowEvent::Touch(touch) => self.game.host.queue_touch(touch),
+            WindowEvent::Touch(event) => self.game.host.queue_touch(touch(event)),
             WindowEvent::CursorMoved { position, .. } if !self.captured => {
                 self.cursor = position;
                 self.queue_pointer(PointerPhase::Move);

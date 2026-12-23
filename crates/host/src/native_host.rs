@@ -1,10 +1,12 @@
 //! Simulation loop shared by the native players. A player owns its window,
 //! surface and device events. The host owns ticks, HUD routing, checkpoints
 //! and lifecycle delivery, so every native platform follows the same rules.
+pub use crate::platform::Display;
 use crate::{
     native_audio::{self, AudioSink},
     native_checkpoint::NativeCheckpoint,
     native_controls::NativeControls,
+    platform::{SharedStorage, Touch},
     ui_html::{HudDocument, HudStateCheck, OPEN_CONTROLS},
     ui_layout::{HudLayout, HudPointerRouter},
 };
@@ -15,7 +17,6 @@ use rgine_runtime::{
 };
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
-    path::PathBuf,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -31,23 +32,18 @@ const UNSAVED: &str = "New progress will not be saved";
 /// The pointer ID of the mouse. Touches use the ones after it.
 pub const MOUSE: u32 = 1;
 
-/// The physical surface a frame is prepared for.
-#[derive(Clone, Copy)]
-pub struct Display {
-    pub viewport: Viewport,
-    pub hud_scale: f32,
-}
-
 pub struct NativeHost {
     /// Players report their keys, buttons and controllers here.
     pub controls: NativeControls,
     game: BundlePlayer,
-    data_dir: PathBuf,
+    storage: SharedStorage,
     checkpoint: Option<NativeCheckpoint>,
     checkpoint_opened: bool,
     saved: Option<serde_json::Value>,
     restoring: bool,
     next: Instant,
+    // The next frame starts the clock, because no time counts before it.
+    clock_stopped: bool,
     pending: bool,
     hud_scene: Option<String>,
     hud: Option<HudDocument>,
@@ -68,7 +64,7 @@ pub struct NativeHost {
 }
 
 impl NativeHost {
-    pub fn new(mut game: BundlePlayer, data_dir: PathBuf, mode: BuildMode) -> Self {
+    pub fn new(mut game: BundlePlayer, storage: SharedStorage, mode: BuildMode) -> Self {
         game.set_mode(mode);
         Self {
             controls: NativeControls::default(),
@@ -76,12 +72,13 @@ impl NativeHost {
             mode,
             hud_check: HudStateCheck::default(),
             notice: None,
-            data_dir,
+            storage,
             checkpoint: None,
             checkpoint_opened: false,
             saved: None,
             restoring: false,
             next: Instant::now(),
+            clock_stopped: true,
             pending: false,
             hud_scene: None,
             hud: None,
@@ -127,6 +124,9 @@ impl NativeHost {
         display: Display,
         mut audio: Option<&mut A>,
     ) -> Result<bool> {
+        if std::mem::take(&mut self.clock_stopped) {
+            self.next = now;
+        }
         if now < self.next {
             return Ok(false);
         }
@@ -290,7 +290,7 @@ impl NativeHost {
             }
         }
         if !self.controls.is_ready()
-            && let Err(error) = self.controls.open(&game.project, &self.data_dir)?
+            && let Err(error) = self.controls.open(&game.project, &*self.storage)?
         {
             let error = error.context("saved controls could not be loaded");
             self.game
@@ -301,7 +301,7 @@ impl NativeHost {
         };
         if !self.checkpoint_opened {
             let save_id = game.project.manifest.save_id.as_deref();
-            match NativeCheckpoint::open(&self.data_dir, save_id) {
+            match NativeCheckpoint::open(&*self.storage, save_id) {
                 Ok(checkpoint) => self.checkpoint = checkpoint,
                 Err(error) => self.environment(UNSAVED, "saves", &error),
             }
@@ -410,7 +410,7 @@ impl NativeHost {
             if self.lifecycle.take().is_none() {
                 self.lifecycle = Some(Lifecycle::Resume);
             }
-            self.next = Instant::now();
+            self.clock_stopped = true;
         }
     }
 
@@ -452,25 +452,24 @@ impl NativeHost {
         }
     }
 
-    pub fn queue_touch(&mut self, touch: winit::event::Touch) {
-        use winit::event::TouchPhase;
+    pub fn queue_touch(&mut self, touch: Touch) {
         let (id, phase) = match touch.phase {
-            TouchPhase::Started => {
+            PointerPhase::Down => {
                 let id = self.next_touch;
                 self.next_touch = self.next_touch.wrapping_add(1).max(2);
                 self.touches.insert(touch.id, id);
                 (Some(id), PointerPhase::Down)
             }
-            TouchPhase::Moved => (self.touches.get(&touch.id).copied(), PointerPhase::Move),
-            TouchPhase::Ended => (self.touches.remove(&touch.id), PointerPhase::Up),
-            TouchPhase::Cancelled => (self.touches.remove(&touch.id), PointerPhase::Cancel),
+            PointerPhase::Move => (self.touches.get(&touch.id).copied(), PointerPhase::Move),
+            PointerPhase::Up => (self.touches.remove(&touch.id), PointerPhase::Up),
+            PointerPhase::Cancel => (self.touches.remove(&touch.id), PointerPhase::Cancel),
         };
         if let Some(id) = id {
             self.queue_pointer(Pointer {
                 id,
                 phase,
-                x: touch.location.x as f32,
-                y: touch.location.y as f32,
+                x: touch.x,
+                y: touch.y,
             });
         }
     }
@@ -516,11 +515,12 @@ fn queue(pointers: &mut VecDeque<Pointer>, pointer: Pointer) -> bool {
     true
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "sqlite"))]
 mod tests {
     use super::*;
+    use crate::native_checkpoint::SqliteStorage;
     use rgine_runtime::{AudioMixer, Project};
-    use std::sync::Arc;
+    use std::{rc::Rc, sync::Arc};
 
     const SCRIPT: &str = r#"
 fn update(state, event) {
@@ -596,7 +596,11 @@ room = "room.json"
             .map(|(path, bytes)| (*project.source_hash(path).as_bytes(), bytes.clone()))
             .collect();
         let game = BundlePlayer::open(&index, 1, move |hash| Ok(blobs[hash.as_bytes()].clone()))?;
-        Ok(NativeHost::new(game, data.to_owned(), mode))
+        Ok(NativeHost::new(
+            game,
+            Rc::new(SqliteStorage(data.to_owned())),
+            mode,
+        ))
     }
 
     #[test]
@@ -679,7 +683,6 @@ path = "room.html"
 
     #[test]
     fn scripts_learn_whether_the_latest_press_was_a_touch() -> Result<()> {
-        use winit::event::{DeviceId, Touch, TouchPhase};
         let script = "fn update(state, event) { #{state:#{touch:event.input.touch}} }";
         let data = tempfile::tempdir()?;
         let mut host = host_with(data.path(), script, BuildMode::Development)?;
@@ -691,11 +694,10 @@ path = "room.html"
             Ok(game.frame.state["touch"].clone())
         };
         let finger = |phase| Touch {
-            device_id: DeviceId::dummy(),
-            phase,
-            location: (10., 10.).into(),
-            force: None,
             id: 7,
+            phase,
+            x: 10.,
+            y: 10.,
         };
         let mouse = Pointer {
             id: 1,
@@ -705,11 +707,11 @@ path = "room.html"
         };
         assert_eq!(touched(&|_| ())?, false);
         assert_eq!(
-            touched(&|host| host.queue_touch(finger(TouchPhase::Started)))?,
+            touched(&|host| host.queue_touch(finger(PointerPhase::Down)))?,
             true
         );
         assert_eq!(
-            touched(&|host| host.queue_touch(finger(TouchPhase::Ended)))?,
+            touched(&|host| host.queue_touch(finger(PointerPhase::Up)))?,
             true
         );
         assert_eq!(touched(&|host| host.queue_pointer(mouse))?, false);
@@ -809,6 +811,9 @@ path = "room.html"
     struct FullMixer;
 
     impl AudioSink for FullMixer {
+        fn clear(&mut self) -> Result<()> {
+            Ok(())
+        }
         fn play_wav(&mut self, _: &[u8], _: f32, _: f32) -> Result<()> {
             Ok(())
         }

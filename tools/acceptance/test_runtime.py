@@ -1,6 +1,8 @@
 """Proposed scene and Rhai interfaces. Each case exercises a real engine replay."""
+import re
 import struct
 import subprocess
+import sys
 import zlib
 
 from project import ProjectCase, ROOT
@@ -371,6 +373,19 @@ fn update(s,e) {
         chain["knee"] = "hip"
         self.write()
         self.invoke("validate", reject="direct hip, knee and foot chain")
+
+    def test_m2_29_console_host_has_no_desktop_dependencies(self):
+        cargo = "cargo" if sys.platform == "win32" else "tools/cargo"
+        tree = subprocess.check_output(
+            [cargo, "tree", "--locked", "-p", "rgine-host", "--no-default-features",
+             "--target", "all", "--edges", "normal,build", "--prefix", "none", "--format", "{p}"],
+            cwd=ROOT, text=True)
+        names = {line.split()[0] for line in tree.splitlines() if line}
+        self.assertLessEqual({"rgine-runtime", "fontdue"}, names)
+        # js-sys is the browser's standard library and never reaches a console.
+        system = re.compile(r"(?!js-sys$)(?:wgpu|winit|gilrs|cpal|rusqlite|pollster|windows|objc|ndk|jni|x11|"
+                            r"wayland|alsa|coreaudio|raw-window-handle|rgine-render|.*-sys$)")
+        self.assertEqual(sorted(filter(system.match, names)), [])
 
     def test_harness(self):
         # Positive control so a missing CLI or malformed common fixture is visible.

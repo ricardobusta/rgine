@@ -2359,6 +2359,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rgine-host"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "fontdue",
+ "rgine-runtime",
+ "serde_json",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
 name = "rgine-render"
 version = "0.1.0"
 dependencies = [
@@ -2376,11 +2389,11 @@ dependencies = [
  "objc2-ui-kit",
  "png",
  "pollster",
+ "rgine-host",
  "rgine-runtime",
  "serde",
  "serde_json",
  "tempfile",
- "toml",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

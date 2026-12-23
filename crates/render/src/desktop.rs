@@ -1,6 +1,10 @@
 use super::*;
 use crate::{pixel_presenter::PixelPresenter, ui_layout::HudLayout, ui_overlay::UiOverlay};
-use rgine_runtime::Defect;
+use rgine_host::{
+    native_failure::catch,
+    platform::{Graphics, Touch},
+};
+use rgine_runtime::{Defect, PointerPhase};
 use std::{
     collections::BTreeMap,
     sync::{Arc, mpsc},
@@ -77,11 +81,6 @@ impl DesktopSurface {
         &self.window
     }
 
-    /// The window outlives a renderer that failed.
-    pub fn handle(&self) -> Arc<Window> {
-        self.window.clone()
-    }
-
     pub fn size(&self) -> winit::dpi::PhysicalSize<u32> {
         surface_size(&self.window)
     }
@@ -109,55 +108,6 @@ impl DesktopSurface {
         }
         #[cfg(not(target_os = "ios"))]
         [0; 4]
-    }
-
-    pub fn draw(&mut self, game: &Session) -> Result<bool> {
-        self.draw_with_hud(game, None)
-    }
-
-    pub fn draw_with_hud(&mut self, game: &Session, hud: Option<&HudLayout>) -> Result<bool> {
-        let Some(image) = self.next_image()? else {
-            return Ok(false);
-        };
-        let view = image.texture.create_view(&Default::default());
-        let commands = self.render_to_view(game, &view, hud)?;
-        self.renderer.queue.submit([commands.finish()]);
-        image.present();
-        Ok(true)
-    }
-
-    /// Draw boxes and text on an empty screen, without a game.
-    pub fn draw_hud(&mut self, hud: &HudLayout) -> Result<()> {
-        let Some(image) = self.next_image()? else {
-            return Ok(());
-        };
-        let view = image.texture.create_view(&Default::default());
-        let mut commands = self
-            .renderer
-            .device
-            .create_command_encoder(&Default::default());
-        drop(commands.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("empty screen"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                resolve_target: None,
-                depth_slice: None,
-                ops: wgpu::Operations::default(),
-            })],
-            ..Default::default()
-        }));
-        self.ui.draw(
-            &self.renderer.device,
-            &self.renderer.queue,
-            &mut commands,
-            &view,
-            hud,
-            [self.config.width, self.config.height],
-            None,
-        )?;
-        self.renderer.queue.submit([commands.finish()]);
-        image.present();
-        Ok(())
     }
 
     /// Nothing to draw into while the window is minimized or being resized.
@@ -359,5 +309,80 @@ fn surface_size(window: &Window) -> winit::dpi::PhysicalSize<u32> {
         window.outer_size()
     } else {
         window.inner_size()
+    }
+}
+
+impl Graphics for DesktopSurface {
+    fn description(&self) -> String {
+        format!("{} {}", self.backend, self.adapter)
+    }
+
+    fn draw(&mut self, game: &Session, hud: Option<&HudLayout>) -> Result<bool> {
+        let Some(image) = self.next_image()? else {
+            return Ok(false);
+        };
+        let view = image.texture.create_view(&Default::default());
+        let commands = self.render_to_view(game, &view, hud)?;
+        self.renderer.queue.submit([commands.finish()]);
+        image.present();
+        Ok(true)
+    }
+
+    fn draw_hud(&mut self, hud: &HudLayout) -> Result<()> {
+        let Some(image) = self.next_image()? else {
+            return Ok(());
+        };
+        let view = image.texture.create_view(&Default::default());
+        let mut commands = self
+            .renderer
+            .device
+            .create_command_encoder(&Default::default());
+        drop(commands.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("empty screen"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations::default(),
+            })],
+            ..Default::default()
+        }));
+        self.ui.draw(
+            &self.renderer.device,
+            &self.renderer.queue,
+            &mut commands,
+            &view,
+            hud,
+            [self.config.width, self.config.height],
+            None,
+        )?;
+        self.renderer.queue.submit([commands.finish()]);
+        image.present();
+        Ok(())
+    }
+
+    fn restart(self) -> Result<Self> {
+        // The window outlives the renderer, even if releasing that one panics.
+        let window = self.window.clone();
+        let _ = catch(|| {
+            drop(self);
+            Ok(())
+        });
+        Self::new(window)
+    }
+}
+
+pub fn touch(touch: winit::event::Touch) -> Touch {
+    use winit::event::TouchPhase;
+    Touch {
+        id: touch.id,
+        phase: match touch.phase {
+            TouchPhase::Started => PointerPhase::Down,
+            TouchPhase::Moved => PointerPhase::Move,
+            TouchPhase::Ended => PointerPhase::Up,
+            TouchPhase::Cancelled => PointerPhase::Cancel,
+        },
+        x: touch.location.x as f32,
+        y: touch.location.y as f32,
     }
 }

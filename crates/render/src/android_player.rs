@@ -1,22 +1,27 @@
 use crate::{
     DesktopSurface,
-    native_failure::{Choice, NativeGame, catch},
     native_gamepads::android::{Controllers as Devices, Motion, is_controller},
-    native_host::{Display, SILENT},
+    native_system::system_dialog,
+    touch,
 };
 use anyhow::{Context, Result};
-use rgine_runtime::{AudioOutput, BundlePlayer, StreamIndex, Viewport};
+use rgine_host::{
+    native_checkpoint::SqliteStorage,
+    native_failure::{Choice, NativeGame, catch},
+    platform::{Display, Touch},
+};
+use rgine_runtime::{AudioOutput, BundlePlayer, PointerPhase, StreamIndex, Viewport};
 use serde::Deserialize;
 use std::{
     ffi::CString,
     io::Read,
+    rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
 use winit::{
     application::ApplicationHandler,
-    dpi::PhysicalPosition,
-    event::{DeviceId, StartCause, Touch, TouchPhase, WindowEvent},
+    event::{StartCause, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     platform::android::{
         EventLoopBuilderExtAndroid,
@@ -162,7 +167,13 @@ fn run(app: AndroidApp) -> Result<()> {
             Ok(Arc::from(asset(&reader, hash.to_hex().as_str())?))
         })
     };
-    let game = NativeGame::new(&document, &package.name, &data_dir, Some(&data_dir), open)?;
+    let game = NativeGame::new(
+        &document,
+        &package.name,
+        Rc::new(SqliteStorage(data_dir.clone())),
+        Some(&data_dir),
+        open,
+    )?;
     let activity = app.clone();
     let event_loop = EventLoop::builder().with_android_app(app).build()?;
     let mut player = Player {
@@ -192,21 +203,20 @@ struct Player {
 /// The touches in one motion event, as the event loop would report them.
 fn touches(motion: &MotionEvent) -> Vec<Touch> {
     let (phase, changed) = match motion.action() {
-        MotionAction::Down | MotionAction::PointerDown => (TouchPhase::Started, true),
-        MotionAction::Up | MotionAction::PointerUp => (TouchPhase::Ended, true),
-        MotionAction::Move => (TouchPhase::Moved, false),
-        MotionAction::Cancel => (TouchPhase::Cancelled, false),
+        MotionAction::Down | MotionAction::PointerDown => (PointerPhase::Down, true),
+        MotionAction::Up | MotionAction::PointerUp => (PointerPhase::Up, true),
+        MotionAction::Move => (PointerPhase::Move, false),
+        MotionAction::Cancel => (PointerPhase::Cancel, false),
         _ => return Vec::new(),
     };
     motion
         .pointers()
         .filter(|pointer| !changed || pointer.pointer_index() == motion.pointer_index())
         .map(|pointer| Touch {
-            device_id: DeviceId::dummy(),
-            phase,
-            location: PhysicalPosition::new(pointer.x().into(), pointer.y().into()),
-            force: None,
             id: pointer.pointer_id() as u64,
+            phase,
+            x: pointer.x(),
+            y: pointer.y(),
         })
         .collect()
 }
@@ -302,17 +312,7 @@ impl Player {
             host.controls.gamepads(self.devices.poll());
         }
         if host.advance(Instant::now(), display, self.audio.as_mut())? {
-            let layout = self.game.host.shown_hud(display)?;
-            let silent = self.audio.is_none().then_some(SILENT);
-            let notice = self.game.host.notice().or(silent);
-            let layout = self.game.failures.decorate(layout, display, notice)?;
-            let session = self
-                .game
-                .host
-                .session()
-                .context("missing packaged session")?;
-            self.game.failures.follow(session);
-            surface.draw_with_hud(session, layout.as_ref())?;
+            self.game.present(surface, display, self.audio.is_none())?;
         }
         Ok(())
     }
@@ -330,7 +330,7 @@ impl Player {
 
     /// Nothing can draw the window. The next launch offers the log.
     fn stop(&self, error: &anyhow::Error) -> ! {
-        self.game.show_system_dialog(error);
+        self.game.show_system_dialog(error, system_dialog);
         // The run did not end normally, so keep the crash marker.
         std::process::exit(1)
     }
@@ -420,7 +420,7 @@ impl ApplicationHandler for Player {
                     }
                 }
             }
-            WindowEvent::Touch(touch) => self.touch(loop_, touch),
+            WindowEvent::Touch(event) => self.touch(loop_, touch(event)),
             _ => {}
         }
     }

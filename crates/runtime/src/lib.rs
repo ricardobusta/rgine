@@ -32,7 +32,7 @@ mod physics_events;
 pub mod physics_scene;
 mod presentation_pool;
 mod project;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "sqlite"))]
 pub mod saves;
 mod script;
 mod services;

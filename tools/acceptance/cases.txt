@@ -72,3 +72,4 @@ native-linux m2_21_linux_development_errors
 native-linux m2_22_linux_release_errors
 native-linux m2_24_linux_error_lookup
 native-linux m2_27_linux_players
+quick m2_29_console_host_has_no_desktop_dependencies

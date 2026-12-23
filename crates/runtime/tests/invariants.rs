@@ -1,6 +1,6 @@
 //! Exercise public behavior independently of the rendering and scripting backends.
 use anyhow::Result;
-use rgine_runtime::{AudioMixer, PixelGrid, PixelLock, PresentationPool, Viewport, saves::Saves};
+use rgine_runtime::{AudioMixer, PixelGrid, PixelLock, PresentationPool, Viewport};
 use serde_json::json;
 
 #[test]
@@ -110,9 +110,11 @@ fn repeated_pool_reuse_preserves_capacity_and_invalidates_each_generation() -> R
     Ok(())
 }
 
+#[cfg(feature = "sqlite")]
 #[test]
 fn independent_save_connections_deduplicate_concurrent_claims_and_protect_newer_data() -> Result<()>
 {
+    use rgine_runtime::saves::Saves;
     use std::sync::{
         Arc, Barrier,
         atomic::{AtomicUsize, Ordering},

@@ -490,6 +490,17 @@ The `wide` and `tall` replays play the same match on two screens in the native
 player and in the browser. The packaged browser test on WebGL2 opens the match
 in a second locale and reads its HUD.
 
+## Console boundary
+
+Run `tools/cargo test --locked -p rgine-host --no-default-features`. The [mock console](../crates/host/tests/console.rs) is a separate crate target, so it can only use public interfaces. It has its own clock and keeps pictures, sound and saves in memory. The tests cover:
+
+- a controller press, a touch on a HUD button, audible sound, a save on suspend before the next event, resume, and a restored save in a second run
+- a script error and a lost renderer, with the error window operated by a controller through continue, copy and restart, in development and release
+- play without sound or storage, with a visible notice
+- a console whose graphics cannot start, which reports through the system instead
+
+`python3 tools/test-next.py m2_29_console_host_has_no_desktop_dependencies` checks the dependency list for every target. It rejects window, GPU, audio device, controller, database and system binding libraries.
+
 ## Development scene inspector
 
 The runtime test moves a parent and follows the resulting child position,
@@ -527,7 +538,8 @@ Milestones M2.20 and M2.25 are complete. The code for M2.21 to M2.24 is written,
 | Error codes, reports, panic hook and stack addresses | `crates/runtime/src/failure.rs` |
 | Script errors, `print` output and line maps | `crates/runtime/src/script.rs`, `crates/runtime/src/log.rs` |
 | Browser window | `web/errors.js`, `web/player.js` |
-| Native window, log file, crash notice and system dialog | `crates/render/src/native_failure.rs`, `crates/render/src/native_host.rs` |
+| Native window, log file and crash notice | `crates/host/src/native_failure.rs`, `crates/host/src/native_host.rs` |
+| System dialog and clipboard | `crates/render/src/native_system.rs` |
 | Symbol archives and `rgine explain-error` | `crates/rgine/src/symbols.rs`, `tools/strip-wasm.py` and the `tools/build-*` scripts |
 | Logging cost | `rgine profile --logs` in `crates/rgine/src/profile.rs`, `crates/runtime/tests/logging.rs` |
 | Failure probes | `fixtures/failures` |

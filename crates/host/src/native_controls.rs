@@ -4,15 +4,14 @@
 use crate::{
     native_checkpoint::open_saves,
     native_failure::wrap,
-    native_host::Display,
+    platform::{Display, SaveSlots, Storage},
     ui_layout::{HudLayout, HudNode, HudStyle, Length, layout_hud_scaled},
 };
 use anyhow::Result;
 use rgine_runtime::{
     ControlRow, CookTarget, DeviceClass, Gamepad, Input, InputMapper, MappingReport, MenuStep,
-    PREFERENCES, Pointer, PointerPhase, Project, RemapStyle, saves::Saves,
+    PREFERENCES, Pointer, PointerPhase, Project, RemapStyle,
 };
-use std::path::Path;
 
 const SLOT: &str = "input-bindings";
 const TARGET: Option<CookTarget> = if cfg!(target_os = "windows") {
@@ -23,15 +22,18 @@ const TARGET: Option<CookTarget> = if cfg!(target_os = "windows") {
     Some(CookTarget::Ios)
 } else if cfg!(target_os = "android") {
     Some(CookTarget::Android)
-} else {
+} else if cfg!(target_os = "linux") {
     Some(CookTarget::Linux)
+} else {
+    // Other systems use the bindings that apply to every target.
+    None
 };
 const TOUCH: bool = cfg!(any(target_os = "ios", target_os = "android"));
 
 #[derive(Default)]
 pub struct NativeControls {
     mapper: Option<InputMapper>,
-    saves: Option<Saves>,
+    saves: Option<Box<dyn SaveSlots>>,
     look: [f32; 2],
     screen: Option<Screen>,
 }
@@ -39,10 +41,10 @@ pub struct NativeControls {
 impl NativeControls {
     /// Read the project's controls and the user's changes. A failed read
     /// leaves the defaults in place and is returned for the log.
-    pub(crate) fn open(&mut self, project: &Project, data_dir: &Path) -> Result<Result<()>> {
+    pub(crate) fn open(&mut self, project: &Project, storage: &dyn Storage) -> Result<Result<()>> {
         let mut mapper = InputMapper::new(&project.manifest, TARGET)?;
         let restored = if mapper.configurable() {
-            self.restore(&mut mapper, data_dir, project.manifest.save_id.as_deref())
+            self.restore(&mut mapper, storage, project.manifest.save_id.as_deref())
         } else {
             Ok(())
         };
@@ -53,10 +55,10 @@ impl NativeControls {
     fn restore(
         &mut self,
         mapper: &mut InputMapper,
-        data_dir: &Path,
+        storage: &dyn Storage,
         save_id: Option<&str>,
     ) -> Result<()> {
-        self.saves = open_saves(data_dir, save_id)?;
+        self.saves = open_saves(storage, save_id)?;
         if let Some(saves) = &self.saves
             && let Some((version, payload)) = saves.load(SLOT)?
         {
@@ -581,10 +583,12 @@ impl Screen {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "sqlite"))]
 mod tests {
     use super::*;
+    use crate::native_checkpoint::SqliteStorage;
     use rgine_runtime::Viewport;
+    use std::path::Path;
 
     fn project(input: &str) -> Result<Project> {
         let manifest = format!(
@@ -603,7 +607,7 @@ mod tests {
 
     fn open(input: &str, data: &Path) -> Result<NativeControls> {
         let mut controls = NativeControls::default();
-        controls.open(&project(input)?, data)??;
+        controls.open(&project(input)?, &SqliteStorage(data.into()))??;
         Ok(controls)
     }
 
@@ -686,7 +690,11 @@ mod tests {
         // A saved mapping that no longer fits leaves the defaults.
         let taken = "[input]\n[input.bindings.fire]\nkeyboard = ['KeyJ']";
         let mut broken = NativeControls::default();
-        assert!(broken.open(&project(taken)?, data.path())?.is_err());
+        assert!(
+            broken
+                .open(&project(taken)?, &SqliteStorage(data.path().into()))?
+                .is_err()
+        );
         press(&mut broken, "Space");
         assert_eq!(broken.take().actions, ["jump"]);
         Ok(())

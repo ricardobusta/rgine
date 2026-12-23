@@ -1,8 +1,15 @@
 //! Feed one committed simulation frame to the native audio device.
 use anyhow::{Context, Result};
-use rgine_runtime::{AudioMixer, AudioOutput, MusicTrack, Session, SpatialVoice};
+#[cfg(feature = "audio-device")]
+use rgine_runtime::AudioOutput;
+use rgine_runtime::{AudioMixer, MusicTrack, Session, SpatialVoice};
 
+/// Plays the sounds of committed ticks. [`AudioMixer`] turns them into samples
+/// for a platform that only offers an output stream.
 pub trait AudioSink {
+    /// Stop every sound, for example when the game restarts.
+    fn clear(&mut self) -> Result<()>;
+
     fn play_wav(&mut self, bytes: &[u8], gain: f32, pan: f32) -> Result<()>;
     fn play_wav_with_pitch(&mut self, bytes: &[u8], gain: f32, pan: f32, pitch: f32) -> Result<()>;
     fn play_spatial_wav(&mut self, bytes: &[u8], voice: &SpatialVoice) -> Result<()>;
@@ -21,6 +28,11 @@ pub trait AudioSink {
 }
 
 impl AudioSink for AudioMixer {
+    fn clear(&mut self) -> Result<()> {
+        AudioMixer::clear(self);
+        Ok(())
+    }
+
     fn play_wav(&mut self, bytes: &[u8], gain: f32, pan: f32) -> Result<()> {
         AudioMixer::play_wav(self, bytes, gain, pan)
     }
@@ -42,7 +54,12 @@ impl AudioSink for AudioMixer {
     }
 }
 
+#[cfg(feature = "audio-device")]
 impl AudioSink for AudioOutput {
+    fn clear(&mut self) -> Result<()> {
+        AudioOutput::clear(self)
+    }
+
     fn play_wav(&mut self, bytes: &[u8], gain: f32, pan: f32) -> Result<()> {
         AudioOutput::play_wav(self, bytes, gain, pan)
     }

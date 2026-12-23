@@ -516,7 +516,7 @@ startup without overwriting it. Native HUD compositing, installed save upgrade
 validation, retro output scaling, and hardware audio acceptance are pending.
 
 Desktop, iOS and Android players share one simulation loop in
-`crates/render/src/native_host.rs`. It keeps 60 simulation ticks per second
+`crates/host/src/native_host.rs`. It keeps 60 simulation ticks per second
 when the display is slower by running up to four ticks before a frame, and
 drops any time beyond that. Losing focus, moving to the background or closing
 the game steps a `suspend` event immediately and stores the checkpoint the
@@ -547,9 +547,27 @@ support matrix are separate release gates.
 
 ### Closed platforms
 
-Status **Accepted, not implemented** · Define these interfaces now. Port to a console only after an agreement with its vendor.
+Status **Host interfaces implemented, GPU interface and ports open** · Port to a console only after an agreement with its vendor.
 
-Define graphics, window, input, audio, storage and lifecycle host interfaces in the public repository. A console port implements them in a private repository pinned to an engine commit, because platform SDKs are available only under agreement with each vendor. wgpu does not document a console backend. The renderer would reach the GPU through an engine-owned interface so a console backend can replace wgpu without changing games. All shaders must be compilable at build time. Scripts stay interpreted, with no native code generation at runtime.
+A console port lives in a private repository pinned to an engine commit, because platform SDKs are available only under agreement with each vendor. It depends on the `rgine-host` crate and implements the interfaces in `crates/host/src/platform.rs`. The crate holds the simulation loop, HUD layout, controls menu, save rules and error window, and contains no window, GPU, audio device, controller or database library.
+
+| Interface | The platform provides | The engine provides |
+| --- | --- | --- |
+| `Graphics` | Drawing a committed session and a placed HUD, and a new renderer after a failure | When to draw, HUD layout, and the error window |
+| `Platform` for the window | Surface size, safe insets, display scale, a clock and the wait for the next frame | Fixed ticks and catch-up after a slow frame |
+| `Platform` for input | Keys, pointers, touches and controllers with the browser's numbers | Mapping, players and the controls menu |
+| `AudioSink` | A sound output. `AudioMixer` mixes into plain samples for a system that only takes a stream | Which cues, spatial voices and music play on each tick |
+| `Storage` and `SaveSlots` | Named records that are durable when a write returns | Save versions, checkpoint timing and preserving a save that the game rejects |
+| `Event` for the lifecycle | `Suspend`, `Resume` and `Quit` | Saving before the next event is read |
+
+`rgine_host::player::run` drives a system that the engine polls. Desktop windows and phones call the application instead, so their players use the same interfaces for graphics, audio and storage around their own event loop. The `sqlite` feature adds the file storage of those players. Turn it off with `default-features = false`.
+
+The [mock console](../crates/host/tests/console.rs) implements every interface in memory, and an acceptance case checks the dependency list. Neither shows that a real console toolchain can build the engine.
+
+- **Toolchain.** The port needs a Rust standard library with threads and clocks. The asset hash includes optional C and assembly code, which its `pure` feature replaces.
+- **GPU.** `Graphics` works on whole frames, so a port today has to supply its own renderer. wgpu does not document a console backend. The engine's renderer should reach the GPU through an engine-owned interface, so a console backend can replace wgpu without repeating the render passes. Design it after the renderer is split into passes for [view styles](#view-styles).
+- **Shaders.** All shaders must be compilable at build time. No tool does this yet.
+- **Scripts.** They stay interpreted, with no native code generation at runtime.
 
 ### Rendering tiers
 

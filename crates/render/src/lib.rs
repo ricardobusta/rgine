@@ -22,27 +22,19 @@ mod desktop;
         target_os = "android"
     )
 ))]
-pub use desktop::DesktopSurface;
+pub use desktop::{DesktopSurface, touch};
 #[cfg(all(target_os = "android", feature = "android-player"))]
 mod android_player;
 mod local_lights;
 mod lod;
 mod mips;
 #[cfg(any(feature = "desktop-player", feature = "android-player"))]
-pub mod native_audio;
-#[cfg(any(feature = "desktop-player", feature = "android-player"))]
-pub mod native_checkpoint;
-#[cfg(any(feature = "desktop-player", feature = "android-player"))]
-pub mod native_controls;
+pub mod native_gamepads;
 #[cfg(all(
     any(feature = "desktop-player", feature = "android-player"),
     not(target_arch = "wasm32")
 ))]
-pub mod native_failure;
-#[cfg(any(feature = "desktop-player", feature = "android-player"))]
-pub mod native_gamepads;
-#[cfg(any(feature = "desktop-player", feature = "android-player"))]
-pub mod native_host;
+pub mod native_system;
 mod pixel_presenter;
 mod reflection;
 #[cfg(any(
@@ -54,12 +46,11 @@ mod safe_area;
 mod shadow;
 mod sky_image;
 mod sprites;
-pub mod ui_html;
 mod ui_image;
-pub mod ui_layout;
 mod ui_overlay;
 mod ui_text;
 use reflection::Reflection;
+pub use rgine_host::{ui_html, ui_layout};
 use shadow::{Caster, ShadowMap};
 #[cfg(target_arch = "wasm32")]
 mod web;

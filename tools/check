@@ -8,6 +8,9 @@ tools/cargo clippy --locked --workspace --all-targets -- -D warnings
 tools/cargo clippy --locked -p rgine-runtime --features physics-2d,physics-3d --all-targets -- -D warnings
 tools/cargo test --locked --workspace
 tools/cargo test --locked -p rgine-runtime --no-default-features
+# The host as a closed platform builds it, without the save database.
+tools/cargo clippy --locked -p rgine-host --no-default-features --all-targets -- -D warnings
+tools/cargo test --locked -p rgine-host --no-default-features
 tools/cargo test --locked -p rgine-runtime --features scene-inspector inspector::tests
 tools/cargo test --locked -p rgine-runtime --features physics-2d physics2d --lib
 tools/cargo test --locked -p rgine-runtime --features physics-3d physics3d --lib
