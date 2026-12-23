@@ -290,6 +290,16 @@ The [Instance Grid profile](../samples/gallery/game/instance-grid/report.md) ran
 
 On 2026-12-16, `tools/check` passed formatting, the permissive Cargo license allow-list (211 active packages), Clippy with warnings denied, 11 CLI unit tests, 15 runtime contract tests, CLI build, and the generic stdio MCP contract. The MCP contract covers the project guide and indexed scene, prefab, asset and replay discovery; scene and prefab field edits; source reads and edits; preview/reload; revision conflicts; invalid-source recovery; replay; and profiling. The project-workspace test confirms `.rgine/` creates ignored `cache`, `builds`, `captures`, `logs`, `profiles`, `temp`, and `transactions` directories while preserving existing ignore rules. The itch HTML5 export produced and validated an 18-file contract ZIP with root `index.html` and 10,179,631 expanded bytes. Browser automation on the extracted ZIP passed on WebGPU and WebGL2 for rendering, keyboard, audio, touch, reflow, and save behavior. `python3 tools/test-codex-host.py` passed through Codex app-server discovery, edit/reload, replay, CPU profile, requested render profile with graceful no-adapter reporting, asynchronous profile cancellation/completion, and release itch export/manifest reading. It was rerun after stream-index metadata changes. The sandboxed run covered no-adapter behavior. A [second run with Metal access](#codex-gpu-profiling) covered direct and queued GPU timings. No upload to an itch.io draft has been performed. Hosted CI and mobile and desktop export readiness also remain unverified. Cargo reports a non-fatal future-compatibility warning from `block` 0.1.6.
 
+### macOS and WebGPU run of 2026-12-23
+
+A separate Codex run checked commit `2b99357` on an Apple M3 Max. No replay was recorded again and no code changed. Its report lists these results:
+
+- `tools/check` passed, with 36 native replays and 402 assertions.
+- The macOS player and four web players built: default, 2D physics, 3D physics and both.
+- The web suite passed in Chrome on WebGPU and WebGL2. It includes the 16 gallery replays, the playable Sunwake and Instance Grid tests and the live preview.
+
+Earlier WebGPU failures of the gallery and the live preview came from a host without a GPU and did not occur there. The run does not cover later commits, such as animation blending. On Linux, `tools/check` passed on `06e0abd` with 37 replays and 421 assertions.
+
 ## Audio cue variation
 
 The standalone audio cue case replays eight occurrences from two streamed
@@ -573,10 +583,7 @@ In the window Enter continues, R restarts, C copies and Q quits. `RGINE_PANIC_TI
 
 ### What is left
 
-1. On macOS, press 2 and dismiss the window several times, save with 6 and restart with R, then restart after a panic. Also run keys 3, 4 and 5 and start the app from Finder. The export's code signature is reported as incomplete, so Finder can refuse it. These close the macOS part of M2.21 to M2.23.
-2. Run the same steps on Windows, and on an iOS and an Android device.
-3. Check that `explain-error` resolves iOS and Android panics. A Windows stack needs a debugger with the archived `.pdb` file.
-4. Add an automatic macOS case for the error lookup.
+The checklist lists the [pending runs](checklist.md#pending-runs-for-finished-code) for each device.
 
 Release exports need the player symbols, so rebuild the players with the `tools/build-*` scripts after updating the engine. Keep each release's `symbols/<build ID>/` folder outside version control and do not publish it.
 
