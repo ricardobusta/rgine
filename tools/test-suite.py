@@ -52,6 +52,9 @@ def native():
     # The player modules are optional, so the workspace tests skip them.
     run("tools/cargo", "test", "--locked", "-p", "rgine-render",
         "--features", "desktop-player", "--lib", "native_")
+    if sys.platform != "win32":
+        # Pixel checks that ordinary test runs skip for lack of an adapter.
+        run("tools/cargo", "test", "--locked", "-p", "rgine-render", "--lib", "--", "--ignored")
     desktop = {"darwin": "macos", "linux": "linux", "win32": "windows"}.get(sys.platform)
     if desktop:
         run("tools/cargo", "clippy", "--locked", "-p", "rgine-render",
