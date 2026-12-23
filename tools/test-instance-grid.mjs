@@ -33,6 +33,8 @@ try{
         try{
             await page.goto(base+"?backend="+mode+"&stats=1");
             await page.waitForFunction(()=>document.querySelector("canvas")?.dataset.backend,null,{polling:50});
+            // The panel loads after the renderer and samples only the frames that follow.
+            await page.waitForFunction(()=>document.querySelector("#rgine-stats"),null,{polling:50});
             await page.evaluate(()=>window.advance(36));
             await page.waitForFunction(()=>{
                 const raw=document.querySelector("#rgine-stats")?.dataset.resources;
