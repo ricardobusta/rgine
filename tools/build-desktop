@@ -71,7 +71,8 @@ case "$platform" in
         ;;
     macos|ios)
         cp "$built/$executable" "$host/$executable"
-        cp "$built/$executable.dSYM/Contents/Resources/DWARF/$executable" "$host/symbols/$executable"
+        # Cargo names this file after the crate, some versions with a hash.
+        cp "$built/$executable.dSYM/Contents/Resources/DWARF/"* "$host/symbols/$executable"
         ;;
 esac
 python3 tools/licenses.py "$host/NOTICES.txt" "$player_features" "$triple"
