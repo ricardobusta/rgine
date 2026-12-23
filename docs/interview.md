@@ -156,6 +156,10 @@ Resolve `data-bind` and `data-visible` against top-level scene state in the
 shared HUD layout for positioned nodes. Hidden subtrees leave both the draw
 list and hit regions; bound leaf text uses the same value in browser, native
 and offscreen capture. Cap the drawn value to the compositor's text budget.
+Resolve `data-l10n` leaf text through the same layout and fallback catalog.
+Native targets use the project's default locale; the browser passes its
+selected locale. Keep messages with unsupported direction, shaping, length or
+missing glyphs on the browser DOM path until the engine supports them.
 
 **Native checkpoints.** Use the existing `save_id` as the stable storage
 identity. The native player writes complete version-one checkpoints to SQLite

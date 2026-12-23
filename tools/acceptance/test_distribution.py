@@ -500,6 +500,51 @@ harden = true
         subprocess.run(["node", "tools/test-canvas-state-hud.mjs", output], cwd=ROOT,
                        check=True, timeout=90)
 
+    def test_m1_4_canvas_localized_hud(self):
+        self.manifest += '''
+[assets.ui-stage]
+path = "hud.html"
+[localization]
+default = "en"
+fallback = "en"
+[localization.locales.en]
+direction = "ltr"
+[localization.locales.en.messages]
+greeting = "Ready"
+control = "Begin"
+[localization.locales.fr]
+direction = "ltr"
+[localization.locales.fr.messages]
+greeting = "Pret"
+'''
+        self.scene["required"] = ["ui-stage"]
+        self.write()
+        (self.root / "hud.html").write_text(
+            '<style>.bleed{position:absolute;inset:0;background:#0000ff}'
+            '.label{position:absolute;left:24px;top:24px;width:160px;height:48px;'
+            'background:#ff0000;color:#ffffff}'
+            '.control{position:absolute;right:24px;bottom:24px;width:80px;height:48px;'
+            'background:#00ff00;color:#ffffff}</style>'
+            '<div class="bleed"></div>'
+            '<output class="label" data-l10n="greeting"></output>'
+            '<button class="control" data-l10n="control" data-action="begin"></button>',
+            encoding="utf8")
+        output = self.root / ".rgine/builds/canvas-localized-hud-probe"
+        self.invoke("export", "--development", "--output", output)
+        subprocess.run(["node", "tools/test-canvas-localized-hud.mjs", output], cwd=ROOT,
+                       check=True, timeout=90)
+
+    def test_m1_4_live_localized_hud(self):
+        self.manifest += '\n[assets.ui-stage]\npath = "hud.html"\n'
+        self.scene["required"] = ["ui-stage"]
+        self.write()
+        (self.root / "hud.html").write_text(
+            '<style>.label{position:absolute;left:24px;top:24px;width:160px;height:48px;'
+            'background:#ff0000;color:#ffffff}</style>'
+            '<output class="label" data-l10n="greeting"></output>', encoding="utf8")
+        subprocess.run(["node", "tools/test-live-localized-hud.mjs", self.root], cwd=ROOT,
+                       check=True, timeout=120)
+
     def test_m1_4_pixel_canvas_hud(self):
         self.manifest = self.manifest.replace(
             'stage = "stage.json"', 'stage = "stage.json"\ndone = "done.json"')

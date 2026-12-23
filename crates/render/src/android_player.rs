@@ -152,13 +152,21 @@ impl Player {
                         .hud
                         .as_ref()
                         .map(|hud| {
-                            hud.layout_state(
+                            hud.layout_localized(
                                 viewport,
                                 self.surface
                                     .as_ref()
                                     .expect("surface active")
                                     .hud_scale_factor(),
                                 &self.game.session().expect("active session").frame.state,
+                                self.game
+                                    .session()
+                                    .expect("active session")
+                                    .project
+                                    .manifest
+                                    .localization
+                                    .as_ref(),
+                                None,
                             )
                         })
                         .transpose();
@@ -229,7 +237,7 @@ impl Player {
                 .hud
                 .as_ref()
                 .map(|hud| {
-                    hud.layout_state(
+                    hud.layout_localized(
                         viewport(
                             self.surface.as_ref().expect("surface active"),
                             &self.activity,
@@ -239,6 +247,8 @@ impl Player {
                             .expect("surface active")
                             .hud_scale_factor(),
                         &session.frame.state,
+                        session.project.manifest.localization.as_ref(),
+                        None,
                     )
                 })
                 .transpose()?;

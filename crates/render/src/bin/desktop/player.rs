@@ -414,7 +414,13 @@ impl Player {
                 .as_ref()
                 .map(|hud| {
                     if let Some(game) = self.game.session() {
-                        hud.layout_state(viewport, surface.hud_scale_factor(), &game.frame.state)
+                        hud.layout_localized(
+                            viewport,
+                            surface.hud_scale_factor(),
+                            &game.frame.state,
+                            game.project.manifest.localization.as_ref(),
+                            None,
+                        )
                     } else {
                         hud.layout_scaled(viewport, surface.hud_scale_factor())
                     }
@@ -520,7 +526,7 @@ impl Player {
             .map(|hud| {
                 let surface = self.surface.as_ref().unwrap();
                 let size = surface.size();
-                hud.layout_state(
+                hud.layout_localized(
                     Viewport {
                         width: size.width.max(1),
                         height: size.height.max(1),
@@ -528,6 +534,8 @@ impl Player {
                     },
                     surface.hud_scale_factor(),
                     &game.frame.state,
+                    game.project.manifest.localization.as_ref(),
+                    None,
                 )
             })
             .transpose()?;

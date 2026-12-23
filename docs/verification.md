@@ -153,6 +153,18 @@ injected tap and confirms that it leaves the reported HUD layout and GPU
 samples. `tools/build-ios`, `tools/build-android`, `tools/build-web`, the
 required `web` and `gpu` lanes, and `tools/check` passed.
 
+The `m1_4_canvas_localized_hud` packaged case first rendered four visible DOM
+children. The shared layout now resolves positioned `data-l10n` leaves from
+the selected catalog and its fallback. WebGPU and WebGL2 at 1× and 2× render
+the selected label on the canvas while the missing translated control label
+uses the fallback. The Metal `m1_4_capture_localized_hud` case matches a
+localized default-catalog label against the same literal text pixel for pixel.
+Canvas selection rejects right-to-left, missing-font, combining or overlong
+catalog text. The `m1_4_live_localized_hud` preview case first kept stale DOM
+text after a catalog edit. It now checks canvas and DOM updates, both
+transitions, and removal of the selected locale and of the catalog on WebGPU
+and WebGL2 at 2×. Shaping, font fallback and canvas locale buttons remain open.
+
 The iOS surface now converts screen-positioned window geometry through the
 same bounded content-rectangle rule as Android. Synthetic portrait and
 landscape cases cover offsets, negative origins and oversized content. The

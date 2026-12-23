@@ -3,10 +3,11 @@
 //! Direct text is retained for the native compositor.
 
 use crate::ui_layout::{
-    HudLayout, HudNode, HudStyle, Length, layout_hud, layout_hud_scaled, layout_hud_state,
+    HudLayout, HudNode, HudStyle, Length, layout_hud, layout_hud_localized, layout_hud_scaled,
+    layout_hud_state,
 };
 use anyhow::{Context, Result, ensure};
-use rgine_runtime::Viewport;
+use rgine_runtime::{Localization, TextDirection, Viewport};
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -92,6 +93,53 @@ impl HudDocument {
         layout_hud_state(&self.nodes, viewport, scale, state)
     }
 
+    pub fn layout_localized(
+        &self,
+        viewport: Viewport,
+        scale: f32,
+        state: &Value,
+        localization: Option<&Localization>,
+        selected: Option<&str>,
+    ) -> Result<HudLayout> {
+        layout_hud_localized(&self.nodes, viewport, scale, state, localization, selected)
+    }
+
+    pub fn canvas_locale_ready(&self, localization: Option<&Localization>, selected: &str) -> bool {
+        fn keys<'a>(nodes: &'a [HudNode], output: &mut Vec<(&'a str, f32)>) {
+            for node in nodes {
+                if let Some(key) = node.message.as_deref() {
+                    output.push((key, node.style.font_size.unwrap_or(16.)));
+                }
+                keys(&node.children, output);
+            }
+        }
+        let mut used = Vec::new();
+        keys(&self.nodes, &mut used);
+        if used.is_empty() {
+            return true;
+        }
+        let Some(localization) = localization else {
+            return false;
+        };
+        let Some(chosen) = localization.locales.get(selected) else {
+            return false;
+        };
+        let Some(fallback) = localization.locales.get(&localization.fallback) else {
+            return false;
+        };
+        matches!(chosen.direction, TextDirection::Ltr)
+            && used.into_iter().all(|(key, size)| {
+                if let Some(message) = chosen.messages.get(key) {
+                    crate::ui_text::supports_simple_text(message, size)
+                } else {
+                    matches!(fallback.direction, TextDirection::Ltr)
+                        && fallback.messages.get(key).is_some_and(|message| {
+                            crate::ui_text::supports_simple_text(message, size)
+                        })
+                }
+            })
+    }
+
     pub fn element_count(&self) -> usize {
         fn count(nodes: &[HudMarkupNode]) -> usize {
             nodes
@@ -126,21 +174,25 @@ impl HudDocument {
                             | "data-action"
                             | "data-safe-area"
                             | "data-bind"
+                            | "data-l10n"
                             | "data-visible"
                     )
                 })
             {
                 return false;
             }
-            if ["data-bind", "data-visible"].iter().any(|name| {
-                element.attributes.get(*name).is_some_and(|key| {
-                    key.is_empty()
-                        || key.len() > 128
-                        || !key
-                            .bytes()
-                            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+            if ["data-bind", "data-l10n", "data-visible"]
+                .iter()
+                .any(|name| {
+                    element.attributes.get(*name).is_some_and(|key| {
+                        key.is_empty()
+                            || key.len() > 128
+                            || !key.bytes().all(|byte| {
+                                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
+                            })
+                    })
                 })
-            }) {
+            {
                 return false;
             }
             let style = element
@@ -159,7 +211,15 @@ impl HudDocument {
                 .children
                 .iter()
                 .any(|child| matches!(child, HudMarkupNode::Element(_)));
-            if has_child_element && element.attributes.contains_key("data-bind") {
+            if has_child_element
+                && (element.attributes.contains_key("data-bind")
+                    || element.attributes.contains_key("data-l10n"))
+            {
+                return false;
+            }
+            if element.attributes.contains_key("data-bind")
+                && element.attributes.contains_key("data-l10n")
+            {
                 return false;
             }
             let direct = element.children.iter().filter_map(|child| match child {
@@ -797,6 +857,7 @@ fn layout_nodes(markup: &[HudMarkupNode], rules: &[CssRule]) -> Vec<HudNode> {
                 let mut node = HudNode::new(&id, computed_style(element, rules).0);
                 node.action = element.attributes.get("data-action").cloned();
                 node.binding = element.attributes.get("data-bind").cloned();
+                node.message = element.attributes.get("data-l10n").cloned();
                 node.visible = element.attributes.get("data-visible").cloned();
                 let text = element
                     .children
@@ -820,7 +881,7 @@ fn layout_nodes(markup: &[HudMarkupNode], rules: &[CssRule]) -> Vec<HudNode> {
 #[cfg(test)]
 mod tests {
     use super::{HudDocument, HudMarkupNode, css_color};
-    use rgine_runtime::Viewport;
+    use rgine_runtime::{Localization, Viewport};
     use serde_json::json;
     use std::{fs, path::PathBuf};
 
@@ -911,6 +972,70 @@ mod tests {
         assert_eq!(hidden.nodes[0].text.as_deref(), Some("Done"));
         assert!(hidden.rect("1").is_none());
         assert_eq!(hidden.action_at(300., 720.), None);
+    }
+
+    #[test]
+    fn canvas_localization_resolves_selected_and_fallback_messages() {
+        let source = b"<style>.label{position:absolute;left:24px;top:24px;width:160px;height:48px;background:#f00}</style><output class='label' data-l10n='greeting'></output><button class='label' data-l10n='control' data-action='begin'></button>";
+        let document = HudDocument::parse(source, &["begin".to_owned()]).unwrap();
+        let localization: Localization = serde_json::from_value(json!({
+            "default":"en", "fallback":"en", "locales":{
+                "en":{"direction":"ltr","messages":{"greeting":"Ready","control":"Begin"}},
+                "fr":{"direction":"ltr","messages":{"greeting":"Pret"}},
+                "ar":{"direction":"rtl","messages":{"greeting":"Ready","control":"Begin"}}
+            }
+        }))
+        .unwrap();
+        assert!(document.canvas_ready());
+        assert!(document.canvas_locale_ready(Some(&localization), "fr"));
+        assert!(!document.canvas_locale_ready(Some(&localization), "ar"));
+        let mut rtl_fallback = localization.clone();
+        rtl_fallback.fallback = "ar".to_owned();
+        assert!(!document.canvas_locale_ready(Some(&rtl_fallback), "fr"));
+        let layout = document
+            .layout_localized(
+                Viewport {
+                    width: 400,
+                    height: 800,
+                    insets: [0; 4],
+                },
+                1.,
+                &json!({}),
+                Some(&localization),
+                Some("fr"),
+            )
+            .unwrap();
+        assert_eq!(layout.nodes[0].text.as_deref(), Some("Pret"));
+        assert_eq!(layout.nodes[1].text.as_deref(), Some("Begin"));
+    }
+
+    #[test]
+    fn canvas_localization_rejects_text_the_engine_cannot_draw() {
+        let ready = |size: &str, message: &str| {
+            let source = format!(
+                "<output style='position:absolute;left:0;top:0;width:10px;height:10px;font-size:{size}' data-l10n='greeting'></output>"
+            );
+            let document = HudDocument::parse(source.as_bytes(), &[]).unwrap();
+            assert!(document.canvas_ready());
+            let localization: Localization = serde_json::from_value(json!({
+                "default":"en", "fallback":"en", "locales":{
+                    "en":{"direction":"ltr","messages":{"greeting":message}}
+                }
+            }))
+            .unwrap();
+            document.canvas_locale_ready(Some(&localization), "en")
+        };
+        assert!(ready("16px", ""));
+        assert!(ready("16px", "Pr\u{ea}t"));
+        assert!(!ready("16px", "Pre\u{302}t"));
+        assert!(!ready("16px", "A\u{200f}B"));
+        assert!(!ready("16px", "\u{5d0}"));
+        assert!(!ready("16px", "one\ntwo"));
+        // The same line fits until its glyph texture outgrows the portable limit.
+        let line = "m".repeat(60);
+        assert!(ready("16px", &line));
+        assert!(!ready("32px", &line));
+        assert!(!ready("16px", &"m".repeat(300)));
     }
 
     #[test]

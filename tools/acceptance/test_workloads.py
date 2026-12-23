@@ -83,6 +83,33 @@ class Workloads(ProjectCase):
             offset += length + 12
         self.assertEqual(zlib.decompress(compressed)[1:5], bytes((0, 0, 255, 255)))
 
+    def test_m1_4_capture_localized_hud(self):
+        self.manifest += '''
+[assets.ui-stage]
+path = "hud.html"
+[localization]
+default = "en"
+fallback = "en"
+[localization.locales.en]
+direction = "ltr"
+[localization.locales.en.messages]
+greeting = "Ready"
+'''
+        self.scene["required"] = ["ui-stage"]
+        self.write()
+        hud = self.root / "hud.html"
+        source = ('<div style="position:absolute;inset:0;background:#0000ff"></div>'
+                  '<output style="position:absolute;left:24px;top:24px;'
+                  'width:160px;height:48px;background:#ff0000;color:#ffffff"{}></output>')
+        hud.write_text(source.format(' data-l10n="greeting"'), encoding="utf8")
+        localized = self.root / ".rgine/captures/localized.png"
+        self.invoke("capture", "--output", localized)
+        hud.write_text(source.format('').replace('</output>', 'Ready</output>'), encoding="utf8")
+        literal = self.root / ".rgine/captures/literal.png"
+        self.invoke("capture", "--output", literal)
+        self.assertEqual(hashlib.sha256(localized.read_bytes()).digest(),
+                         hashlib.sha256(literal.read_bytes()).digest())
+
     def test_m1_4_pixel_capture_hud(self):
         self.manifest += ('\n[assets.ui-stage]\npath = "hud.html"\n'
                           '[pixel]\nwidth = 320\nheight = 180\nlock = "fit"\n')

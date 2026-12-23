@@ -25,6 +25,7 @@ pub struct Player {
     hud_scale: f32,
     hud_router: HudPointerRouter,
     canvas_ui: bool,
+    hud_locale: String,
     pixel_presenter: Option<PixelPresenter>,
 }
 
@@ -156,7 +157,17 @@ impl Player {
         .map_err(js_error)?;
         let ui = UiOverlay::new(&renderer.device, config.format).map_err(js_error)?;
         let hud = scene_hud(&game).map_err(js_error)?;
-        let canvas_ui = hud.as_ref().is_some_and(HudDocument::canvas_ready);
+        let hud_locale = game
+            .project
+            .manifest
+            .localization
+            .as_ref()
+            .map(|catalog| catalog.default.clone())
+            .unwrap_or_default();
+        let canvas_ui = hud.as_ref().is_some_and(|hud| {
+            hud.canvas_ready()
+                && hud.canvas_locale_ready(game.project.manifest.localization.as_ref(), &hud_locale)
+        });
         let hud_scene = game.frame.scene.clone();
         surface.configure(&renderer.device, &config);
         Ok(Self {
@@ -173,6 +184,7 @@ impl Player {
             hud_scale: 1.,
             hud_router: HudPointerRouter::default(),
             canvas_ui,
+            hud_locale,
             pixel_presenter: None,
         })
     }
@@ -184,6 +196,26 @@ impl Player {
     pub fn canvas_hud(&mut self) -> Result<bool, JsError> {
         self.sync_hud().map_err(js_error)?;
         Ok(self.canvas_ui)
+    }
+
+    pub fn set_hud_locale(&mut self, tag: &str) -> Result<(), JsError> {
+        let Some(localization) = self.game.project.manifest.localization.as_ref() else {
+            return Err(JsError::new("HUD localization is not configured"));
+        };
+        if !localization.locales.contains_key(tag) {
+            return Err(JsError::new("unavailable HUD locale"));
+        }
+        self.hud_locale = tag.to_owned();
+        self.sync_hud().map_err(js_error)?;
+        self.canvas_ui = self.hud.as_ref().is_some_and(|hud| {
+            hud.canvas_ready()
+                && hud.canvas_locale_ready(
+                    self.game.project.manifest.localization.as_ref(),
+                    &self.hud_locale,
+                )
+        });
+        self.hud_router.clear();
+        Ok(())
     }
 
     pub fn set_hud_insets(&mut self, top: u32, right: u32, bottom: u32, left: u32, scale: f32) {
@@ -206,7 +238,13 @@ impl Player {
             .hud
             .as_ref()
             .unwrap()
-            .layout_state(viewport, self.hud_scale, &self.game.frame.state)
+            .layout_localized(
+                viewport,
+                self.hud_scale,
+                &self.game.frame.state,
+                self.game.project.manifest.localization.as_ref(),
+                Some(&self.hud_locale),
+            )
             .map_err(js_error)?;
         let route = self.hud_router.route(Some(&layout), pointer);
         Ok(
@@ -491,7 +529,7 @@ impl Player {
                 .hud
                 .as_ref()
                 .unwrap()
-                .layout_state(
+                .layout_localized(
                     Viewport {
                         width,
                         height,
@@ -499,6 +537,8 @@ impl Player {
                     },
                     self.hud_scale,
                     &self.game.frame.state,
+                    self.game.project.manifest.localization.as_ref(),
+                    Some(&self.hud_locale),
                 )
                 .map_err(js_error)?;
             self.ui
@@ -529,7 +569,20 @@ impl Player {
         }
         self.hud_router.clear();
         self.hud = scene_hud(&self.game)?;
-        self.canvas_ui = self.hud.as_ref().is_some_and(HudDocument::canvas_ready);
+        if let Some(localization) = self.game.project.manifest.localization.as_ref() {
+            if !localization.locales.contains_key(&self.hud_locale) {
+                self.hud_locale.clone_from(&localization.default);
+            }
+        } else {
+            self.hud_locale.clear();
+        }
+        self.canvas_ui = self.hud.as_ref().is_some_and(|hud| {
+            hud.canvas_ready()
+                && hud.canvas_locale_ready(
+                    self.game.project.manifest.localization.as_ref(),
+                    &self.hud_locale,
+                )
+        });
         self.hud_scene.clone_from(&self.game.frame.scene);
         Ok(())
     }

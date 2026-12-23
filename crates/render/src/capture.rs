@@ -71,10 +71,12 @@ pub fn capture(game: &Session) -> Result<Capture> {
             .assets
             .payload(&hud_id)
             .with_context(|| format!("HUD asset {hud_id} is not resident for capture"))?;
-        let hud = HudDocument::parse(bytes, &game.project.manifest.actions)?.layout_state(
+        let hud = HudDocument::parse(bytes, &game.project.manifest.actions)?.layout_localized(
             surface,
             1.,
             &game.frame.state,
+            game.project.manifest.localization.as_ref(),
+            None,
         )?;
         UiOverlay::new(&render.device, format)?.draw(
             &render.device,

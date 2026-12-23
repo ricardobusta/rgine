@@ -212,6 +212,7 @@ async function start() {
     let audio;
     let lastSoundEvent;
     let scene;
+    if (project.localization) game.set_hud_locale(selectedLocale);
     let canvasHud = game.canvas_hud();
     let lastTime = performance.now();
     let accumulated = 0;
@@ -434,6 +435,7 @@ async function start() {
         const locale = event.target.closest("[data-locale]");
         if (locale) {
             selectedLocale = locale.dataset.locale;
+            game.set_hud_locale(selectedLocale);
             localizeHud(hud, project.localization, selectedLocale);
             if (saves) saves.replace("locale", 2, {tag:selectedLocale}).catch(saveError);
             return;
@@ -631,7 +633,8 @@ async function start() {
                 throw Error("Refresh the page to change default controls");
             }
             const layout = doc => doc.files[doc.assets["ui-" + scene]?.path];
-            const changed = layout(project) !== layout(candidate);
+            const changed = layout(project) !== layout(candidate) ||
+                JSON.stringify(project.localization) !== JSON.stringify(candidate.localization);
             const paths = candidate.stream.documents.filter(name=>candidate.files[name]!==project.files[name] ||
                 !project.stream.documents.includes(name));
             reloading=true;
@@ -640,6 +643,9 @@ async function start() {
             } finally { reloading=false; }
             resize();
             project = candidate;
+            // Keep the page and engine on the same locale when an edit removes the selection.
+            if (!project.localization?.locales[selectedLocale]) selectedLocale = project.localization?.default;
+            if (project.localization) game.set_hud_locale(selectedLocale);
             for (const [id,sound] of decodedSounds) {
                 const path = project.assets[id]?.path;
                 if (project.files[path] !== sound.hash) decodedSounds.delete(id);
