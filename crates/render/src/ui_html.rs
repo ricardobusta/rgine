@@ -51,6 +51,7 @@ pub struct HudElement {
 pub struct HudDocument {
     children: Vec<HudMarkupNode>,
     nodes: Vec<HudNode>,
+    styles: Vec<CssRule>,
 }
 
 impl HudDocument {
@@ -68,7 +69,11 @@ impl HudDocument {
         ensure!(parser.offset == source.len(), "trailing HUD markup");
         let styles = collect_styles(&children)?;
         let nodes = layout_nodes(&children, &styles);
-        Ok(Self { children, nodes })
+        Ok(Self {
+            children,
+            nodes,
+            styles,
+        })
     }
 
     /// Resolve the compiled box styles into physical HUD rectangles.
@@ -100,40 +105,12 @@ impl HudDocument {
     /// Select the engine canvas only when every authored element fits the
     /// currently implemented box-and-direct-text subset.
     pub fn canvas_ready(&self) -> bool {
-        fn supported_style(source: &str) -> Option<bool> {
-            let mut positioned = false;
-            for item in source.split(';').filter(|item| !item.trim().is_empty()) {
-                let (name, value) = item.split_once(':')?;
-                let (name, value) = (name.trim().to_ascii_lowercase(), value.trim());
-                let valid = match name.as_str() {
-                    "position" => {
-                        positioned = matches!(value, "absolute" | "fixed");
-                        positioned
-                    }
-                    "background" | "background-color" | "color" => css_color(value).is_some(),
-                    "font-size" => value
-                        .strip_suffix("px")
-                        .and_then(|size| size.trim().parse::<f32>().ok())
-                        .is_some_and(|size| size.is_finite() && (1. ..=128.).contains(&size)),
-                    "text-align" => matches!(value, "left" | "start" | "center"),
-                    "top" | "right" | "bottom" | "left" | "width" | "height" => {
-                        length(value).is_some()
-                    }
-                    "inset" => {
-                        let edges = value.split_ascii_whitespace().collect::<Vec<_>>();
-                        matches!(edges.len(), 1 | 2 | 4)
-                            && edges.iter().all(|edge| length(edge).is_some())
-                    }
-                    _ => false,
-                };
-                if !valid {
-                    return None;
-                }
+        fn supported_element(element: &HudElement, styles: &[CssRule]) -> bool {
+            if element.tag == "style" {
+                return element.attributes.is_empty()
+                    && matches!(element.children.as_slice(), [HudMarkupNode::Text(source)] if canvas_stylesheet(source));
             }
-            Some(positioned)
-        }
-        fn supported_element(element: &HudElement) -> bool {
-            if matches!(element.tag.as_str(), "style" | "br")
+            if element.tag == "br"
                 || element.attributes.keys().any(|name| {
                     !matches!(
                         name.as_str(),
@@ -148,9 +125,10 @@ impl HudDocument {
                 .get("style")
                 .map(String::as_str)
                 .unwrap_or("");
-            let Some(positioned) = supported_style(style) else {
+            if supported_style(style).is_none() {
                 return false;
-            };
+            }
+            let (_, positioned) = computed_style(element, styles);
             if !positioned && !element.attributes.contains_key("data-safe-area") {
                 return false;
             }
@@ -173,12 +151,12 @@ impl HudDocument {
             (!has_text || !has_child_element)
                 && element.children.iter().all(|child| match child {
                     HudMarkupNode::Text(_) => true,
-                    HudMarkupNode::Element(element) => supported_element(element),
+                    HudMarkupNode::Element(element) => supported_element(element, styles),
                 })
         }
         self.children.iter().all(|node| match node {
             HudMarkupNode::Text(text) => text.trim().is_empty(),
-            HudMarkupNode::Element(element) => supported_element(element),
+            HudMarkupNode::Element(element) => supported_element(element, &self.styles),
         })
     }
 }
@@ -505,6 +483,77 @@ fn strip_css_comments(source: &str) -> String {
     output
 }
 
+fn supported_style(source: &str) -> Option<bool> {
+    let mut positioned = false;
+    for item in source.split(';').filter(|item| !item.trim().is_empty()) {
+        let (name, value) = item.split_once(':')?;
+        let (name, value) = (name.trim().to_ascii_lowercase(), value.trim());
+        let valid = match name.as_str() {
+            "position" => {
+                positioned = matches!(value, "absolute" | "fixed");
+                positioned
+            }
+            "background" | "background-color" | "color" => css_color(value).is_some(),
+            "font-size" => value
+                .strip_suffix("px")
+                .and_then(|size| size.trim().parse::<f32>().ok())
+                .is_some_and(|size| size.is_finite() && (1. ..=128.).contains(&size)),
+            "text-align" => matches!(value, "left" | "start" | "center"),
+            "top" | "right" | "bottom" | "left" | "width" | "height" => length(value).is_some(),
+            "inset" => {
+                let edges = value.split_ascii_whitespace().collect::<Vec<_>>();
+                matches!(edges.len(), 1 | 2 | 4) && edges.iter().all(|edge| length(edge).is_some())
+            }
+            _ => false,
+        };
+        if !valid {
+            return None;
+        }
+    }
+    Some(positioned)
+}
+
+fn canvas_stylesheet(source: &str) -> bool {
+    // The native stylesheet parser skips unsupported rules. Canvas selection
+    // must instead reject them so the visible result cannot silently diverge.
+    let mut clean = String::with_capacity(source.len());
+    let mut rest = source;
+    while let Some(start) = rest.find("/*") {
+        if rest[..start].contains("*/") {
+            return false;
+        }
+        clean.push_str(&rest[..start]);
+        let Some(end) = rest[start + 2..].find("*/") else {
+            return false;
+        };
+        rest = &rest[start + 2 + end + 2..];
+    }
+    if rest.contains("*/") {
+        return false;
+    }
+    clean.push_str(rest);
+    let mut rest = clean.trim();
+    while !rest.is_empty() {
+        let Some((header, after_open)) = rest.split_once('{') else {
+            return false;
+        };
+        let Some((body, tail)) = after_open.split_once('}') else {
+            return false;
+        };
+        if header.contains('}')
+            || body.contains('{')
+            || header
+                .split(',')
+                .any(|selector| CssSelector::parse(selector).is_none())
+            || supported_style(body).is_none()
+        {
+            return false;
+        }
+        rest = tail.trim();
+    }
+    true
+}
+
 fn declarations(source: &str) -> Vec<(String, String)> {
     source
         .split(';')
@@ -664,7 +713,7 @@ fn apply_declarations(
     }
 }
 
-fn computed_style(element: &HudElement, rules: &[CssRule]) -> HudStyle {
+fn computed_style(element: &HudElement, rules: &[CssRule]) -> (HudStyle, bool) {
     let mut style = HudStyle {
         safe_area: element.attributes.contains_key("data-safe-area"),
         text_centered: element.tag == "button",
@@ -696,7 +745,7 @@ fn computed_style(element: &HudElement, rules: &[CssRule]) -> HudStyle {
     if positioned {
         style.background = background;
     }
-    style
+    (style, positioned)
 }
 
 fn layout_nodes(markup: &[HudMarkupNode], rules: &[CssRule]) -> Vec<HudNode> {
@@ -719,7 +768,7 @@ fn layout_nodes(markup: &[HudMarkupNode], rules: &[CssRule]) -> Vec<HudNode> {
                 } else {
                     format!("{prefix}.{index}")
                 };
-                let mut node = HudNode::new(&id, computed_style(element, rules));
+                let mut node = HudNode::new(&id, computed_style(element, rules).0);
                 node.action = element.attributes.get("data-action").cloned();
                 let text = element
                     .children
@@ -790,8 +839,13 @@ mod tests {
         let simple = b"<div style='position: absolute; inset:0;background:#123'></div><section data-safe-area><button data-action='begin' style='position:absolute;right:24px;bottom:24px;width:80px;height:48px;background:#f00'>Go</button></section>";
         let actions = vec!["begin".to_owned()];
         assert!(HudDocument::parse(simple, &actions).unwrap().canvas_ready());
+        let styled = b"<style>/* direct boxes */ .bleed{position:absolute;inset:0;background:#123}button.action{position:absolute;right:24px;bottom:24px;width:80px;height:48px;background:#f00}</style><div class='bleed'></div><section data-safe-area><button class='action' data-action='begin'>Go</button></section>";
+        assert!(HudDocument::parse(styled, &actions).unwrap().canvas_ready());
         for source in [
-            "<style>button{background:#f00}</style><button style='position:absolute'>Go</button>",
+            "<style>button:hover{background:#f00}</style><button style='position:absolute'>Go</button>",
+            "<style>@media(max-width:400px){button{background:#fff}}</style><button style='position:absolute'>Go</button>",
+            "<style>button{display:flex}</style><button style='position:absolute'>Go</button>",
+            "<style>button{background:#f00</style><button style='position:absolute'>Go</button>",
             "<button data-bind='label' style='position:absolute'>Go</button>",
             "<button style='position:absolute;display:flex'>Go</button>",
             "<section><button style='position:absolute'>Go</button></section>",

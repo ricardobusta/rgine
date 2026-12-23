@@ -90,7 +90,7 @@ Wrapping, clipping, nested styled text, international font fallback and
 full browser-canvas UI remain open.
 
 The `m1_4_canvas_hud` packaged web case first failed because the HUD still
-populated the visible DOM. A HUD limited to the implemented inline subset now
+populated the visible DOM. A HUD limited to the implemented box and text subset now
 uses the Rust layout, overlay and pointer router inside the WebAssembly player.
 Chrome WebGPU and WebGL2 screenshots showed the blue full viewport, green inset
 panel and red button on the canvas with an empty DOM HUD; clicking the canvas
@@ -105,6 +105,12 @@ the existing rich HUDs, localization, streaming, save recovery and
 live preview checks. Browser CSS grid/flex, media queries, bindings, images,
 virtual controls and pixel-grid HUDs still use the DOM path and are not covered
 by the canvas parity claim.
+The same packaged case failed again after its colors and button layout moved
+to simple tag/class stylesheet rules: the visible HUD had three DOM children.
+The canvas selector now validates each stylesheet block before accepting it,
+rejecting unsupported selectors and declarations. The case passes on WebGPU
+and WebGL2 at 1× and 2× density with only the engine canvas visible. The
+required `web` lane and `tools/check` passed after this change.
 
 The iOS surface now converts screen-positioned window geometry through the
 same bounded content-rectangle rule as Android. Synthetic portrait and

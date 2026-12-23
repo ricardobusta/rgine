@@ -457,10 +457,13 @@ harden = true
 }'''
         self.write()
         (self.root / "hud.html").write_text(
-            '<div style="position:absolute;inset:0;background:#0000ff"></div>'
-            '<section data-safe-area style="background:#00ff00">'
-            '<button data-action="begin" style="position:absolute;right:24px;bottom:24px;'
-            'width:80px;height:48px;background:#ff0000;color:#ffffff">Go</button>'
+            '<style>.bleed{position:absolute;inset:0;background:#0000ff}'
+            'section{background:#00ff00}'
+            'button.action{position:absolute;right:24px;bottom:24px;'
+            'width:80px;height:48px;background:#ff0000;color:#ffffff}</style>'
+            '<div class="bleed"></div>'
+            '<section data-safe-area>'
+            '<button class="action" data-action="begin">Go</button>'
             '</section>', encoding="utf8")
         (self.root / "done.json").write_text(json.dumps({
             "version": 1, "id": "done", "script": "done.rhai", "required": ["ui-done"]}))

@@ -115,7 +115,8 @@ authoring inputs, not a separately displayed browser overlay. Offscreen CLI
 and MCP captures should include that same HUD. The current capture milestone
 uses the native box and direct-text subset. The web player now selects that
 same Rust renderer for HUDs limited to positioned boxes, direct text, simple
-inline styles, safe areas and actions. Richer HTML remains on the browser DOM
+inline or tag/class stylesheet rules, safe areas and actions. Richer HTML
+remains on the browser DOM
 until layout, state binding, image drawing and controls move into the engine;
 the target views are not yet equivalent for those HUDs.
 For canvas HUDs, authored pixel lengths are logical display units. The shared
