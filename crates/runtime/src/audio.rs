@@ -244,7 +244,9 @@ impl AudioMixer {
         }
         self.stop_music();
         let voice = music_voice(&track, self.rate)?;
-        ensure!(self.queue_music(voice), "music exceeds the audio limits");
+        if !self.queue_music(voice) {
+            return Err(full("music exceeds the audio limits"));
+        }
         Ok(())
     }
 
@@ -693,6 +695,7 @@ fn apply_device_command(
                 let bytes = voice.samples.len() * 8;
                 if !mixer.queue_music(voice) {
                     removed += bytes;
+                    dropped.fetch_add(1, Ordering::AcqRel);
                 }
             }
             decoded_bytes.fetch_sub(removed, Ordering::AcqRel);
@@ -859,6 +862,32 @@ mod tests {
         mixer.sync_music(Some(track))?;
         mixer.sync_music(None)?;
         assert_eq!(mixer.active_voices(), 0);
+        // A full mixer reports the lost track.
+        mixer.max_voices = 0;
+        let error = mixer.sync_music(Some(track)).unwrap_err();
+        assert_eq!(crate::error_code(&error), "RG-POOL");
+        Ok(())
+    }
+
+    #[cfg(feature = "audio-device")]
+    #[test]
+    fn device_counts_music_that_finds_no_free_voice() -> Result<()> {
+        let clip = wav(16_000, 16, 1, &[8192, 16384]);
+        let track = MusicTrack {
+            id: "theme",
+            bytes: &clip,
+            gain: 1.,
+            paused: false,
+        };
+        let voice = music_voice(&track, 16_000)?;
+        let mut mixer = AudioMixer::new(16_000, 1)?;
+        mixer.max_voices = 0;
+        let decoded = AtomicUsize::new(voice.samples.len() * 8);
+        let dropped = AtomicUsize::new(0);
+        let command = DeviceCommand::Music(Some(voice));
+        apply_device_command(&mut mixer, &decoded, &dropped, command);
+        assert_eq!(dropped.load(Ordering::Acquire), 1);
+        assert_eq!(decoded.load(Ordering::Acquire), 0);
         Ok(())
     }
 
@@ -1061,6 +1090,8 @@ mod tests {
             left: 0.,
             right: 0.5,
             spatial_id,
+            music: false,
+            paused: false,
         };
         apply_device_command(
             &mut mixer,

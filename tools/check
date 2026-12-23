@@ -11,6 +11,10 @@ tools/cargo test --locked -p rgine-runtime --no-default-features
 tools/cargo test --locked -p rgine-runtime --features scene-inspector inspector::tests
 tools/cargo test --locked -p rgine-runtime --features physics-2d physics2d --lib
 tools/cargo test --locked -p rgine-runtime --features physics-3d physics3d --lib
+# The workspace build leaves out the native player and its audio device.
+tools/cargo clippy --locked -p rgine-render --features desktop-player --all-targets -- -D warnings
+tools/cargo test --locked -p rgine-render --features desktop-player
+tools/cargo test --locked -p rgine-runtime --features audio-device audio --lib
 tools/cargo build --locked -p rgine
 python3 tools/test-mcp.py
 python3 tools/test-batch.py
