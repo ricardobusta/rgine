@@ -314,8 +314,12 @@ The native PCM test checks that doubling pitch halves a four-sample clip's
 duration and that the configured gain scales its output.
 
 A local development HTML5 ZIP passed package validation with both recordings
-and the updated Web Audio host. Browser playback and hardware audio output
-remain separate acceptance gates.
+and the updated Web Audio host. The [packaged browser probe](../tools/test-audio-variation.mjs)
+now passes on Chrome WebGPU and WebGL2. It compares eight Web Audio buffer
+starts with the seeded native replay's chosen recording, gain and pitch,
+checks that both streamed WAV assets play, and rejects duplicate playback
+when the same frame is drawn again. Native device output remains a separate
+acceptance gate.
 
 ## Named build profiles
 
