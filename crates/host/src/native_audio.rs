@@ -15,6 +15,14 @@ pub trait AudioSink {
     fn play_spatial_wav(&mut self, bytes: &[u8], voice: &SpatialVoice) -> Result<()>;
     fn sync_spatial_voices(&mut self, voices: &[SpatialVoice]) -> Result<()>;
 
+    /// Bytes of decoded samples in use.
+    fn decoded_bytes(&self) -> u64 {
+        0
+    }
+
+    /// Limit the decoded samples to the project's audio budget.
+    fn set_budget(&mut self, _bytes: u64) {}
+
     /// Voices dropped after their submission succeeded.
     fn take_dropped(&mut self) -> usize {
         0
@@ -52,6 +60,14 @@ impl AudioSink for AudioMixer {
     fn sync_music(&mut self, track: Option<MusicTrack>) -> Result<()> {
         AudioMixer::sync_music(self, track)
     }
+
+    fn decoded_bytes(&self) -> u64 {
+        AudioMixer::decoded_bytes(self) as u64
+    }
+
+    fn set_budget(&mut self, bytes: u64) {
+        AudioMixer::set_budget(self, bytes);
+    }
 }
 
 #[cfg(feature = "audio-device")]
@@ -87,6 +103,14 @@ impl AudioSink for AudioOutput {
     fn sync_music(&mut self, track: Option<MusicTrack>) -> Result<()> {
         AudioOutput::sync_music(self, track)
     }
+
+    fn decoded_bytes(&self) -> u64 {
+        AudioOutput::decoded_bytes(self) as u64
+    }
+
+    fn set_budget(&mut self, bytes: u64) {
+        AudioOutput::set_budget(self, bytes);
+    }
 }
 
 fn new_spatial_cue(session: &Session) -> Result<Option<(&[u8], &SpatialVoice)>> {
@@ -118,6 +142,7 @@ fn music(session: &Session) -> Option<MusicTrack<'_>> {
 }
 
 pub fn submit(audio: &mut impl AudioSink, session: &Session) -> Result<()> {
+    audio.set_budget(session.memory_limits().audio);
     let playback = (|| {
         if let Some(bytes) = session
             .frame

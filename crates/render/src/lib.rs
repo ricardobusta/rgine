@@ -298,7 +298,17 @@ impl GpuAssets {
     }
 }
 
+/// Counts submitted frames, and the ones the GPU has finished.
+#[derive(Default)]
+struct FrameFences {
+    submitted: u64,
+    completed: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// Payload dropped since the last report.
+    retired_bytes: u64,
+}
+
 struct Renderer {
+    fences: FrameFences,
     lost: std::sync::Arc<std::sync::Mutex<Option<String>>>,
     format: wgpu::TextureFormat,
     sprites: Option<sprites::Batch>,
@@ -357,7 +367,41 @@ impl Renderer {
                 + self.patterned_water.as_ref().map_or(0, |w| w.bytes()),
             pose_bytes: self.views.iter().map(View::pose_bytes).sum(),
             sprite_bytes,
-            atlas_bytes: atlas_bytes + self.material.bytes,
+            atlas_bytes: atlas_bytes
+                + self.material.bytes
+                + self
+                    .sky_image
+                    .as_ref()
+                    .map_or(0, sky_image::SkyImage::bytes),
+        }
+    }
+
+    /// Call this after each submission of a frame that `draw` encoded.
+    fn frame_submitted(&mut self) {
+        self.fences.submitted += 1;
+        let fence = self.fences.submitted;
+        let completed = self.fences.completed.clone();
+        self.queue.on_submitted_work_done(move || {
+            completed.fetch_max(fence, std::sync::atomic::Ordering::AcqRel);
+        });
+    }
+
+    fn gpu_work(&mut self) -> rgine_runtime::GpuWork {
+        rgine_runtime::GpuWork {
+            submitted: self.fences.submitted,
+            completed: self
+                .fences
+                .completed
+                .load(std::sync::atomic::Ordering::Acquire),
+            live_bytes: self.gpu_assets().bytes(),
+            retired_bytes: std::mem::take(&mut self.fences.retired_bytes),
+        }
+    }
+
+    fn drop_sprites(&mut self) {
+        if let Some(batch) = self.sprites.take() {
+            let (vertices, atlas) = batch.sizes();
+            self.fences.retired_bytes += vertices + atlas;
         }
     }
 
@@ -418,6 +462,7 @@ impl Renderer {
         let material = MaterialTexture::new(&device, &queue, None, 0, MaterialFilter::Linear);
         let shadows = ShadowMap::new(&device, 1);
         Ok(Self {
+            fences: FrameFences::default(),
             lost,
             format,
             sprites: None,
@@ -536,10 +581,17 @@ impl Renderer {
         let frame = &game.frame;
         let scene = &game.project.scenes[&frame.scene];
         let changed = scene.id != self.scene || self.revision != game.project.revision;
+        let old = self.gpu_assets();
+        self.fences.retired_bytes += old.geometry_bytes + old.pose_bytes;
         // A visibility change rebuilds geometry. Filtering and uploading the
         // atlas again would stall the frame without changing a texel.
         if changed {
             self.prepare_pipelines(&game.project, scene)?;
+            self.fences.retired_bytes += self.material.bytes
+                + self
+                    .sky_image
+                    .as_ref()
+                    .map_or(0, sky_image::SkyImage::bytes);
             let image = scene
                 .material_atlas
                 .as_ref()

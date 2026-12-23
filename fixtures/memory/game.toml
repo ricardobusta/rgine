@@ -1,0 +1,45 @@
+version = 1
+name = "Memory rules"
+description = "Three rooms preload, hold and drop assets as they follow each other."
+entry = "north"
+actions = ["knot"]
+# Tight enough that entering the vault drops the cached map.
+asset_budget_bytes = 104000
+
+[scenes]
+north = "north.json"
+south = "south.json"
+vault = "vault.json"
+
+[assets.ui-north]
+path = "room.html"
+
+[assets.ui-south]
+path = "room.html"
+
+[assets.ui-vault]
+path = "room.html"
+
+[assets.north-wall]
+path = "north.png"
+
+[assets.south-wall]
+path = "south.png"
+
+[assets.vault-wall]
+path = "vault.png"
+
+[assets.banner]
+path = "banner.png"
+
+[assets.map]
+path = "map.png"
+
+[assets.column]
+path = "column.rgm"
+
+[assets.chime]
+path = "chime.wav"
+
+[tests]
+cycle = "cycle.json"

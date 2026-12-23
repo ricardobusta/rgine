@@ -1,0 +1,10 @@
+{
+  "seed": 11,
+  "steps": [
+    {"ticks":16,"expect":{"/scene":"north","/assets/retention":{"retain/banner":{"scenes":1}}}},
+    {"ticks":14,"expect":{"/scene":"south","/assets/retention":{"retain/banner":{"scenes":0}}}},
+    {"ticks":16,"expect":{"/assets/owners/retain~1map":["map"]}},
+    {"ticks":14,"expect":{"/scene":"vault","/assets/live":4}},
+    {"ticks":30,"expect":{"/scene":"north","/state/rooms":4,"/assets/live":4}}
+  ]
+}

@@ -1,6 +1,7 @@
 {
   "fixtures/animation": {"bend": 5, "lean": 19},
   "fixtures/lod": {"distances": 5},
+  "fixtures/memory": {"cycle": 10},
   "fixtures/contracts": {
     "reflow": 10,
     "offline": 12,

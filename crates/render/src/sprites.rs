@@ -304,10 +304,10 @@ impl Batch {
                 .is_none_or(|id| game.project.manifest.assets[id].path != atlas.path)
         }) {
             renderer.compressed_sprite = None;
-            renderer.sprites = None;
+            renderer.drop_sprites();
         }
         let Some(id) = &scene.atlas else {
-            renderer.sprites = None;
+            renderer.drop_sprites();
             return;
         };
         let path = &game.project.manifest.assets[id].path;
@@ -315,6 +315,7 @@ impl Batch {
         if renderer.sprites.as_ref().is_none_or(|batch| {
             batch.hash != hash.as_str() || batch.lighting.is_some() != scene.lighting_2d.is_some()
         }) {
+            renderer.drop_sprites();
             let image = game.assets.image(id).expect("active scene owns its atlas");
             renderer.sprites = Some(Self::new(
                 renderer,
@@ -416,6 +417,7 @@ impl Batch {
         let count = batch.vertices.len() / 6;
         batch.tiles = count - game.frame.sprites.len() - particle_count;
         if count as u64 * 96 > batch.buffer.size() {
+            renderer.fences.retired_bytes += batch.buffer.size();
             batch.buffer = Self::allocate(&renderer.device, count);
         }
         if !batch.vertices.is_empty() {

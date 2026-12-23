@@ -169,7 +169,7 @@ pub fn run_with_progress(
     progress: &Progress,
 ) -> Result<Bundle> {
     progress.step("cook", 0, 0)?;
-    let (mut manifest, mut sources) = project.cook()?;
+    let (mut manifest, mut sources) = project.cook(target)?;
     let cache = workspace.artifacts()?.join("cache");
     let profile = project
         .manifest
@@ -313,7 +313,7 @@ pub fn run_with_progress(
         cooked.manifest.cook.is_empty(),
         "build settings leaked into runtime manifest"
     );
-    let mut report = json!({"target":target,"revision":project.revision,"profile":profile,
+    let mut report = json!({"target":target,"revision":project.revision,"profile":profile,"memoryLimits":manifest.memory_limits(target),
         "bootstrapBytes":stream["bootstrapBytes"],"bootstrapFiles":stream["bootstrapFiles"],
         "bundle":bundle,"index":location,"files":files.len(),"assets":variants.len(),
         "sourceAssetBytes":source_bytes,"cookedAssetBytes":asset_bytes,

@@ -148,6 +148,18 @@ export async function prepare(project, initial, validate, apply) {
     }
 }
 
+// Load assets for a likely next scene while the current one plays. Report a
+// failure to the runtime, which then leaves the asset to the next scene.
+export async function preload(project, paths, validate, signal) {
+    try {
+        const files = await fetchBatch(project,paths,signal,validate);
+        const media = paths.filter(path=>/\.(png|rgm)$/.test(path));
+        return {files, decoded:media.length ? await decodeBatch(media,files,signal) : new Map()};
+    } catch (error) {
+        return {files:new Map(), decoded:new Map(), failure:error?.message ?? String(error)};
+    }
+}
+
 // One pending input owns the transfer. Escape aborts all its requests. A failed
 // batch keeps the last rendered frame available and retries the original input.
 export async function transfer(game, project, input, request, validate, controller) {

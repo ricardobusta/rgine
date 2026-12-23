@@ -247,6 +247,10 @@ impl WebBuild<'_> {
             include_bytes!("../../../web/errors.js"),
         )?;
         fs::write(
+            root.join("sounds.js"),
+            include_bytes!("../../../web/sounds.js"),
+        )?;
+        fs::write(
             root.join("saves.js"),
             include_bytes!("../../../web/saves.js"),
         )?;

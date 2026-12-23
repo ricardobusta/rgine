@@ -58,7 +58,7 @@ pub struct Changes {
     pub state: Value,
     pub stream: Option<Vec<String>>,
     #[serde(default)]
-    pub retain: std::collections::BTreeMap<String, String>,
+    pub retain: std::collections::BTreeMap<String, Retained>,
     #[serde(default)]
     pub release: Vec<String>,
     #[serde(default)]
@@ -93,6 +93,45 @@ pub struct Changes {
     /// The state of the `view` function, if it ran.
     #[serde(skip)]
     pub view_state: Option<Value>,
+}
+
+/// An asset ID, or a map that also says when the asset may go.
+#[derive(Deserialize)]
+#[serde(try_from = "Value")]
+pub struct Retained {
+    pub asset: String,
+    pub until: crate::Retention,
+}
+
+impl TryFrom<Value> for Retained {
+    type Error = String;
+
+    fn try_from(value: Value) -> Result<Self, String> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            asset: String,
+            scenes: Option<u32>,
+            #[serde(default)]
+            evictable: bool,
+        }
+        if let Value::String(asset) = value {
+            return Ok(Self {
+                asset,
+                until: crate::Retention::default(),
+            });
+        }
+        let Fields {
+            asset,
+            scenes,
+            evictable,
+        } = serde_json::from_value(value).map_err(|error| format!("retain: {error}"))?;
+        if scenes == Some(0) {
+            return Err("retain: scenes must be at least 1".into());
+        }
+        let until = crate::Retention { scenes, evictable };
+        Ok(Self { asset, until })
+    }
 }
 
 impl Changes {

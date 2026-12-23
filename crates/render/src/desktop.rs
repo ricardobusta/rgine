@@ -280,8 +280,13 @@ impl Graphics for DesktopSurface {
         let view = image.texture.create_view(&Default::default());
         let commands = self.render_to_view(game, &view, hud)?;
         self.renderer.queue.submit([commands.finish()]);
+        self.renderer.frame_submitted();
         image.present();
         Ok(true)
+    }
+
+    fn gpu_work(&mut self) -> rgine_runtime::GpuWork {
+        self.renderer.gpu_work()
     }
 
     fn draw_hud(&mut self, hud: &HudLayout) -> Result<()> {

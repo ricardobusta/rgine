@@ -13,8 +13,15 @@ pub struct Manifest {
     pub version: u32,
     #[serde(default, skip_serializing_if = "crate::ServiceConfig::is_empty")]
     pub services: crate::ServiceConfig,
+    /// Limit of decoded asset payloads in CPU memory on every target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset_budget_bytes: Option<u64>,
+    /// Limit of the textures and geometry that one scene keeps on the GPU.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_budget_bytes: Option<u64>,
+    /// Limit of decoded sound samples.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_budget_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pixel: Option<crate::PixelGrid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -160,6 +167,10 @@ pub struct CookProfile {
 pub struct BuildBudget {
     /// Maximum sum of file lengths in a published package before compression.
     pub max_uncompressed_bytes: Option<u64>,
+    /// Memory limits that replace the project-wide values on this target.
+    pub asset_budget_bytes: Option<u64>,
+    pub gpu_budget_bytes: Option<u64>,
+    pub audio_budget_bytes: Option<u64>,
     /// Limits for `rgine profile` by scenario name. Desktop targets only.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub performance: BTreeMap<String, PerformanceBudget>,
@@ -302,6 +313,10 @@ pub struct Scene {
     pub required: Vec<String>,
     #[serde(default)]
     pub streamed: Vec<String>,
+    /// Assets that a likely next scene needs. They load while this scene plays
+    /// and give way when another asset needs their space.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preload: Vec<String>,
     #[serde(default)]
     pub entities: Vec<Entity>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -1137,6 +1152,7 @@ impl Project {
         for name in &manifest.shaders {
             load(&shader_path(name))?;
         }
+        manifest.validate_memory()?;
         for (target, budget) in &manifest.budgets {
             ensure!(
                 budget.max_uncompressed_bytes != Some(0),
@@ -1705,7 +1721,8 @@ impl Project {
                 (0.0..=120.0).contains(&scene.move_speed),
                 "{path}: move_speed must be in [0,120]"
             );
-            for asset in scene.required.iter().chain(&scene.streamed) {
+            let assets = scene.required.iter().chain(&scene.streamed);
+            for asset in assets.chain(&scene.preload) {
                 ensure!(
                     manifest.assets.contains_key(asset),
                     "{path}: unknown asset {asset}"
@@ -1881,8 +1898,10 @@ impl Project {
         )
     }
 
-    pub fn cook(&self) -> Result<(Manifest, Sources)> {
+    /// The runtime manifest and sources of a build for one target.
+    pub fn cook(&self, target: CookTarget) -> Result<(Manifest, Sources)> {
         let mut manifest = self.manifest.clone();
+        manifest.set_memory_limits(self.manifest.memory_limits(target));
         manifest.cook.clear();
         manifest.budgets.clear();
         manifest.build_profiles.clear();
@@ -1890,7 +1909,8 @@ impl Project {
         manifest.tests.clear();
         let mut used = BTreeSet::new();
         for scene in self.scenes.values() {
-            for asset in scene.required.iter().chain(&scene.streamed) {
+            let assets = scene.required.iter().chain(&scene.streamed);
+            for asset in assets.chain(&scene.preload) {
                 used.extend(dependencies(&manifest.assets, asset)?);
             }
         }

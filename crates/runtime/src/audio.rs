@@ -73,6 +73,9 @@ fn music_voice(track: &MusicTrack, output_rate: u32) -> Result<Voice> {
     })
 }
 
+/// Limit of decoded samples before the project sets its own.
+const DEFAULT_BUDGET: usize = 128 * 1024 * 1024;
+
 const MAX_SPATIAL_MIXES: usize = 32;
 
 /// The host reports a sound that a full mixer or queue dropped.
@@ -119,7 +122,8 @@ pub struct AudioMixer {
 }
 
 impl AudioMixer {
-    /// PCM samples are limited to ten minutes at 384 kHz and 128 MiB total.
+    /// PCM samples are limited to ten minutes at 384 kHz, and to 128 MiB in total
+    /// until `set_budget` changes it.
     pub fn new(output_rate: u32, max_voices: usize) -> Result<Self> {
         ensure!(
             (8_000..=192_000).contains(&output_rate),
@@ -133,7 +137,7 @@ impl AudioMixer {
             rate: output_rate,
             max_voices,
             max_frames_per_voice: crate::pcm::MAX_WAV_FRAMES,
-            max_decoded_bytes: 128 * 1024 * 1024,
+            max_decoded_bytes: DEFAULT_BUDGET,
             master_gain: 1.0,
             voices: Vec::with_capacity(max_voices),
             music: MusicState::default(),
@@ -202,11 +206,7 @@ impl AudioMixer {
         pitch: f32,
         spatial_id: Option<u64>,
     ) -> Result<()> {
-        let resident = self
-            .voices
-            .iter()
-            .map(|voice| voice.samples.len() * 8)
-            .sum::<usize>();
+        let resident = self.decoded_bytes();
         if resident.saturating_add(samples.len() * 8) > self.max_decoded_bytes {
             return Err(full("audio memory limit reached"));
         }
@@ -263,11 +263,7 @@ impl AudioMixer {
     }
 
     fn queue_music(&mut self, voice: Voice) -> bool {
-        let resident = self
-            .voices
-            .iter()
-            .map(|v| v.samples.len() * 8)
-            .sum::<usize>();
+        let resident = self.decoded_bytes();
         let fits = self.voices.len() < self.max_voices
             && resident.saturating_add(voice.samples.len() * 8) <= self.max_decoded_bytes;
         if fits {
@@ -347,6 +343,16 @@ impl AudioMixer {
             .retain(|voice| voice.music || voice.cursor < voice.samples.len() as f64);
     }
 
+    /// Bytes of decoded samples in the active voices.
+    pub fn decoded_bytes(&self) -> usize {
+        self.voices.iter().map(|v| v.samples.len() * 8).sum()
+    }
+
+    /// Limit the decoded samples. Playing voices are kept.
+    pub fn set_budget(&mut self, bytes: u64) {
+        self.max_decoded_bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
+    }
+
     pub fn active_voices(&self) -> usize {
         self.voices.len()
     }
@@ -366,15 +372,23 @@ impl AudioMixer {
     }
 }
 
+/// Values shared by the game and the output callback.
+#[cfg(feature = "audio-device")]
+struct DeviceLevels {
+    decoded_bytes: AtomicUsize,
+    budget: AtomicUsize,
+    dropped: AtomicUsize,
+    /// The bits of an `f32`.
+    master_gain: std::sync::atomic::AtomicU32,
+}
+
 /// Optional CPAL output stream. WAV decoding and channel handoff happen on the
 /// caller. Its bounded channel keeps sample preparation out of the device callback.
 #[cfg(feature = "audio-device")]
 pub struct AudioOutput {
     sender: SyncSender<DeviceCommand>,
-    decoded_bytes: Arc<AtomicUsize>,
-    master_gain: Arc<std::sync::atomic::AtomicU32>,
+    levels: Arc<DeviceLevels>,
     rate: u32,
-    dropped: Arc<AtomicUsize>,
     failure: Arc<std::sync::Mutex<Option<String>>>,
     music: MusicState,
     _stream: cpal::Stream,
@@ -414,9 +428,12 @@ impl AudioOutput {
         let config: cpal::StreamConfig = supported.into();
         let format = supported.sample_format();
         let (sender, receiver) = mpsc::sync_channel::<DeviceCommand>(128);
-        let decoded_bytes = Arc::new(AtomicUsize::new(0));
-        let master_gain = Arc::new(std::sync::atomic::AtomicU32::new(1.0f32.to_bits()));
-        let dropped = Arc::new(AtomicUsize::new(0));
+        let levels = Arc::new(DeviceLevels {
+            decoded_bytes: AtomicUsize::new(0),
+            budget: AtomicUsize::new(DEFAULT_BUDGET),
+            dropped: AtomicUsize::new(0),
+            master_gain: std::sync::atomic::AtomicU32::new(1.0f32.to_bits()),
+        });
         let failure = Arc::new(std::sync::Mutex::new(None));
         let failed = failure.clone();
         let error = move |error: cpal::Error| {
@@ -427,43 +444,19 @@ impl AudioOutput {
         let stream = match format {
             cpal::SampleFormat::F32 => device.build_output_stream(
                 config,
-                callback::<f32>(
-                    receiver,
-                    rate,
-                    channels,
-                    max_voices,
-                    decoded_bytes.clone(),
-                    dropped.clone(),
-                    master_gain.clone(),
-                )?,
+                callback::<f32>(receiver, rate, channels, max_voices, levels.clone())?,
                 error,
                 None,
             )?,
             cpal::SampleFormat::I16 => device.build_output_stream(
                 config,
-                callback::<i16>(
-                    receiver,
-                    rate,
-                    channels,
-                    max_voices,
-                    decoded_bytes.clone(),
-                    dropped.clone(),
-                    master_gain.clone(),
-                )?,
+                callback::<i16>(receiver, rate, channels, max_voices, levels.clone())?,
                 error,
                 None,
             )?,
             cpal::SampleFormat::U16 => device.build_output_stream(
                 config,
-                callback::<u16>(
-                    receiver,
-                    rate,
-                    channels,
-                    max_voices,
-                    decoded_bytes.clone(),
-                    dropped.clone(),
-                    master_gain.clone(),
-                )?,
+                callback::<u16>(receiver, rate, channels, max_voices, levels.clone())?,
                 error,
                 None,
             )?,
@@ -472,19 +465,28 @@ impl AudioOutput {
         stream.play()?;
         Ok(Self {
             sender,
-            decoded_bytes,
-            master_gain,
+            levels,
             rate,
-            dropped,
             failure,
             music: MusicState::default(),
             _stream: stream,
         })
     }
 
+    /// Bytes of decoded samples in queued and active voices.
+    pub fn decoded_bytes(&self) -> usize {
+        self.levels.decoded_bytes.load(Ordering::Acquire)
+    }
+
+    /// Limit the decoded samples. Playing voices are kept.
+    pub fn set_budget(&self, bytes: u64) {
+        let bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
+        self.levels.budget.store(bytes, Ordering::Release);
+    }
+
     /// Voices that the output callback dropped since the last call.
     pub fn take_dropped(&self) -> usize {
-        self.dropped.swap(0, Ordering::AcqRel)
+        self.levels.dropped.swap(0, Ordering::AcqRel)
     }
 
     /// The latest device failure, such as an unplugged output.
@@ -558,12 +560,14 @@ impl AudioOutput {
         match self.sender.try_send(DeviceCommand::Play(voice)) {
             Ok(()) => Ok(()),
             Err(TrySendError::Full(DeviceCommand::Play(voice))) => {
-                self.decoded_bytes
+                self.levels
+                    .decoded_bytes
                     .fetch_sub(voice.samples.len() * 8, Ordering::AcqRel);
                 Err(full("audio command queue is full"))
             }
             Err(TrySendError::Disconnected(DeviceCommand::Play(voice))) => {
-                self.decoded_bytes
+                self.levels
+                    .decoded_bytes
                     .fetch_sub(voice.samples.len() * 8, Ordering::AcqRel);
                 anyhow::bail!("audio output stopped")
             }
@@ -607,7 +611,7 @@ impl AudioOutput {
         };
         if let Err(error) = self.sender.try_send(command) {
             // Keep the old state so the next tick tries again.
-            self.decoded_bytes.fetch_sub(bytes, Ordering::AcqRel);
+            self.levels.decoded_bytes.fetch_sub(bytes, Ordering::AcqRel);
             return Err(match error {
                 TrySendError::Full(_) => full("audio command queue is full"),
                 TrySendError::Disconnected(_) => anyhow::anyhow!("audio output stopped"),
@@ -618,15 +622,15 @@ impl AudioOutput {
     }
 
     fn reserve(&self, bytes: usize) -> Result<()> {
-        let mut used = self.decoded_bytes.load(Ordering::Acquire);
+        let mut used = self.levels.decoded_bytes.load(Ordering::Acquire);
         loop {
             let Some(next) = used
                 .checked_add(bytes)
-                .filter(|next| *next <= 128 * 1024 * 1024)
+                .filter(|next| *next <= self.levels.budget.load(Ordering::Acquire))
             else {
                 return Err(full("audio memory limit reached"));
             };
-            match self.decoded_bytes.compare_exchange_weak(
+            match self.levels.decoded_bytes.compare_exchange_weak(
                 used,
                 next,
                 Ordering::AcqRel,
@@ -643,7 +647,9 @@ impl AudioOutput {
             gain.is_finite() && (0.0..=1.0).contains(&gain),
             "master gain must be in [0,1]"
         );
-        self.master_gain.store(gain.to_bits(), Ordering::Release);
+        self.levels
+            .master_gain
+            .store(gain.to_bits(), Ordering::Release);
         Ok(())
     }
 
@@ -671,11 +677,7 @@ fn apply_device_command(
 ) {
     match command {
         DeviceCommand::Play(voice) => {
-            let resident = mixer
-                .voices
-                .iter()
-                .map(|voice| voice.samples.len() * 8)
-                .sum::<usize>();
+            let resident = mixer.decoded_bytes();
             if mixer.voices.len() < mixer.max_voices
                 && resident.saturating_add(voice.samples.len() * 8) <= mixer.max_decoded_bytes
             {
@@ -702,11 +704,7 @@ fn apply_device_command(
         }
         DeviceCommand::MixMusic { gain, paused } => mixer.mix_music(gain, paused),
         DeviceCommand::Clear => {
-            let removed = mixer
-                .voices
-                .iter()
-                .map(|voice| voice.samples.len() * 8)
-                .sum::<usize>();
+            let removed = mixer.decoded_bytes();
             mixer.clear();
             decoded_bytes.fetch_sub(removed, Ordering::AcqRel);
         }
@@ -719,30 +717,25 @@ fn callback<T>(
     rate: u32,
     channels: usize,
     max_voices: usize,
-    decoded_bytes: Arc<AtomicUsize>,
-    dropped: Arc<AtomicUsize>,
-    master_gain: Arc<std::sync::atomic::AtomicU32>,
+    levels: Arc<DeviceLevels>,
 ) -> Result<impl FnMut(&mut [T], &cpal::OutputCallbackInfo) + Send + 'static>
 where
     T: cpal::SizedSample + cpal::FromSample<f32>,
 {
     let mut mixer = AudioMixer::new(rate, max_voices)?;
     Ok(move |output: &mut [T], _: &cpal::OutputCallbackInfo| {
+        mixer.max_decoded_bytes = levels.budget.load(Ordering::Acquire);
         // Bound callback work even when the producer filled the handoff queue.
         for _ in 0..8 {
             let Ok(command) = receiver.try_recv() else {
                 break;
             };
-            apply_device_command(&mut mixer, &decoded_bytes, &dropped, command);
+            apply_device_command(&mut mixer, &levels.decoded_bytes, &levels.dropped, command);
         }
-        mixer.master_gain = f32::from_bits(master_gain.load(Ordering::Acquire));
+        mixer.master_gain = f32::from_bits(levels.master_gain.load(Ordering::Acquire));
         let frames = output.len() / channels;
         let mut block = [[0.0; 2]; 256];
-        let before = mixer
-            .voices
-            .iter()
-            .map(|voice| voice.samples.len() * 8)
-            .sum::<usize>();
+        let before = mixer.decoded_bytes();
         let mut offset = 0;
         while offset < frames {
             let count = (frames - offset).min(block.len());
@@ -752,12 +745,10 @@ where
             convert_block(&block[..count], &mut output[start..end], channels);
             offset += count;
         }
-        let after = mixer
-            .voices
-            .iter()
-            .map(|voice| voice.samples.len() * 8)
-            .sum::<usize>();
-        decoded_bytes.fetch_sub(before - after, Ordering::AcqRel);
+        let after = mixer.decoded_bytes();
+        levels
+            .decoded_bytes
+            .fetch_sub(before - after, Ordering::AcqRel);
         output[frames * channels..].fill(T::from_sample(0.0));
     })
 }

@@ -90,6 +90,7 @@ pub fn measure(
         let update_us = start.elapsed().as_secs_f64() * 1_000_000.;
         if let Some(renderer) = &mut offscreen {
             let (triangles, submission) = renderer.draw(&session, index.checked_sub(warmup))?;
+            session.assets.track_gpu(renderer.gpu_work());
             if index >= warmup {
                 rendering.push(submission.as_secs_f64() * 1_000_000.);
                 peak_triangles = peak_triangles.max(triangles);
@@ -154,7 +155,7 @@ pub fn measure(
         "peakSkinUploadBytes":render.then_some(peak_skin_upload_bytes),
         "peakGpuAssetBytes":render.then_some(peak_gpu.bytes()),"gpuAssetsAtPeak":render.then_some(peak_gpu),
         "gpuTimingScope":"render_passes","gpuTimestampSupported":gpu_timestamp_supported,"gpuTimestampCoverage":gpu_timestamp_coverage,
-        "gpuMs":stats(gpu),"assets":session.assets.report(),"presentationPool":presentation_pool,
+        "gpuMs":stats(gpu),"assets":session.assets.report(),"memory":session.memory(),"presentationPool":presentation_pool,
         "particlePool":particle_pool,"particleUpdateUs":stats(particle_times)});
     if let (Some(target), Some(budget)) = (target, budget) {
         report["performance"] = verdict(target, &budget, &report);

@@ -3,7 +3,7 @@
 //! needs the Rust standard library with threads and clocks.
 use crate::ui_layout::HudLayout;
 use anyhow::{Result, bail};
-use rgine_runtime::{Gamepad, Pointer, PointerPhase, Session, Viewport};
+use rgine_runtime::{Gamepad, GpuWork, Pointer, PointerPhase, Session, Viewport};
 use serde_json::Value;
 use std::{
     rc::Rc,
@@ -30,6 +30,12 @@ pub trait Graphics: Sized {
     /// Draw the world of a session and the HUD above it. Returns false when
     /// there is nothing to draw into, such as a minimized window.
     fn draw(&mut self, game: &Session, hud: Option<&HudLayout>) -> Result<bool>;
+
+    /// Graphics memory in use and the frames that ended, asked for after each
+    /// `draw`. Without it, the memory report shows no graphics memory.
+    fn gpu_work(&mut self) -> GpuWork {
+        GpuWork::default()
+    }
 
     /// Draw boxes and text on an empty screen, without a game.
     fn draw_hud(&mut self, hud: &HudLayout) -> Result<()>;

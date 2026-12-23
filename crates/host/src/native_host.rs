@@ -12,8 +12,8 @@ use crate::{
 };
 use anyhow::Result;
 use rgine_runtime::{
-    BuildMode, BundlePlayer, Defect, Input, Level, Lifecycle, Pointer, PointerPhase, Pool, Session,
-    Viewport,
+    BuildMode, BundlePlayer, Defect, GpuWork, Input, Level, Lifecycle, Pointer, PointerPhase, Pool,
+    Session, Viewport,
 };
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -109,6 +109,11 @@ impl NativeHost {
         self.notice.get_or_insert(notice);
         self.game
             .write_log(Level::Warning, source, &format!("{error:#}"));
+    }
+
+    /// Take the renderer's report after a frame.
+    pub fn track_gpu(&mut self, work: GpuWork) {
+        self.game.track_gpu(work);
     }
 
     /// When the next tick is due.
@@ -335,12 +340,17 @@ impl NativeHost {
         let mut played = Ok(());
         let mut dropped = false;
         let mut stopped = None;
+        let mut decoded = None;
         if let Some(audio) = audio {
             played = native_audio::submit(audio, game);
             dropped = audio.take_dropped() > 0;
             stopped = audio.take_failure();
+            decoded = Some(audio.decoded_bytes());
         }
         let hud = self.hud_check.check(game);
+        if let Some(bytes) = decoded {
+            self.game.track_audio(bytes);
+        }
         if let Err(error) = saved {
             self.environment(UNSAVED, "saves", &error);
         }

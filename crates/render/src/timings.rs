@@ -31,6 +31,25 @@ impl Offscreen {
         self.renderer.gpu_assets()
     }
 
+    /// Pass this to `Residency::track_gpu` after each frame.
+    pub fn gpu_work(&mut self) -> rgine_runtime::GpuWork {
+        self.renderer.gpu_work()
+    }
+
+    /// Memory behind every buffer and texture, render targets included. Only
+    /// Vulkan and Direct3D 12 report it, in builds with `gpu-counters`.
+    pub fn allocated_bytes(&self) -> Option<u64> {
+        let counters = self.renderer.device.get_internal_counters().hal;
+        let bytes = counters.buffer_memory.read() + counters.texture_memory.read();
+        u64::try_from(bytes).ok().filter(|bytes| *bytes > 0)
+    }
+
+    /// Wait until every submitted frame has ended.
+    pub fn wait(&self) -> Result<()> {
+        self.renderer.device.poll(wgpu::PollType::Wait)?;
+        Ok(())
+    }
+
     pub fn mesh_draw_calls(&self) -> u32 {
         self.renderer.mesh_draw_calls
     }
@@ -136,6 +155,7 @@ impl Offscreen {
         });
         let encoder = r.draw(session, &self.view, self.size, query_range)?;
         r.queue.submit([encoder.finish()]);
+        r.frame_submitted();
         let elapsed = start.elapsed();
         let triangles = r.submitted_triangles();
         if let Some(index) = sample
@@ -211,6 +231,69 @@ mod tests {
     use super::*;
     use rgine_runtime::{Input, Project};
     use std::collections::BTreeMap;
+
+    fn sample(path: &str) -> Result<Project> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../");
+        Project::read(|name| Ok(std::fs::read(root.join(path).join(name))?))
+    }
+
+    #[test]
+    #[ignore = "requires an offscreen graphics adapter"]
+    fn scene_admission_covers_what_the_renderer_allocates() -> Result<()> {
+        let mut checked = 0;
+        let mut target = Offscreen::with_size(1, [64, 64])?;
+        for path in ["samples/gallery", "fixtures/lod"] {
+            let scenes: Vec<_> = sample(path)?.scenes.into_keys().collect();
+            for id in scenes {
+                let mut project = sample(path)?;
+                project.manifest.entry.clone_from(&id);
+                // The sample is checked with the physics its scenes need.
+                let Ok(game) = Session::start(project, 1) else {
+                    continue;
+                };
+                target.draw(&game, None)?;
+                let used = target.gpu_assets();
+                let used = used.bytes() - used.sprite_bytes;
+                let planned =
+                    rgine_runtime::scene_gpu_bytes(&game.project.scenes[&id], &game.assets);
+                assert!(
+                    used <= planned && planned <= used + used / 4 + 4096,
+                    "{path} {id}: uses {used}, planned {planned}"
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 5, "only {checked} scenes started");
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires an offscreen graphics adapter"]
+    fn replaced_scenes_stay_pending_until_their_frames_end() -> Result<()> {
+        let mut game = Session::start(sample("fixtures/contracts")?, 1)?;
+        let mut target = Offscreen::with_size(1, [64, 64])?;
+        target.draw(&game, None)?;
+        game.assets.track_gpu(target.gpu_work());
+        let live = target.gpu_assets().bytes();
+        assert!(live > 0);
+        // A new revision rebuilds the scene and drops what the first frame used.
+        game.project.revision.push('x');
+        target.draw(&game, None)?;
+        let work = target.gpu_work();
+        assert!(work.retired_bytes > 0 && work.submitted == 2);
+        game.assets.track_gpu(rgine_runtime::GpuWork {
+            completed: 1,
+            ..work
+        });
+        assert_eq!(game.memory()["gpu"]["pendingBytes"], work.retired_bytes);
+        target.finish()?;
+        let work = target.gpu_work();
+        assert_eq!((work.submitted, work.completed), (2, 2));
+        game.assets.track_gpu(work);
+        assert_eq!(game.memory()["gpu"]["pendingBytes"], 0);
+        assert_eq!(game.memory()["gpu"]["bytes"], live);
+        Ok(())
+    }
 
     #[test]
     #[ignore = "requires an offscreen graphics adapter"]

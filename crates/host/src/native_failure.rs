@@ -891,7 +891,9 @@ impl NativeGame {
         let hud = self.failures.decorate(hud, display, notice)?;
         let game = self.host.session().context("missing packaged session")?;
         self.failures.follow(game);
-        surface.draw(game, hud.as_ref())
+        let drawn = surface.draw(game, hud.as_ref())?;
+        self.host.track_gpu(surface.gpu_work());
+        Ok(drawn)
     }
 
     /// Draw the game behind the window, or the window alone if that fails.

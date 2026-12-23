@@ -455,6 +455,12 @@ impl Player {
         if surface.draw(game, placed.as_ref())? {
             self.presented = self.presented.saturating_add(1);
         }
+        self.game.host.track_gpu(surface.gpu_work());
+        let game = self
+            .game
+            .host
+            .session()
+            .context("missing packaged session")?;
         if self.hud_tap && self.presented == 1 {
             self.hud_tap = false;
             let button = placed

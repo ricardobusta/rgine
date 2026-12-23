@@ -868,7 +868,7 @@ The highlighted entities draw again into a one-byte mask against the finished de
 
 Scene `vertical_fov` sets the camera's vertical field of view in degrees and defaults to 65. `min_horizontal_fov` can still widen it on narrow screens.
 
-An illustrative scene uses stable IDs defined in the project catalog. `required` assets load before activation and `streamed` assets can be requested after activation.
+An illustrative scene uses stable IDs defined in the project catalog. `required` assets load before activation and `streamed` assets can be requested after activation. `preload` assets load ahead for [likely next scenes](#memory-rules).
 
 ```json
 {
@@ -1024,14 +1024,14 @@ Each required asset brings in its transitive dependencies. A scene switch acquir
 | Rhai output | Lifetime |
 | --- | --- |
 | `stream: ["voice"]` | Replace the current scene's dynamic set with these IDs from `scene.streamed`. Omit the field to keep the set. An empty array clears it. Leaving the scene clears it automatically. |
-| `retain: #{music: "theme"}` | Hold an asset declared in the scene's required or streamed set beyond a scene change. The tag names the owner. Reusing the tag replaces the lease. |
+| `retain: #{music: "theme"}` | Hold an asset declared in the scene's required or streamed set beyond a scene change. The tag names the owner. Reusing the tag replaces the lease. A map such as `#{asset: "theme", scenes: 2}` also [ends the lease by itself](#memory-rules). |
 | `release: ["music"]` | Drop that tag. A tag cannot be retained and released in the same update. Other owners still keep the resource alive. |
 
 For example, return `#{state: s, retain: #{music: "theme"}, scene: "lobby"}` on the outgoing step. Return `#{state: s, release: ["music"]}` when the lobby no longer needs the theme. Script changes, ownership and scene activation commit together. Failed decoding, invalid declarations and budget overruns preserve the previous state.
 
-`asset_budget_bytes` limits decoded PNG and mesh payloads plus other resident file bytes, counted by asset ID. Admission includes both sides of a transition and pending retirements. The snapshot reports owners, current bytes, high-water bytes, retained bytes and pending retirement bytes. A resource shared by multiple tags contributes once to the retained total. The budget excludes temporary decoder allocations, source bundles, GPU buffers and the browser audio mixer. Encoded transfer buffers and browser caches are outside this lease budget.
+`asset_budget_bytes` limits decoded PNG and mesh payloads plus other resident file bytes, counted by asset ID. Without it the [default of the target](#memory-rules) applies. Admission includes both sides of a transition and pending retirements. The snapshot reports owners, current bytes, high-water bytes, retained bytes and pending retirement bytes. A resource shared by multiple tags contributes once to the retained total. The budget excludes temporary decoder allocations and source bundles. GPU buffers and decoded sounds have their own limits. Encoded transfer buffers and browser caches are outside this lease budget.
 
-GPU payload accounting covers active mesh vertices, pose buffers, sprite capacity and RGBA atlases. The renderer drops handles as scenes change. The GPU backend determines when in-flight allocations become reclaimable. See [profiling and memory checks](verification.md#asset-cooking-and-memory-checks).
+GPU payload accounting covers active mesh vertices, pose buffers, sprite capacity and RGBA atlases. The renderer drops handles as scenes change. See [profiling and memory checks](verification.md#asset-cooking-and-memory-checks).
 
 ### Loading a bundle on demand
 
@@ -1060,13 +1060,54 @@ Rgine uses the MIT license. Runtime, toolchain and platform dependencies must us
 
 ### Memory rules
 
-Status **Accepted, not implemented** · Today an omitted `asset_budget_bytes` means no limit, a retained asset lasts until its tag is released, and the script host permits closures that capture shared values. A closure stored in the object it captures can form a reference cycle that is never freed. In a 10,000-call test of the vendored Rhai on macOS, a minimal cycle leaked 592 bytes per call, about 2 MB per minute at 60 ticks per second. A plain script and a closure without a cycle leaked nothing. Larger captured objects leak more.
+Every target has a limit for CPU, GPU and audio memory. A project can set its own in `game.toml`, for all targets or for one:
 
-- Give every target profile an asset budget, with an engine default when a project omits it. Account for CPU, GPU and audio memory separately.
-- Require an end condition for each retained asset: a release tag, a number of scene changes, or `evictable`. Under budget pressure, drop the least recently used evictable assets first.
-- Let scenes list assets to preload for likely next scenes. Preloads stay evictable until the scene activates.
-- Prevent script reference cycles by disabling closure capture or rejecting shared values that outlive a call.
-- Have the renderer report submitted and completed GPU work to the residency tracker.
+```toml
+asset_budget_bytes = 134217728
+
+[budgets.android]
+asset_budget_bytes = 100663296
+gpu_budget_bytes = 134217728
+audio_budget_bytes = 33554432
+```
+
+The limit of a target is its own value, then the project's, then the engine default:
+
+| Limit | Web, Android and iOS | Windows, macOS and Linux | Counts |
+| --- | --- | --- | --- |
+| `asset_budget_bytes` | 256 MiB | 1 GiB | Decoded images and meshes, and other asset files in memory. |
+| `gpu_budget_bytes` | 256 MiB | 1 GiB | Textures with their mip levels, vertices and instances of the scene. |
+| `audio_budget_bytes` | 128 MiB | 128 MiB | Decoded sound samples. |
+
+These are provisional values until tests on real devices replace them. An export writes the limits of its target into the package.
+
+- **CPU.** An asset that does not fit rejects the tick, and the previous scene stays active.
+- **GPU.** The runtime adds up what a scene needs with every entity shown and rejects the scene before it activates. Render targets, sprite vertices and driver memory are not included. The renderer reports the payload it holds, the frames it submitted and the frames that ended. Payload that it dropped stays pending until the last frame that used it has ended.
+- **Audio.** Music that does not fit rejects its scene. The browser keeps decoded sounds and drops the least recently used idle one when a new one needs space. A sound that still does not fit is not played and counts as a dropped [audio pool](#failure-handling) entry. Native players keep only sounds that play.
+
+`Session::memory` and `profile` report current, peak and pending bytes beside each limit.
+
+**Retained assets.** Each one has an end condition. Releasing its tag ends every kind:
+
+| Value in `retain` | The asset stays |
+| --- | --- |
+| `"theme"` | Until the script releases the tag. |
+| `#{asset: "theme", scenes: 2}` | Through the next two scene changes. The third one drops it. |
+| `#{asset: "theme", evictable: true}` | Until another asset needs its space. |
+
+A map can combine `scenes` and `evictable`. Returning the same tag again starts a new lease. When an asset does not fit, the runtime drops the least recently used evictable assets and runs the tick again. It never drops an asset that another owner holds, and drops nothing when that would not make enough room.
+
+**Preloading.** A scene lists assets of likely next scenes:
+
+```json
+"preload": ["harbor-models", "harbor-atlas"]
+```
+
+They load one at a time while the scene plays, without pausing it. The browser decodes them in its worker and native players in the asset thread. When the next scene activates, it keeps the assets that it requires or preloads itself, and the others go. A preload uses only free space and is the first to go under pressure. One that fails or does not fit writes a warning, and the next scene then loads the asset as usual. Preloads do not appear in the snapshot, because each device finishes them at a different tick.
+
+**Script cycles.** A closure stored in an object that it captures would never be freed. The script host rejects such a script with its line and column, and [frees the memory](#script-limits).
+
+`rgine soak` repeats a scenario and fails when memory grows. See [the memory soak](verification.md#memory-soak).
 
 ## Release protection and threat model
 

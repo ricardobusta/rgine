@@ -10,7 +10,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError},
+        mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError},
     },
     task::Poll,
     thread,
@@ -20,11 +20,13 @@ use std::{
 enum Work {
     Read(Vec<(String, blake3::Hash)>),
     Decode(Vec<(String, blake3::Hash, Arc<[u8]>)>),
+    Preload(Vec<(String, blake3::Hash)>),
 }
 
 enum Batch {
     Verified(Sources),
     Decoded(Vec<(String, blake3::Hash, DecodedMedia)>),
+    Preloaded(Sources, Vec<(String, blake3::Hash, DecodedMedia)>),
 }
 
 struct Job {
@@ -41,30 +43,41 @@ impl Job {
             ensure!(!self.cancelled.load(Ordering::Relaxed), "load cancelled");
             Ok::<_, anyhow::Error>(())
         };
-        match &self.work {
-            Work::Read(files) => {
-                let mut batch = Sources::new();
-                for (path, digest) in files {
-                    check()?;
-                    let bytes = read(*digest).with_context(|| format!("loading {path}"))?;
-                    check()?;
-                    ensure!(
-                        blake3::hash(&bytes) == *digest,
-                        "content hash mismatch for {path}"
-                    );
-                    batch.insert(path.clone(), bytes);
-                }
-                Ok(Batch::Verified(batch))
+        let mut load = |files: &[(String, blake3::Hash)]| {
+            let mut batch = Sources::new();
+            for (path, digest) in files {
+                check()?;
+                let bytes = read(*digest).with_context(|| format!("loading {path}"))?;
+                check()?;
+                ensure!(
+                    blake3::hash(&bytes) == *digest,
+                    "content hash mismatch for {path}"
+                );
+                batch.insert(path.clone(), bytes);
             }
-            Work::Decode(files) => {
-                let mut batch = Vec::with_capacity(files.len());
-                for (path, digest, source) in files {
-                    check()?;
-                    let media = DecodedMedia::decode_verified(path, source)
-                        .with_context(|| format!("decoding {path}"))?;
-                    batch.push((path.clone(), *digest, media));
-                }
-                Ok(Batch::Decoded(batch))
+            Ok(batch)
+        };
+        let decode = |path: &String, digest: &blake3::Hash, source: &[u8]| {
+            check()?;
+            let media = DecodedMedia::decode_verified(path, source)
+                .with_context(|| format!("decoding {path}"))?;
+            Ok::<_, anyhow::Error>((path.clone(), *digest, media))
+        };
+        match &self.work {
+            Work::Read(files) => load(files).map(Batch::Verified),
+            Work::Decode(files) => files
+                .iter()
+                .map(|(path, digest, source)| decode(path, digest, source))
+                .collect::<Result<_>>()
+                .map(Batch::Decoded),
+            Work::Preload(files) => {
+                let sources = load(files)?;
+                let media = files
+                    .iter()
+                    .filter(|(path, _)| path.ends_with(".png") || path.ends_with(".rgm"))
+                    .map(|(path, digest)| decode(path, digest, &sources[path]))
+                    .collect::<Result<_>>()?;
+                Ok(Batch::Preloaded(sources, media))
             }
         }
     }
@@ -126,6 +139,8 @@ struct Counters {
     decoded_files: u64,
     decoded_bytes: u64,
     decode_micros: u64,
+    preload_batches: u64,
+    preload_micros: u64,
     peak_staging_bytes: usize,
 }
 
@@ -136,6 +151,8 @@ pub struct BundlePlayer {
     entered: bool,
     input: Option<Input>,
     pending: Option<Pending>,
+    /// The scene's preload list loads here while ticks go on.
+    preload: Option<(Vec<String>, Pending)>,
     worker: SyncSender<Job>,
     counters: Counters,
 }
@@ -165,6 +182,7 @@ impl BundlePlayer {
             entered: false,
             input: None,
             pending: None,
+            preload: None,
             worker,
             counters: Counters::default(),
         })
@@ -182,6 +200,14 @@ impl BundlePlayer {
     /// Report entries that the player itself dropped, such as native voices.
     pub fn pool_overflow(&mut self, pool: crate::Pool) {
         self.game.pool_overflow(pool);
+    }
+
+    pub fn track_gpu(&mut self, work: crate::GpuWork) {
+        self.game.assets.track_gpu(work);
+    }
+
+    pub fn track_audio(&mut self, bytes: u64) {
+        self.game.assets.track_audio(bytes);
     }
 
     pub fn write_log(&mut self, level: crate::Level, source: &str, message: &str) {
@@ -213,14 +239,51 @@ impl BundlePlayer {
             self.entered && self.pending.is_none(),
             "asset load in progress"
         );
+        self.finish_preload()?;
         match self.game.step(input) {
-            Ok(()) => Ok(Poll::Ready(())),
+            Ok(()) => {
+                self.start_preload()?;
+                Ok(Poll::Ready(()))
+            }
             Err(error) => {
                 self.schedule(error)?;
                 self.input = Some(input.clone());
                 Ok(Poll::Pending)
             }
         }
+    }
+
+    fn start_preload(&mut self) -> Result<()> {
+        let wanted = self.game.preload_request();
+        if self.preload.as_ref().map(|(paths, _)| paths.as_slice()) != wanted {
+            self.preload = wanted.map(|paths| {
+                let files = paths
+                    .iter()
+                    .map(|path| (path.clone(), self.game.project.source_hash(path)))
+                    .collect();
+                (paths.to_vec(), Pending::new(Work::Preload(files)))
+            });
+        }
+        if let Some((_, pending)) = &mut self.preload {
+            pending.send(&self.worker)?;
+        }
+        Ok(())
+    }
+
+    fn finish_preload(&mut self) -> Result<()> {
+        let Some((_, pending)) = &self.preload else {
+            return Ok(());
+        };
+        let result = match pending.reply.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return Ok(()),
+            Err(TryRecvError::Disconnected) => bail!("asset worker stopped"),
+        };
+        let supplied = result.and_then(|(batch, elapsed)| self.accept(batch, elapsed));
+        if let Some((paths, _)) = self.preload.take() {
+            self.game.finish_preload(&paths, supplied);
+        }
+        Ok(())
     }
 
     pub fn poll(&mut self) -> Result<Poll<()>> {
@@ -254,6 +317,8 @@ impl BundlePlayer {
         } else {
             return Err(error);
         };
+        // The tick needs the worker now. The preload starts again later.
+        self.preload = None;
         let mut pending = Pending::new(work);
         pending.send(&self.worker)?;
         self.pending = Some(pending);
@@ -281,6 +346,14 @@ impl BundlePlayer {
                     project.supply_decoded(&path, digest.to_hex().as_str(), media)?;
                 }
                 stats.decoded_bytes += (project.transfer_bytes() - before) as u64;
+            }
+            Batch::Preloaded(files, media) => {
+                stats.preload_batches += 1;
+                stats.preload_micros += elapsed.as_micros() as u64;
+                project.sources.extend(files);
+                for (path, digest, media) in media {
+                    project.supply_decoded(&path, digest.to_hex().as_str(), media)?;
+                }
             }
         }
         stats.peak_staging_bytes = stats.peak_staging_bytes.max(project.transfer_bytes());

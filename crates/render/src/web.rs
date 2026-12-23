@@ -443,6 +443,7 @@ impl Player {
             .as_ref()
             .map_or((0, 0), sprites::Batch::stats);
         serde_json::json!({
+            "memory":self.game.memory(),
             "gpuAssets":assets,
             "gpuAssetBytes":assets.bytes(),
             "gpuTargetBytes":self.renderer.target_bytes(),
@@ -460,6 +461,20 @@ impl Player {
             "scene":self.game.frame.scene,
         })
         .to_string()
+    }
+
+    /// The most bytes of decoded samples that the page may hold.
+    pub fn audio_limit(&self) -> f64 {
+        self.game.memory_limits().audio as f64
+    }
+
+    pub fn track_audio(&mut self, bytes: f64) {
+        self.game.assets.track_audio(bytes as u64);
+    }
+
+    /// The page dropped a sound because the audio budget is full.
+    pub fn audio_overflow(&mut self) {
+        self.game.pool_overflow(rgine_runtime::Pool::Audio);
     }
 
     pub fn payload(&self, id: &str) -> Option<Vec<u8>> {
@@ -553,7 +568,7 @@ impl Player {
             path: path.into(),
             blocks: checked,
         });
-        self.renderer.sprites = None;
+        self.renderer.drop_sprites();
         Ok(())
     }
 
@@ -563,6 +578,33 @@ impl Player {
 
     pub fn supply_decoded(&mut self, files: js_sys::Map) -> Result<(), JsError> {
         decode::supply(&mut self.game.project, &files)
+    }
+
+    /// Sources that the scene's preload list waits for.
+    pub fn preload_request(&self) -> Vec<String> {
+        self.game
+            .preload_request()
+            .map(<[String]>::to_vec)
+            .unwrap_or_default()
+    }
+
+    /// Hand over a preload while no tick waits for assets, or say why it failed.
+    pub fn finish_preload(
+        &mut self,
+        paths: Vec<String>,
+        files: js_sys::Map,
+        decoded: js_sys::Map,
+        failure: Option<String>,
+    ) -> Result<(), JsError> {
+        let result = match failure {
+            Some(failure) => Err(anyhow::anyhow!(failure)),
+            None => supply(&mut self.game.project, &files),
+        };
+        if result.is_ok() {
+            decode::supply(&mut self.game.project, &decoded)?;
+        }
+        self.game.finish_preload(&paths, result);
+        Ok(())
     }
 
     pub fn cancel_transfers(&mut self) {
@@ -590,7 +632,7 @@ impl Player {
         self.hud_scene.clear();
         self.hud_router.clear();
         if self.renderer.compressed_sprite.take().is_some() {
-            self.renderer.sprites = None;
+            self.renderer.drop_sprites();
         }
         Ok(())
     }
@@ -756,6 +798,8 @@ impl Player {
         } else {
             self.renderer.queue.submit([encoder.finish()]);
         }
+        self.renderer.frame_submitted();
+        self.game.assets.track_gpu(self.renderer.gpu_work());
         image.present();
         Ok(())
     }

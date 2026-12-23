@@ -275,6 +275,8 @@ pub struct Session {
     particle_timer: Option<Option<std::time::Duration>>,
     overflowed: Vec<crate::Pool>,
     log: ScriptLog,
+    /// The asset that a host is loading ahead, and its missing sources.
+    preload: Option<(String, Vec<String>)>,
 }
 
 /// Script output waits here until its tick commits or fails. A tick that only
@@ -304,14 +306,15 @@ impl ScriptLog {
         );
     }
 
-    fn settle(&mut self, result: &Result<()>) {
+    fn settle(&mut self, result: &Result<()>, retry: bool) {
         let waiting = self.waiting.get_mut();
         if waiting.is_empty() {
             return;
         }
-        let paused = result.as_ref().is_err_and(|error| {
-            error.is::<crate::AssetRequest>() || error.is::<crate::DecodeRequest>()
-        });
+        let paused = retry
+            || result.as_ref().is_err_and(|error| {
+                error.is::<crate::AssetRequest>() || error.is::<crate::DecodeRequest>()
+            });
         for (scene, tick, path, output) in waiting.drain(..) {
             if paused {
                 continue;
@@ -398,13 +401,14 @@ impl Session {
             particle_timer: None,
             overflowed: Vec::new(),
             log: ScriptLog::default(),
+            preload: None,
         }
     }
 
     // A deferred entry may be retried after each asset or decode batch.
     pub(crate) fn enter(&mut self) -> Result<()> {
         let result = self.try_enter();
-        self.log.settle(&result);
+        self.log.settle(&result, false);
         result
     }
 
@@ -507,7 +511,7 @@ impl Session {
 
     pub fn reload(&mut self, candidate: Project) -> Result<()> {
         let result = self.try_reload(candidate);
-        self.log.settle(&result);
+        self.log.settle(&result, false);
         result
     }
 
@@ -590,10 +594,19 @@ impl Session {
             &update.tiles,
             update.tilemap_offset,
         )?;
-        let assets = self
-            .assets
-            .reload(&self.project, &candidate, scene, &update)?;
+        let assets = loop {
+            let result = self
+                .assets
+                .reload(&self.project, &candidate, scene, &update);
+            if !result
+                .as_ref()
+                .is_err_and(|error| self.assets.evict_for(error))
+            {
+                break result?;
+            }
+        };
         validate_skin_meshes(scene, &assets)?;
+        crate::memory::admit_scene(&candidate, scene, &assets)?;
         animation.play(scene, &update.animations);
         let replacement_presentation = if scene.presentation_capacity
             != self.project.scenes[&frame.scene].presentation_capacity
@@ -622,6 +635,7 @@ impl Session {
         self.controls = controls;
         self.project = candidate;
         self.assets = assets;
+        self.preload = None;
         self.simulation.animation = animation;
         if replace_tiles {
             self.simulation.tilemap = replacement_tiles;
@@ -808,6 +822,64 @@ impl Session {
         self.assets.release(&format!("retain/{tag}"));
     }
 
+    /// Take the next step of the scene's preload list. A failure only means that
+    /// the next scene loads the asset itself.
+    fn advance_preload(&mut self) {
+        let scene = &self.project.scenes[&self.frame.scene];
+        let Some(id) = self.assets.next_preload(scene) else {
+            self.preload = None;
+            return;
+        };
+        if self.preload.as_ref().is_some_and(|(asked, _)| asked == id) {
+            return;
+        }
+        let id = id.clone();
+        self.preload = None;
+        if let Err(error) = self.assets.preload(&self.project, &id) {
+            match error.downcast::<crate::AssetRequest>() {
+                Ok(request) => self.preload = Some((id, request.0)),
+                Err(error) => self.skip_preload_of(&id, &error),
+            }
+        }
+    }
+
+    fn skip_preload_of(&mut self, id: &str, error: &anyhow::Error) {
+        self.assets.skip_preload(id);
+        let message = format!("Skipped {id}: {error:#}");
+        self.write_log(crate::Level::Warning, "preload", &message);
+    }
+
+    /// Sources that the scene's preload list waits for. Load them without
+    /// pausing the game, supply them to `project` and call `finish_preload`.
+    pub fn preload_request(&self) -> Option<&[String]> {
+        self.preload.as_ref().map(|(_, paths)| paths.as_slice())
+    }
+
+    /// Continue after the host supplied the requested sources, or after it
+    /// failed to load them. No tick may wait for assets at that time. The
+    /// result of an old request changes nothing.
+    pub fn finish_preload(&mut self, paths: &[String], result: Result<()>) {
+        if self.preload_request() == Some(paths)
+            && let Some((id, _)) = self.preload.take()
+            && let Err(error) = result.and_then(|()| self.assets.preload(&self.project, &id))
+        {
+            self.skip_preload_of(&id, &error);
+        }
+        self.project.discard_transfers();
+        self.advance_preload();
+    }
+
+    /// The limits that this session enforces.
+    pub fn memory_limits(&self) -> crate::MemoryLimits {
+        let target = crate::CookTarget::current();
+        self.project.manifest.memory_limits(target)
+    }
+
+    /// CPU, GPU and audio memory, each with its limit.
+    pub fn memory(&self) -> Value {
+        self.assets.memory_report(self.memory_limits())
+    }
+
     /// Script output and engine messages since the session began.
     pub fn log(&self) -> &crate::Log {
         &self.log.log
@@ -815,8 +887,19 @@ impl Session {
 
     pub fn step(&mut self, input: &Input) -> Result<()> {
         let before = [self.particle_overflows, self.presentation_overflows];
-        let result = self.try_step(input);
-        self.log.settle(&result);
+        let result = loop {
+            let result = self.try_step(input);
+            let retry = result
+                .as_ref()
+                .is_err_and(|error| self.assets.evict_for(error));
+            self.log.settle(&result, retry);
+            if !retry {
+                break result;
+            }
+        };
+        if result.is_ok() {
+            self.advance_preload();
+        }
         if self.particle_overflows != before[0] {
             self.pool_overflow(crate::Pool::Particles);
         }
@@ -1180,10 +1263,12 @@ fn activate(
     }
     assets.acquire(project, "scene", &scene.required)?;
     validate_skin_meshes(scene, assets)?;
-    assets.release("stream");
+    crate::memory::admit_scene(project, scene, assets)?;
+    assets.change_scene();
     assets.apply_script(project, scene, &change)?;
     let (clip, playback) = sound_event(project, frame, "enter", change.sound);
     assets.sound(project, scene, clip.as_ref())?;
+    assets.keep_preloads(scene);
     frame.state = change.state;
     frame.view_state = change.view_state;
     frame.sprites = change.sprites;

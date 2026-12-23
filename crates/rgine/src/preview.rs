@@ -1,7 +1,7 @@
 //! Serve a development session directly from registered project inputs.
 use crate::workspace::Workspace;
 use anyhow::{Context, Result, anyhow};
-use rgine_runtime::Project;
+use rgine_runtime::{CookTarget, Project};
 use serde_json::json;
 use std::{
     collections::BTreeMap,
@@ -34,7 +34,7 @@ struct Preview {
 
 fn player_project(project: &Project) -> Result<Project> {
     let (mut manifest, mut sources) = if project.manifest.model_import.is_some() {
-        project.cook()?
+        project.cook(CookTarget::Web)?
     } else {
         (project.manifest.clone(), project.sources.clone())
     };
@@ -263,6 +263,7 @@ pub fn serve(workspace: Workspace, host: &Path, port: u16) -> Result<()> {
                 include_bytes!("../../../web/controls.js"),
             ),
             "/errors.js" => ("text/javascript", include_bytes!("../../../web/errors.js")),
+            "/sounds.js" => ("text/javascript", include_bytes!("../../../web/sounds.js")),
             "/preview.js" => ("text/javascript", include_bytes!("../../../web/preview.js")),
             "/saves.js" => ("text/javascript", include_bytes!("../../../web/saves.js")),
             "/input-settings.js" => (

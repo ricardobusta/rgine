@@ -2,7 +2,8 @@ import init, { Player, take_panic } from "./rgine_render.js";
 import {openSaves} from "./saves.js";
 import {errorWindow} from "./errors.js";
 import {queuePointer, validateControls, virtualControls} from "./controls.js";
-import {openMedia, plaintextAddress, prepare, transfer} from "./stream.js";
+import {soundMemory} from "./sounds.js";
+import {openMedia, plaintextAddress, prepare, preload, transfer} from "./stream.js";
 
 const canvas = document.querySelector("canvas");
 const hud = document.querySelector("main");
@@ -203,7 +204,25 @@ async function start() {
             if (!controller.signal.aborted) console.warn("Using portable sprite texture",error);
         });
     }
-    let pending, reloading = false;
+    let pending, reloading = false, preloading;
+    // Hand a finished preload over between ticks, because a waiting tick owns
+    // the transferred sources.
+    function advancePreload() {
+        const paths = game.preload_request();
+        const key = paths.join("\n");
+        if (preloading && preloading.key !== key) {
+            preloading.controller.abort();
+            preloading = undefined;
+        }
+        if (preloading?.batch) {
+            const {files, decoded, failure} = preloading.batch;
+            preloading = undefined;
+            game.finish_preload(paths,files,decoded,failure);
+        } else if (key && !preloading) {
+            const load = preloading = {key, controller:new AbortController()};
+            preload(project,paths,validateMedia,load.controller.signal).then(batch=>{ load.batch = batch; });
+        }
+    }
     const lifecycle = [];
     function advance(input) {
         const serialized = JSON.stringify(input);
@@ -286,7 +305,7 @@ async function start() {
     const serviceCallbacks = [];
     let pendingReward;
     let pendingReview;
-    const decodedSounds = new Map();
+    const sounds = soundMemory(() => game.audio_limit(), used => { if (!host.panic) game.track_audio(used); });
     const spatialSources = new Map();
     const controls = virtualControls(hud, action, activateAudio);
     const pointers = [];
@@ -382,12 +401,17 @@ async function start() {
         if (!bytes) throw Error("Missing audio payload "+id);
         const path = project.assets[id]?.path;
         const hash = project.files[path];
-        let decoded = decodedSounds.get(id);
-        if (decoded?.hash !== hash) {
-            decoded = {hash, buffer:audio.decodeAudioData(bytes.slice().buffer)};
-            if (cache) decodedSounds.set(id,decoded);
+        const decode = () => audio.decodeAudioData(bytes.slice().buffer);
+        return cache ? sounds.load(id, hash, decode) : {hash, buffer:decode()};
+    }
+    // A source holds its samples until it ends. A full mixer drops the sound.
+    function holdSound(buffer) {
+        if (!sounds.admit(buffer)) {
+            game.audio_overflow();
+            return false;
         }
-        return decoded;
+        sounds.hold(buffer);
+        return true;
     }
     async function playSound(id, playback) {
         if (!audio || !id) return;
@@ -396,6 +420,7 @@ async function start() {
         const buffer = await decoded.buffer;
         // A sound may outlive its cache entry, but not a change to its source.
         if (playback ? revision !== project.revision : project.files[project.assets[id]?.path] !== decoded.hash) return;
+        if (!holdSound(buffer)) return;
         const source = audio.createBufferSource();
         source.buffer = buffer;
         if (playback) {
@@ -406,12 +431,17 @@ async function start() {
         } else {
             source.connect(audio.destination);
         }
+        source.onended = () => {
+            source.disconnect();
+            sounds.release(buffer);
+        };
         source.start();
         canvas.dataset.audio = audio.state;
     }
     function disposeVoice(voice) {
         if (!voice.source) return;
         voice.source.onended = null;
+        sounds.release(voice.source.buffer);
         voice.source.stop();
         voice.source.disconnect();
         voice.panner.disconnect();
@@ -421,7 +451,7 @@ async function start() {
         const {asset, id} = voice.mix;
         const decoded = decodedSound(asset);
         const original = await decoded.buffer;
-        if (spatialSources.get(id) !== voice || decodedSounds.get(asset) !== decoded) return;
+        if (spatialSources.get(id) !== voice || project.files[project.assets[asset]?.path] !== decoded.hash) return;
         if (!decoded.mono) {
             if (original.numberOfChannels === 1) {
                 decoded.mono = original;
@@ -432,8 +462,10 @@ async function start() {
                 const right = original.getChannelData(1);
                 for (let i = 0; i < output.length; i++) output[i] = (left[i] + right[i]) * .5;
                 decoded.mono = mono;
+                if (sounds.get(asset) === decoded && sounds.admit(mono)) sounds.keep(decoded, mono);
             }
         }
+        if (!holdSound(decoded.mono)) return;
         const source = audio.createBufferSource();
         const panner = audio.createStereoPanner();
         const gain = audio.createGain();
@@ -446,6 +478,7 @@ async function start() {
             source.disconnect();
             panner.disconnect();
             gain.disconnect();
+            sounds.release(source.buffer);
             voice.source = undefined;
         };
         source.start();
@@ -476,15 +509,18 @@ async function start() {
             if (seen.has(id)) continue;
             disposeVoice(voice);
             spatialSources.delete(id);
-            if (!assets.has(voice.mix.asset)) decodedSounds.delete(voice.mix.asset);
+            if (!assets.has(voice.mix.asset)) sounds.drop(voice.mix.asset);
         }
     }
     function syncMusic(frame) {
         const track = frame.music;
         const hash = track && project.files[project.assets[track.asset]?.path];
         if (music && (music.asset !== track?.asset || music.hash !== hash)) {
-            music.source?.stop();
-            music.source?.disconnect();
+            if (music.source) {
+                music.source.stop();
+                music.source.disconnect();
+                sounds.release(music.source.buffer);
+            }
             music.gain.disconnect();
             music = undefined;
         }
@@ -494,7 +530,7 @@ async function start() {
             started.gain.connect(audio.destination);
             // The playing source owns the decoded track, so skip the shared cache.
             decodedSound(track.asset, false).buffer.then(buffer => {
-                if (music !== started) return;
+                if (music !== started || !holdSound(buffer)) return;
                 started.source = audio.createBufferSource();
                 started.source.buffer = buffer;
                 started.source.loop = true;
@@ -702,7 +738,7 @@ async function start() {
             drags.clear();
             if (scene !== frame.scene) {
                 const owned = new Set(Object.values(frame.assets.owners).flat());
-                for (const id of decodedSounds.keys()) if (!owned.has(id)) decodedSounds.delete(id);
+                for (const id of sounds.ids) if (!owned.has(id)) sounds.drop(id);
             }
             scene = frame.scene;
             canvasHud = engineHud;
@@ -840,6 +876,7 @@ async function start() {
                 if (loading) await loading;
             }
             meter?.beforeRender(scene);
+            advancePreload();
             streamSpriteTexture();
             game.draw(canvas.width, canvas.height);
             meter?.end(now);
@@ -865,6 +902,8 @@ async function start() {
                 JSON.stringify(project.localization) !== JSON.stringify(candidate.localization);
             const paths = candidate.stream.documents.filter(name=>candidate.files[name]!==project.files[name] ||
                 !project.stream.documents.includes(name));
+            preloading?.controller.abort();
+            preloading = undefined;
             reloading=true;
             try {
                 await prepare(candidate,paths,validateMedia,(changes,index,decoded)=>game.reload(changes,index,decoded));
@@ -874,9 +913,8 @@ async function start() {
             // Keep the page and engine on the same locale when an edit removes the selection.
             if (!project.localization?.locales[selectedLocale]) selectedLocale = project.localization?.default;
             if (project.localization) game.set_hud_locale(selectedLocale);
-            for (const [id,sound] of decodedSounds) {
-                const path = project.assets[id]?.path;
-                if (project.files[path] !== sound.hash) decodedSounds.delete(id);
+            for (const id of sounds.ids) {
+                if (project.files[project.assets[id]?.path] !== sounds.get(id).hash) sounds.drop(id);
             }
             meter.reset();
             document.title = project.name;

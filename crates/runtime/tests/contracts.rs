@@ -198,7 +198,7 @@ fn invalid_mesh_and_cyclic_assets_are_rejected() -> Result<()> {
         .unwrap()
         .dependencies
         .push("click".into());
-    assert!(project.cook().is_err());
+    assert!(project.cook(rgine_runtime::CookTarget::Web).is_err());
     Ok(())
 }
 
@@ -703,6 +703,111 @@ fn asset_budget_includes_transition_overlap_and_rejects_atomically() -> Result<(
     act(&mut game, "next")?;
     assert_eq!(game.frame.scene, "b");
     assert_eq!(game.assets.resident_bytes(), 40);
+    Ok(())
+}
+
+#[test]
+fn every_target_has_memory_limits() -> Result<()> {
+    use rgine_runtime::{CookTarget, MemoryLimits};
+    let mut project = lease_fixture(100)?;
+    let manifest = &mut project.manifest;
+    manifest.asset_budget_bytes = None;
+    for target in [CookTarget::Web, CookTarget::Ios, CookTarget::Linux] {
+        let limits = manifest.memory_limits(target);
+        assert_eq!(limits, MemoryLimits::default_for(target));
+        assert!(limits.cpu > 0 && limits.gpu > 0 && limits.audio > 0);
+    }
+    manifest.gpu_budget_bytes = Some(500);
+    let own = rgine_runtime::BuildBudget {
+        asset_budget_bytes: Some(300),
+        gpu_budget_bytes: Some(400),
+        ..Default::default()
+    };
+    manifest.budgets.insert(CookTarget::Web, own);
+    let web = manifest.memory_limits(CookTarget::Web);
+    let audio = MemoryLimits::default_for(CookTarget::Web).audio;
+    assert_eq!([web.cpu, web.gpu, web.audio], [300, 400, audio]);
+    assert_eq!(manifest.memory_limits(CookTarget::Linux).gpu, 500);
+    // A build carries the limits of its target, wherever it is replayed.
+    let (cooked, _) = project.cook(CookTarget::Web)?;
+    assert!(cooked.budgets.is_empty());
+    assert_eq!(cooked.memory_limits(CookTarget::current()), web);
+
+    let game = Session::start(lease_fixture(100)?, 1)?;
+    assert_eq!(game.memory()["cpu"]["limitBytes"], 100);
+    let text = |path: &str| -> Result<Vec<u8>> {
+        let source = lease_fixture(100)?.sources[path].to_vec();
+        Ok(if path == "game.toml" {
+            [b"audio_budget_bytes=0\n", source.as_slice()].concat()
+        } else {
+            source
+        })
+    };
+    let error = Project::read(text).err().expect("a zero budget");
+    assert!(format!("{error:#}").contains("memory budgets must be positive"));
+    Ok(())
+}
+
+#[test]
+fn gpu_and_audio_budgets_reject_a_scene_before_it_activates() -> Result<()> {
+    let mut wav = b"RIFF\x2c\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    wav.extend(8000u32.to_le_bytes());
+    wav.extend(16000u32.to_le_bytes());
+    wav.extend(b"\x02\0\x10\0data\x08\0\0\0\0\0\0\0\0\0\0\0");
+    let project = |gpu: u64, audio: u64| {
+        Project::read(|path| {
+            Ok(match path {
+                "game.toml" => format!(
+                    r#"version=1
+name="Limits"
+description="Leave one room for a larger one"
+entry="hall"
+actions=["go"]
+gpu_budget_bytes={gpu}
+audio_budget_bytes={audio}
+[scenes]
+hall="hall.json"
+room="room.json"
+[assets]
+tile={{path="tile.png"}}
+song={{path="song.wav"}}
+"#
+                )
+                .into_bytes(),
+                "hall.json" => br#"{"id":"hall","version":1,"script":"hall.rhai"}"#.to_vec(),
+                "room.json" => br#"{"id":"room","version":1,"script":"hall.rhai","material_atlas":"tile",
+                    "music":{"asset":"song"},
+                    "entities":[{"id":"crate","position":[0,0,0],"components":{"bounds":[1,1,1],"color":[9,9,9]}}]}"#
+                    .to_vec(),
+                "hall.rhai" => br#"fn update(s,e) {
+                    if e.phase == "step" && "go" in e.input.actions { return #{state:s,scene:"room"}; }
+                    #{state:s}
+                }"#
+                .to_vec(),
+                "tile.png" => media_project(1)?.sources["tile.png"].to_vec(),
+                "song.wav" => wav.clone(),
+                _ => bail!("unexpected source {path}"),
+            })
+        })
+    };
+    // Two pixels, a box and one instance. Four frames of stereo samples.
+    let (gpu, audio) = (8 + 36 * 36 + 20, 32);
+    for (limits, message) in [
+        (
+            (gpu - 1, audio),
+            "GPU budget exceeded: scene room needs 1324 bytes",
+        ),
+        ((gpu, audio - 1), "audio budget exceeded: music song"),
+    ] {
+        let mut game = Session::start(project(limits.0, limits.1)?, 1)?;
+        let before = game.snapshot();
+        let error = act(&mut game, "go").unwrap_err().to_string();
+        assert!(error.contains(message), "{error}");
+        assert_eq!(game.snapshot(), before);
+    }
+    let mut game = Session::start(project(gpu, audio)?, 1)?;
+    act(&mut game, "go")?;
+    assert_eq!(game.frame.scene, "room");
     Ok(())
 }
 

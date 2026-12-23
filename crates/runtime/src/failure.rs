@@ -15,7 +15,7 @@ use std::{
 pub enum Pool {
     Particles,
     Presentation,
-    /// Native voices and queued audio commands.
+    /// Playing sounds, their decoded samples and queued native audio commands.
     Audio,
     /// Pointer contacts waiting for a tick.
     Input,

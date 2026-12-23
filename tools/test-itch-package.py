@@ -12,6 +12,7 @@ REQUIRED = {
     "index.html",
     "player.js",
     "errors.js",
+    "sounds.js",
     "stream.js",
     "decode.js",
     "controls.js",

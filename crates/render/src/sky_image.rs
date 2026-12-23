@@ -6,9 +6,14 @@ use wgpu::util::DeviceExt;
 pub(crate) struct SkyImage {
     pipeline: wgpu::RenderPipeline,
     image: wgpu::BindGroup,
+    bytes: u64,
 }
 
 impl SkyImage {
+    pub(crate) fn bytes(&self) -> u64 {
+        self.bytes
+    }
+
     pub(crate) fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -68,6 +73,7 @@ impl SkyImage {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
+        let bytes = image.rgba.len() as u64;
         let image = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("sky image"),
             layout: &pipeline.get_bind_group_layout(1),
@@ -84,7 +90,11 @@ impl SkyImage {
                 },
             ],
         });
-        Self { pipeline, image }
+        Self {
+            pipeline,
+            image,
+            bytes,
+        }
     }
 
     /// The panorama seen through one camera.

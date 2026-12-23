@@ -1,7 +1,11 @@
 use crate::{Project, Scene, dependencies, project::valid_id, script::Changes};
 use anyhow::{Context, Result, ensure};
+use serde::Serialize;
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 /// A cooked triangle list. RGM1 stores xyz and linear RGB. RGM2 adds UV.
 pub struct Mesh {
@@ -151,6 +155,64 @@ impl std::fmt::Display for DecodeRequest {
 
 impl std::error::Error for DecodeRequest {}
 
+/// A lease does not fit the CPU budget. The session may drop evictable assets
+/// that nothing uses and retry the same input.
+#[derive(Debug)]
+pub struct BudgetExceeded {
+    owner: String,
+    /// The first asset that does not fit. None when the budget was already full.
+    asset: Option<String>,
+    footprint: u64,
+    limit: u64,
+    /// Assets of the rejected lease.
+    wanted: Vec<String>,
+}
+
+impl std::fmt::Display for BudgetExceeded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self {
+            owner,
+            footprint,
+            limit,
+            ..
+        } = self;
+        match &self.asset {
+            Some(id) => write!(
+                f,
+                "asset budget exceeded loading {id} for {owner}: {footprint} bytes, limit {limit}"
+            ),
+            None => write!(
+                f,
+                "asset budget exceeded: {footprint} live or retiring bytes, limit {limit}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for BudgetExceeded {}
+
+/// When a retained asset leaves memory. A release of its tag always ends it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Retention {
+    /// Scene changes that the asset still outlives.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scenes: Option<u32>,
+    /// Drop the asset when another one needs its space.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub evictable: bool,
+}
+
+#[derive(Clone)]
+struct Lease {
+    roots: Vec<String>,
+    /// The roots and their dependencies, sorted.
+    ids: Vec<String>,
+    until: Retention,
+}
+
+const PRELOAD: &str = "preload/";
+const RETAIN: &str = "retain/";
+
 impl Project {
     pub fn defer_decoding(&mut self) {
         self.decoded.get_or_insert_with(BTreeMap::new);
@@ -230,17 +292,30 @@ impl DecodedMedia {
 
 #[derive(Clone, Default)]
 pub struct Residency {
-    owners: BTreeMap<String, Vec<String>>,
-    roots: BTreeMap<String, Vec<String>>,
+    leases: BTreeMap<String, Lease>,
     live: BTreeMap<String, Resident>,
+    /// When a scene or script last used each live asset. Preloaded assets that
+    /// nothing has used yet have no entry.
+    used: BTreeMap<String, u64>,
+    clock: u64,
+    /// Preloads that did not fit or failed. The next scene tries its own again.
+    skipped: BTreeSet<String>,
     retiring: Vec<(u64, Resident)>,
     submitted: u64,
     completed: u64,
+    /// Highest total, and the same without assets that only a preload holds.
+    /// Preloads arrive at a different tick on every device.
     peak_bytes: u64,
+    script_peak: u64,
     staging: bool,
+    pub(crate) host: crate::memory::HostMemory,
 }
 
 impl Residency {
+    pub(crate) fn peak_bytes(&self) -> u64 {
+        self.peak_bytes
+    }
+
     // The active session still owns its old payloads until the candidate commits.
     // Temporarily charge them as retiring even when there is no pending GPU work.
     pub(crate) fn stage(&self) -> Self {
@@ -256,6 +331,16 @@ impl Residency {
     }
 
     pub fn acquire(&mut self, project: &Project, owner: &str, roots: &[String]) -> Result<()> {
+        self.lease(project, owner, roots, Retention::default())
+    }
+
+    fn lease(
+        &mut self,
+        project: &Project,
+        owner: &str,
+        roots: &[String],
+        until: Retention,
+    ) -> Result<()> {
         ensure!(!owner.is_empty(), "asset owner required");
         let mut ids = Vec::new();
         for root in roots {
@@ -276,11 +361,11 @@ impl Residency {
             return Err(AssetRequest(missing).into());
         }
         let mut footprint = self.resident_bytes() + self.pending_bytes();
-        let limit = project.manifest.asset_budget_bytes.unwrap_or(u64::MAX);
-        ensure!(
-            footprint <= limit,
-            "asset budget exceeded: {footprint} live or retiring bytes, limit {limit}"
-        );
+        let limit = project
+            .manifest
+            .memory_limits(crate::CookTarget::current())
+            .cpu;
+        let mut over = (footprint > limit).then_some(None);
         let mut loaded = Vec::new();
         let mut decode = Vec::new();
         for id in &ids {
@@ -317,10 +402,11 @@ impl Residency {
                 source.len() as u64
             };
             footprint += expected;
-            ensure!(
-                footprint <= limit,
-                "asset budget exceeded loading {id} for {owner}: {footprint} bytes, limit {limit}"
-            );
+            if footprint > limit {
+                over.get_or_insert_with(|| Some(id.clone()));
+                // Add up the rest, so one eviction makes room for all of it.
+                continue;
+            }
             let asset = if let Some(batch) = &project.decoded
                 && project.is_deferred(path)
                 && (path.ends_with(".rgm") || path.ends_with(".png"))
@@ -343,23 +429,179 @@ impl Residency {
             };
             loaded.push((id.clone(), asset));
         }
+        if let Some(asset) = over {
+            return Err(BudgetExceeded {
+                owner: owner.to_owned(),
+                asset,
+                footprint,
+                limit,
+                wanted: ids,
+            }
+            .into());
+        }
         if !decode.is_empty() {
             decode.sort();
             decode.dedup();
             return Err(DecodeRequest(decode).into());
         }
-        self.peak_bytes = self.peak_bytes.max(footprint);
         self.live.extend(loaded);
-        self.roots.insert(owner.into(), roots.to_vec());
-        self.owners.insert(owner.to_owned(), ids);
+        self.mark_used(owner);
+        let lease = Lease {
+            roots: roots.to_vec(),
+            ids,
+            until,
+        };
+        self.leases.insert(owner.to_owned(), lease);
+        self.mark_used(owner);
+        self.peak_bytes = self.peak_bytes.max(footprint);
+        self.script_peak = self.script_peak.max(footprint - self.preloaded_bytes());
         self.release_unused();
         Ok(())
     }
 
     pub fn release(&mut self, owner: &str) {
-        self.roots.remove(owner);
-        self.owners.remove(owner);
+        self.mark_used(owner);
+        self.leases.remove(owner);
         self.release_unused();
+    }
+
+    /// An asset counts as used when its lease begins and until it ends.
+    fn mark_used(&mut self, owner: &str) {
+        if owner.starts_with(PRELOAD) {
+            return;
+        }
+        if let Some(lease) = self.leases.get(owner) {
+            self.clock += 1;
+            for id in &lease.ids {
+                self.used.insert(id.clone(), self.clock);
+            }
+        }
+    }
+
+    fn holders<'a>(&'a self, id: &'a str) -> impl Iterator<Item = (&'a str, &'a Lease)> {
+        self.leases
+            .iter()
+            .filter(move |(_, lease)| lease.ids.binary_search_by(|held| (**held).cmp(id)).is_ok())
+            .map(|(owner, lease)| (owner.as_str(), lease))
+    }
+
+    /// Whether every lease of an asset lets it go under pressure.
+    fn is_evictable(&self, id: &str) -> bool {
+        self.holders(id).all(|(_, lease)| lease.until.evictable)
+    }
+
+    fn only_preloaded(&self, id: &str) -> bool {
+        self.holders(id)
+            .all(|(owner, _)| owner.starts_with(PRELOAD))
+    }
+
+    fn sum_bytes(&self, include: impl Fn(&str) -> bool) -> u64 {
+        self.live
+            .iter()
+            .filter(|(id, _)| include(id))
+            .map(|(_, resource)| resource.len() as u64)
+            .sum()
+    }
+
+    fn preloaded_bytes(&self) -> u64 {
+        self.sum_bytes(|id| self.holders(id).next().is_some() && self.only_preloaded(id))
+    }
+
+    pub(crate) fn evictable_bytes(&self) -> u64 {
+        self.sum_bytes(|id| self.is_evictable(id))
+    }
+
+    /// Make room after a rejected lease. Returns whether a retry can succeed.
+    pub(crate) fn evict_for(&mut self, error: &anyhow::Error) -> bool {
+        error
+            .downcast_ref::<BudgetExceeded>()
+            .is_some_and(|request| self.make_room(request))
+    }
+
+    /// Drop the least recently used evictable assets until the rejected lease
+    /// fits. Keep them all when that is not enough. Preloads that nothing has
+    /// used go first.
+    fn make_room(&mut self, request: &BudgetExceeded) -> bool {
+        let mut excess = request.footprint - request.limit;
+        let mut idle: Vec<_> = self
+            .live
+            .iter()
+            .filter(|(id, _)| request.wanted.binary_search(id).is_err() && self.is_evictable(id))
+            .map(|(id, resource)| (self.used.get(id), id.clone(), resource.len() as u64))
+            .collect();
+        idle.sort();
+        let mut dropped = BTreeSet::new();
+        for (_, id, bytes) in idle {
+            if excess == 0 {
+                break;
+            }
+            excess = excess.saturating_sub(bytes);
+            dropped.insert(id);
+        }
+        if excess > 0 {
+            return false;
+        }
+        let skipped = &mut self.skipped;
+        self.leases.retain(|owner, lease| {
+            let keep = !lease.ids.iter().any(|id| dropped.contains(id));
+            if !keep && let Some(id) = owner.strip_prefix(PRELOAD) {
+                skipped.insert(id.to_owned());
+            }
+            keep
+        });
+        self.release_unused();
+        true
+    }
+
+    /// Settle leases after a scene change, once the new scene holds its assets.
+    pub(crate) fn change_scene(&mut self) {
+        self.release("stream");
+        let mut ended = Vec::new();
+        for (owner, lease) in &mut self.leases {
+            match &mut lease.until.scenes {
+                Some(0) => ended.push(owner.clone()),
+                Some(left) => *left -= 1,
+                None => {}
+            }
+        }
+        for owner in ended {
+            self.release(&owner);
+        }
+        self.skipped.clear();
+    }
+
+    /// Drop preloads that a scene does not list.
+    pub(crate) fn keep_preloads(&mut self, scene: &Scene) {
+        self.leases.retain(|owner, _| {
+            owner
+                .strip_prefix(PRELOAD)
+                .is_none_or(|id| scene.preload.iter().any(|listed| listed == id))
+        });
+        self.release_unused();
+    }
+
+    pub(crate) fn next_preload<'a>(&self, scene: &'a Scene) -> Option<&'a String> {
+        scene.preload.iter().find(|id| {
+            !self.skipped.contains(*id) && !self.leases.contains_key(&format!("{PRELOAD}{id}"))
+        })
+    }
+
+    /// Hold an asset for a later scene. It never pushes another asset out.
+    pub(crate) fn preload(&mut self, project: &Project, id: &String) -> Result<()> {
+        let until = Retention {
+            scenes: None,
+            evictable: true,
+        };
+        self.lease(
+            project,
+            &format!("{PRELOAD}{id}"),
+            std::slice::from_ref(id),
+            until,
+        )
+    }
+
+    pub(crate) fn skip_preload(&mut self, id: &str) {
+        self.skipped.insert(id.to_owned());
     }
 
     pub fn payload(&self, id: &str) -> Option<&[u8]> {
@@ -370,7 +612,7 @@ impl Residency {
     }
 
     pub(crate) fn has_sound(&self) -> bool {
-        self.owners.contains_key("sound")
+        self.leases.contains_key("sound")
     }
 
     pub(crate) fn sound(
@@ -400,7 +642,7 @@ impl Residency {
                 valid_id(tag) && !change.retain.contains_key(tag),
                 "invalid or conflicting release tag {tag}"
             );
-            self.release(&format!("retain/{tag}"));
+            self.release(&format!("{RETAIN}{tag}"));
         }
         if let Some(ids) = &change.stream {
             for id in ids {
@@ -415,13 +657,19 @@ impl Residency {
                 self.acquire(project, "stream", ids)?;
             }
         }
-        for (tag, id) in &change.retain {
+        for (tag, retained) in &change.retain {
+            let id = &retained.asset;
             ensure!(valid_id(tag), "invalid retention tag {tag}");
             ensure!(
                 scene.required.contains(id) || scene.streamed.contains(id),
                 "undeclared retained asset {id}"
             );
-            self.acquire(project, &format!("retain/{tag}"), std::slice::from_ref(id))?;
+            self.lease(
+                project,
+                &format!("{RETAIN}{tag}"),
+                std::slice::from_ref(id),
+                retained.until,
+            )?;
         }
         Ok(())
     }
@@ -463,30 +711,46 @@ impl Residency {
             next.retiring.push((self.submitted, resource.clone()));
             false
         });
-        if let Some(ids) = self.roots.get("stream")
-            && (change.stream.is_some() || ids.iter().any(|id| !scene.streamed.contains(id)))
+        if let Some(lease) = self.leases.get("stream")
+            && (change.stream.is_some()
+                || lease.roots.iter().any(|id| !scene.streamed.contains(id)))
         {
             next.release("stream");
         }
         for tag in change.release.iter().chain(change.retain.keys()) {
-            next.release(&format!("retain/{tag}"));
+            next.release(&format!("{RETAIN}{tag}"));
         }
         next.acquire(project, "scene", &scene.required)?;
-        for (owner, roots) in &self.roots {
-            if owner != "scene" && next.roots.contains_key(owner) {
-                next.acquire(project, owner, roots)?;
+        next.keep_preloads(scene);
+        next.skipped.clear();
+        for (owner, lease) in &self.leases {
+            if owner == "scene" || !next.leases.contains_key(owner) {
+                continue;
             }
+            // Do not load changed content again for an asset that may go anyway.
+            if lease.until.evictable && !next.holds_all(project, &lease.roots) {
+                next.release(owner);
+                continue;
+            }
+            next.lease(project, owner, &lease.roots, lease.until)?;
         }
         next.apply_script(project, scene, change)?;
         Ok(next.commit())
     }
 
+    fn holds_all(&self, project: &Project, roots: &[String]) -> bool {
+        roots.iter().all(|root| {
+            dependencies(&project.manifest.assets, root)
+                .is_ok_and(|ids| ids.iter().all(|id| self.live.contains_key(id)))
+        })
+    }
+
     fn release_unused(&mut self) {
         self.live.retain(|id, bytes| {
             if self
-                .owners
+                .leases
                 .values()
-                .any(|ids| ids.binary_search(id).is_ok())
+                .any(|lease| lease.ids.binary_search(id).is_ok())
             {
                 return true;
             }
@@ -495,6 +759,7 @@ impl Residency {
             }
             false
         });
+        self.used.retain(|id, _| self.live.contains_key(id));
     }
 
     pub fn submitted(&mut self) -> u64 {
@@ -514,27 +779,36 @@ impl Residency {
             .sum()
     }
 
-    fn pending_bytes(&self) -> u64 {
+    pub(crate) fn pending_bytes(&self) -> u64 {
         self.retiring
             .iter()
             .map(|(_, resource)| resource.len() as u64)
             .sum()
     }
 
+    /// Leases and bytes of scenes and scripts. `memory_report` covers preloads,
+    /// which a device finishes at its own pace.
     pub fn report(&self) -> Value {
-        let retained = self
-            .live
-            .iter()
-            .filter(|(id, _)| {
-                self.owners.iter().any(|(owner, ids)| {
-                    owner.starts_with("retain/") && ids.binary_search(id).is_ok()
-                })
-            })
-            .map(|(_, v)| v.len() as u64)
-            .sum::<u64>();
-        json!({"owners":self.owners,"live":self.live.len(),
-            "peakBytes":self.peak_bytes,"retainedBytes":retained,
-            "residentBytes":self.resident_bytes(),
-            "pendingBytes":self.pending_bytes()})
+        let retained = |owner: &str| owner.starts_with(RETAIN);
+        let leases = || {
+            self.leases
+                .iter()
+                .filter(|(owner, _)| !owner.starts_with(PRELOAD))
+        };
+        let owners: BTreeMap<_, _> = leases().map(|(owner, lease)| (owner, &lease.ids)).collect();
+        let mut report = json!({"owners":owners,
+            "live":self.live.keys().filter(|id| !self.only_preloaded(id)).count(),
+            "peakBytes":self.script_peak,
+            "retainedBytes":self.sum_bytes(|id| self.holders(id).any(|(owner, _)| retained(owner))),
+            "residentBytes":self.resident_bytes() - self.preloaded_bytes(),
+            "pendingBytes":self.pending_bytes()});
+        let until: BTreeMap<_, _> = leases()
+            .filter(|(_, lease)| lease.until != Retention::default())
+            .map(|(owner, lease)| (owner, lease.until))
+            .collect();
+        if !until.is_empty() {
+            report["retention"] = json!(until);
+        }
+        report
     }
 }
