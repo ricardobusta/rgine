@@ -1410,6 +1410,15 @@ impl Dynamic {
             ReadWrite,
         ))
     }
+    /// The cell of a shared value.
+    #[cfg(all(feature = "internals", feature = "std"))]
+    #[cfg(not(any(feature = "no_closure", feature = "sync")))]
+    pub(crate) fn shared_cell(&self) -> Option<&crate::Shared<crate::Locked<Self>>> {
+        match &self.0 {
+            Union::Shared(cell, ..) => Some(cell),
+            _ => None,
+        }
+    }
     /// Turn the [`Dynamic`] value into a shared [`Dynamic`] value backed by an
     /// [`Rc<RefCell<Dynamic>>`][std::rc::Rc] or [`Arc<RwLock<Dynamic>>`][std::sync::Arc]
     /// depending on the `sync` feature.

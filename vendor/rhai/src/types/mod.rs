@@ -1,6 +1,9 @@
 //! Module defining Rhai data types.
 
 pub mod bloom_filter;
+#[cfg(all(feature = "internals", feature = "std"))]
+#[cfg(not(any(feature = "no_closure", feature = "sync")))]
+pub mod captures;
 pub mod custom_types;
 pub mod dynamic;
 pub mod error;

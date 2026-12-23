@@ -5,7 +5,7 @@ use rhai::{
     Scope,
     serde::{from_dynamic, to_dynamic},
 };
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{cell::RefCell, fmt, rc::Rc};
 
@@ -322,43 +322,64 @@ impl Script {
         self.has_view
     }
 
-    fn call(&self, name: &str, args: impl rhai::FuncArgs) -> Result<Map> {
-        self.engine
-            .call_fn::<Map>(&mut Scope::new(), &self.ast, name, args)
-            .map_err(|error| {
-                let mut failure = ScriptError::runtime(&self.path, &error);
-                if self.has_view
-                    && name == "update"
-                    && let EvalAltResult::ErrorPropertyNotFound(property, _) = innermost(&error)
-                    && LOCAL_EVENT
-                        .iter()
-                        .chain(&LOCAL_INPUT)
-                        .any(|local| property == local)
-                {
-                    failure.message = format!(
-                        "Property not found: {property}. In a scene with a view function, only view can read {property}, because it differs between players"
-                    );
-                }
-                failure.into()
-            })
+    /// Call a script function and read its result. No script value outlives this.
+    fn call<T: DeserializeOwned>(&self, name: &str, args: &[&Value]) -> Result<T> {
+        let (result, captured) = rhai::release_captures(|| {
+            let args = args
+                .iter()
+                .map(to_dynamic)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| anyhow!("{}: {error}", self.path))?;
+            let output = self
+                .engine
+                .call_fn::<Map>(&mut Scope::new(), &self.ast, name, args)
+                .map_err(|error| self.failure(name, &error))?;
+            from_dynamic(&Dynamic::from(output))
+                .map_err(|error| anyhow!("{}: invalid {name} result: {error}", self.path))
+        });
+        // An error of the call itself is the more useful one.
+        let result = result?;
+        if let Some((variable, position)) = captured {
+            return Err(ScriptError {
+                path: self.path.clone(),
+                position: place(position),
+                message: format!(
+                    "{variable} holds a closure that captures it, so its memory would never be freed. Pass {variable} to the closure as an argument"
+                ),
+                calls: Vec::new(),
+            }
+            .into());
+        }
+        Ok(result)
+    }
+
+    fn failure(&self, name: &str, error: &EvalAltResult) -> ScriptError {
+        let mut failure = ScriptError::runtime(&self.path, error);
+        if self.has_view
+            && name == "update"
+            && let EvalAltResult::ErrorPropertyNotFound(property, _) = innermost(error)
+            && LOCAL_EVENT
+                .iter()
+                .chain(&LOCAL_INPUT)
+                .any(|local| property == local)
+        {
+            failure.message = format!(
+                "Property not found: {property}. In a scene with a view function, only view can read {property}, because it differs between players"
+            );
+        }
+        failure
     }
 
     /// Run `view` after `update` and add its results to `changes`. It gets a
     /// copy of the shared state and has no way to return one.
     pub fn view(&self, changes: &mut Changes, view: &Value, event: &Value) -> Result<()> {
-        let invalid = |error: Box<EvalAltResult>| anyhow!("{}: {error}", self.path);
         if let Some(name) = changes.local_field() {
             return Err(anyhow!(
                 "{}: update returned {name}. In a scene with a view function, return it from view",
                 self.path
             ));
         }
-        let state = to_dynamic(&changes.state).map_err(invalid)?;
-        let view = to_dynamic(view).map_err(invalid)?;
-        let event = to_dynamic(event).map_err(invalid)?;
-        let output = self.call("view", (state, view, event))?;
-        let result: ViewChanges = from_dynamic(&Dynamic::from(output))
-            .map_err(|error| anyhow!("{}: invalid view result: {error}", self.path))?;
+        let result: ViewChanges = self.call("view", &[&changes.state, view, event])?;
         ensure!(
             result.view.is_object(),
             "{}: view must return an object in view",
@@ -385,12 +406,7 @@ impl Script {
     // Only JSON state crosses the boundary. A failed call cannot partially mutate a live session.
     pub fn update(&self, state: &Value, event: &Value, verbose: bool) -> Result<Changes> {
         self.output.borrow_mut().verbose = verbose;
-        let invalid = |error: Box<EvalAltResult>| anyhow!("{}: {error}", self.path);
-        let state = to_dynamic(state).map_err(invalid)?;
-        let event = to_dynamic(event).map_err(invalid)?;
-        let output = self.call("update", (state, event))?;
-        let result: Changes = from_dynamic(&Dynamic::from(output))
-            .map_err(|error| anyhow!("{}: invalid update result: {error}", self.path))?;
+        let result: Changes = self.call("update", &[state, event])?;
         ensure!(
             result.state.is_object(),
             "{}: update must return an object in state",
@@ -456,4 +472,51 @@ pub fn compact_script(source: &str) -> Result<String> {
     Script::engine()
         .compact_script(source)
         .map_err(|e| anyhow!("{e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn run(body: &str) -> Result<Changes> {
+        let source = format!("fn update(state, event) {{\n{body}\n}}");
+        Script::compile("game.rhai", &source)?.update(&json!({"n":2}), &json!({}), true)
+    }
+
+    fn rejected(body: &str, message: &str) {
+        let error = run(body).err().expect("a cyclic script").to_string();
+        assert!(error.contains(message), "{body}: {error}");
+    }
+
+    #[test]
+    fn closures_that_end_with_the_call_may_capture_variables() -> Result<()> {
+        let changes = run("let limit = state.n;
+            let kept = [1, 2, 3].filter(|v| v >= limit);
+            let count = 0;
+            let add = |v| { count += v; };
+            for v in kept { add.call(v); }
+            #{state: #{kept: kept, count: count}}")?;
+        assert_eq!(changes.state, json!({"kept":[2, 3], "count":5}));
+        Ok(())
+    }
+
+    #[test]
+    fn reference_cycles_are_rejected_where_they_capture() {
+        rejected(
+            "let node = #{};\nnode.next = || node;\n#{state: #{}}",
+            "game.rhai:3:16: node holds a closure",
+        );
+        rejected(
+            "let list = [0];\nlist[0] = || list.len();\n#{state: #{}}",
+            "list holds a closure",
+        );
+        rejected(
+            "let a = #{}; let b = #{};\na.f = || b; b.f = || a;\n#{state: #{}}",
+            "holds a closure",
+        );
+        // The first error is the one to report. The memory test in
+        // `tests/memory.rs` covers the cycle behind it.
+        rejected("let a = #{};\na.f = || a;\nthrow \"stop\";", "stop");
+    }
 }

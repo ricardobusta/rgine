@@ -957,6 +957,9 @@ impl Engine {
                     if !val.is_shared() {
                         // Replace the variable with a shared value.
                         *val = val.take().into_shared();
+                        #[cfg(all(feature = "internals", feature = "std"))]
+                        #[cfg(not(feature = "sync"))]
+                        crate::types::captures::record(val, &var.name, var.pos);
                     }
                 }
 

@@ -349,6 +349,10 @@ pub use optimizer::OptimizationLevel;
 #[cfg(feature = "internals")]
 pub use types::dynamic::{AccessMode, DynamicReadLock, DynamicWriteLock, Variant};
 
+#[cfg(all(feature = "internals", feature = "std"))]
+#[cfg(not(any(feature = "no_closure", feature = "sync")))]
+pub use types::captures::release_captures;
+
 #[cfg(feature = "internals")]
 pub use types::token::is_valid_identifier;
 
