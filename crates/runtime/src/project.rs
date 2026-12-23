@@ -147,11 +147,57 @@ pub struct CookProfile {
     pub wav_bits: Option<u8>,
 }
 
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct BuildBudget {
     /// Maximum sum of file lengths in a published package before compression.
     pub max_uncompressed_bytes: Option<u64>,
+    /// Limits for `rgine profile` by scenario name. Desktop targets only.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub performance: BTreeMap<String, PerformanceBudget>,
+}
+
+/// Largest accepted measurements of one replay after its warmup.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct PerformanceBudget {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_update_p95_us: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_render_submit_p95_us: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_gpu_p95_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_triangles: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_mesh_draw_calls: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_live_particles: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_particle_update_p95_us: Option<f64>,
+}
+
+impl PerformanceBudget {
+    /// Each declared limit with its field name.
+    pub fn limits(&self) -> impl Iterator<Item = (&'static str, f64)> {
+        [
+            ("max_update_p95_us", self.max_update_p95_us),
+            ("max_render_submit_p95_us", self.max_render_submit_p95_us),
+            ("max_gpu_p95_ms", self.max_gpu_p95_ms),
+            ("max_triangles", self.max_triangles.map(f64::from)),
+            (
+                "max_mesh_draw_calls",
+                self.max_mesh_draw_calls.map(f64::from),
+            ),
+            ("max_live_particles", self.max_live_particles.map(f64::from)),
+            (
+                "max_particle_update_p95_us",
+                self.max_particle_update_p95_us,
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(name, limit)| Some((name, limit?)))
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -993,6 +1039,27 @@ impl Project {
                 budget.max_uncompressed_bytes != Some(0),
                 "game.toml: {target:?} max_uncompressed_bytes budget must be positive"
             );
+            for (scenario, limits) in &budget.performance {
+                let at = format!("game.toml: {target:?} performance budget {scenario}");
+                ensure!(
+                    matches!(
+                        target,
+                        CookTarget::Windows | CookTarget::Macos | CookTarget::Linux
+                    ),
+                    "{at} requires a desktop target, where rgine profile runs"
+                );
+                ensure!(
+                    manifest.tests.contains_key(scenario),
+                    "{at} names an unknown scenario"
+                );
+                ensure!(limits.limits().next().is_some(), "{at} has no limits");
+                for (name, limit) in limits.limits() {
+                    ensure!(
+                        limit.is_finite() && limit > 0.,
+                        "{at} {name} must be positive"
+                    );
+                }
+            }
         }
         for (target, profile) in &manifest.cook {
             ensure!(

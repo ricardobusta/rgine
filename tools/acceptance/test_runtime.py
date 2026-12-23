@@ -1,4 +1,5 @@
 """Proposed scene and Rhai interfaces. Each case exercises a real engine replay."""
+import json
 import re
 import struct
 import subprocess
@@ -137,6 +138,56 @@ fn update(s,e) {
         self.steps.append(dict(input={"actions":["retry"]}, expect={"/tick":2}))
         self.write()
         self.invoke("test", "--scenario", "probe", reject="exactly two coordinates")
+
+    def test_m2_5_performance_budgets(self):
+        self.manifest += '\n[assets.tiles]\npath = "tiles.png"\n'
+        (self.root / "tiles.png").write_bytes((ROOT / "samples/gallery/game/pocket-arcade/assets/textures/atlas.png").read_bytes())
+        self.scene.update(atlas="tiles", particles=dict(capacity=8, emitters={
+            "drip": dict(sprite=[0, 0, 1, 1], size=[8, 8], lifetime=[4, 4],
+                         continuous=dict(position=[6, 8], count=1, interval_ticks=1))}))
+        self.steps = [dict(ticks=30, expect={"/tick":30})]
+        self.write()
+        manifest = self.root / "game.toml"
+        source = manifest.read_text()
+        target = {"linux":"linux", "darwin":"macos", "win32":"windows"}[sys.platform]
+        output = self.root / ".rgine/profiles/checked.json"
+        def profile(limits, *args, scenario="probe", target=target, **options):
+            manifest.write_text(source + f"\n[budgets.{target}.performance.{scenario}]\n{limits}\n")
+            return self.invoke("profile", "--scenario", "probe", "--warmup", "10", "--frames", "20",
+                               "--output", output, *args, **options)
+        def checks(report):
+            return {check["limit"]: (check["measured"], check["passed"]) for check in report["performance"]["checks"]}
+
+        wide = "max_update_p95_us = 1e9\nmax_particle_update_p95_us = 1e9\n"
+        report = profile(wide + "max_live_particles = 4", "--check")
+        self.assertIs(report["performance"]["passed"], True)
+        self.assertEqual(report["particleUpdateUs"]["samples"], 20)
+        self.assertEqual(checks(report), {
+            "max_update_p95_us": (report["cpuUpdateUs"]["p95"], True),
+            "max_particle_update_p95_us": (report["particleUpdateUs"]["p95"], True),
+            "max_live_particles": (4, True)})
+        # Without --check the report still names the limit that was missed.
+        over = wide + "max_live_particles = 3"
+        self.assertIs(profile(over)["performance"]["passed"], False)
+        profile(over, "--check", reject="max_live_particles is 3, measured 4")
+        self.assertEqual(checks(json.loads(output.read_text()))["max_live_particles"], (4, False))
+        profile("max_particle_update_p95_us = 0.000001", "--check", reject="max_particle_update_p95_us is")
+        # A limit that needs rendering cannot pass on a CPU profile.
+        unmeasured = profile("max_triangles = 100")
+        self.assertIsNone(unmeasured["performance"]["passed"])
+        profile("max_triangles = 100", "--check", reject="max_triangles was not measured")
+
+        other = "macos" if target != "macos" else "linux"
+        self.assertNotIn("performance", profile(wide, target=other))
+        profile(wide, "--check", target=other, reject="no performance budget for scenario")
+        for limits, options, reason in [
+            ("max_update_p95_us = 0", {}, "max_update_p95_us must be positive"),
+            ("max_update_p95_us = inf", {}, "max_update_p95_us must be positive"),
+            ("", {}, "has no limits"),
+            (wide, dict(scenario="ghost"), "unknown scenario"),
+            (wide, dict(target="web"), "requires a desktop target"),
+        ]:
+            profile(limits, reject=reason, **options)
 
     def test_m2_12_cpu_particle_rendering(self):
         self.manifest += '\n[assets.atlas]\npath = "atlas.png"\n'

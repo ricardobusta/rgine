@@ -1,5 +1,7 @@
 use anyhow::{Context, Result, ensure};
-use rgine_runtime::{BuildMode, PresentationPoolStats, Project, Session};
+use rgine_runtime::{
+    BuildMode, CookTarget, PerformanceBudget, PresentationPoolStats, Project, Session,
+};
 use serde_json::{Value, json};
 use std::time::Instant;
 
@@ -33,7 +35,13 @@ pub fn measure(
         "profile frame count out of bounds"
     );
     let scenario = project.tests.get(name).context("unknown scenario")?.clone();
+    let target = desktop_target();
+    let budget = target
+        .and_then(|target| project.manifest.budgets.get(&target))
+        .and_then(|budget| budget.performance.get(name))
+        .copied();
     let mut session = Session::start(project, scenario.seed)?;
+    let mut particle_times = Vec::new();
     let mut samples = Vec::with_capacity(frames as usize);
     let mut rendering = Vec::with_capacity(frames as usize);
     let resolution = [session.frame.viewport.width, session.frame.viewport.height];
@@ -76,6 +84,7 @@ pub fn measure(
         let input = if elapsed == 0 { &current.input } else { &held };
         let overflows_before = session.presentation_overflows();
         let particle_overflows_before = session.particle_overflows();
+        session.time_particles();
         let start = Instant::now();
         session.step(input)?;
         let update_us = start.elapsed().as_secs_f64() * 1_000_000.;
@@ -97,6 +106,9 @@ pub fn measure(
         }
         if index >= warmup {
             samples.push(update_us);
+            if let Some(time) = session.time_particles() {
+                particle_times.push(time.as_secs_f64() * 1_000_000.);
+            }
             peak_bytes = peak_bytes.max(session.assets.resident_bytes());
             sample_pool(
                 &mut presentation_pool,
@@ -131,8 +143,7 @@ pub fn measure(
         |r| r.backend.as_str(),
     );
     let adapter = offscreen.as_ref().map(|r| &r.adapter);
-    Ok(
-        json!({"scenario":name,"revision":session.project.revision,"seed":scenario.seed,
+    let mut report = json!({"scenario":name,"revision":session.project.revision,"seed":scenario.seed,
         "backend":backend,"adapter":adapter,"renderRequested":render,"renderAvailable":offscreen.is_some(),
         "renderError":render_error,"resolution":render.then_some(resolution),"os":std::env::consts::OS,"arch":std::env::consts::ARCH,
         "build":if cfg!(debug_assertions){"debug"}else{"release"},
@@ -144,8 +155,84 @@ pub fn measure(
         "peakGpuAssetBytes":render.then_some(peak_gpu.bytes()),"gpuAssetsAtPeak":render.then_some(peak_gpu),
         "gpuTimingScope":"render_passes","gpuTimestampSupported":gpu_timestamp_supported,"gpuTimestampCoverage":gpu_timestamp_coverage,
         "gpuMs":stats(gpu),"assets":session.assets.report(),"presentationPool":presentation_pool,
-        "particlePool":particle_pool}),
-    )
+        "particlePool":particle_pool,"particleUpdateUs":stats(particle_times)});
+    if let (Some(target), Some(budget)) = (target, budget) {
+        report["performance"] = verdict(target, &budget, &report);
+    }
+    Ok(report)
+}
+
+/// The export target whose limits apply to a profile on this computer.
+fn desktop_target() -> Option<CookTarget> {
+    match std::env::consts::OS {
+        "linux" => Some(CookTarget::Linux),
+        "macos" => Some(CookTarget::Macos),
+        "windows" => Some(CookTarget::Windows),
+        _ => None,
+    }
+}
+
+/// Compare a report with the limits of its scenario. A limit without a
+/// measurement leaves `passed` null.
+fn verdict(target: CookTarget, budget: &PerformanceBudget, report: &Value) -> Value {
+    let rendered = report["renderAvailable"] == true;
+    let checks: Vec<_> = budget
+        .limits()
+        .map(|(name, limit)| {
+            let measured = match name {
+                "max_update_p95_us" => &report["cpuUpdateUs"]["p95"],
+                "max_render_submit_p95_us" => &report["cpuRenderSubmitUs"]["p95"],
+                "max_gpu_p95_ms" => &report["gpuMs"]["p95"],
+                "max_triangles" if rendered => &report["peakTriangles"],
+                "max_mesh_draw_calls" if rendered => &report["peakMeshDrawCalls"],
+                "max_live_particles" => &report["particlePool"]["highWater"],
+                "max_particle_update_p95_us" => &report["particleUpdateUs"]["p95"],
+                _ => &Value::Null,
+            };
+            let passed = measured.as_f64().map(|value| value <= limit);
+            json!({"limit":name, "allowed":limit, "measured":measured, "passed":passed})
+        })
+        .collect();
+    let passed = if checks.iter().any(|check| check["passed"] == false) {
+        json!(false)
+    } else if checks.iter().any(|check| check["passed"].is_null()) {
+        Value::Null
+    } else {
+        json!(true)
+    };
+    json!({"target":target, "passed":passed, "checks":checks})
+}
+
+/// Fail unless the report has limits and meets every one of them.
+pub fn enforce(report: &Value) -> Result<()> {
+    let performance = report.get("performance").with_context(|| {
+        format!(
+            "no performance budget for scenario {} on {}",
+            report["scenario"],
+            std::env::consts::OS
+        )
+    })?;
+    let failures: Vec<_> = performance["checks"]
+        .as_array()
+        .context("invalid performance report")?
+        .iter()
+        .filter(|check| check["passed"] != true)
+        .map(|check| {
+            let name = check["limit"].as_str().unwrap_or_default();
+            let allowed = check["allowed"].as_f64().unwrap_or_default();
+            if check["measured"].is_null() {
+                format!("{name} was not measured")
+            } else {
+                format!("{name} is {allowed}, measured {}", check["measured"])
+            }
+        })
+        .collect();
+    ensure!(
+        failures.is_empty(),
+        "performance budget not met: {}",
+        failures.join("; ")
+    );
+    Ok(())
 }
 
 fn sample_pool(
@@ -288,8 +375,17 @@ pub fn compare(before: Value, after: Value) -> Result<Value> {
         );
     }
     let mut deltas = json!({});
-    for metric in ["cpuUpdateUs", "cpuRenderSubmitUs", "gpuMs"] {
+    for metric in [
+        "cpuUpdateUs",
+        "cpuRenderSubmitUs",
+        "gpuMs",
+        "particleUpdateUs",
+    ] {
         if metric != "cpuUpdateUs" && before[metric].is_null() && after[metric].is_null() {
+            continue;
+        }
+        // Reports from before this measurement stay comparable.
+        if metric == "particleUpdateUs" && (before[metric].is_null() || after[metric].is_null()) {
             continue;
         }
         for field in ["median", "p95", "max"] {

@@ -174,6 +174,9 @@ enum Command {
         /// Compare release logging with no logging, and fail above 1% of p95 update time.
         #[arg(long, conflicts_with = "render")]
         logs: bool,
+        /// Fail if the project's performance limits for this scenario and system are not met.
+        #[arg(long, conflicts_with = "logs")]
+        check: bool,
         #[arg(long)]
         output: Option<PathBuf>,
     },
@@ -273,6 +276,7 @@ fn main() -> Result<()> {
         toolchain::verify_project(&workspace.0, args.allow_engine_override, is_release_export)?
     };
     let web_host = |host: Option<PathBuf>| host.unwrap_or_else(|| build::web_host(&engine_status));
+    let mut enforce = false;
     let result = match args.command {
         Command::AndroidDevice(_) => unreachable!(),
         Command::Validate => {
@@ -410,8 +414,14 @@ fn main() -> Result<()> {
             frames,
             render,
             logs,
+            check,
             output,
         } => {
+            ensure!(
+                !check || command.is_none(),
+                "--check applies to a new measurement"
+            );
+            enforce = check;
             let result = match command {
                 None if logs => profile::logging_cost(
                     || workspace.load(),
@@ -448,5 +458,9 @@ fn main() -> Result<()> {
         }
     };
     println!("{}", serde_json::to_string_pretty(&result)?);
+    if enforce {
+        // The report is already written, so a failed check can be studied.
+        profile::enforce(&result)?;
+    }
     Ok(())
 }

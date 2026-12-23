@@ -418,8 +418,21 @@ same macOS host. It verified those pixels on WebGPU and WebGL2, four added
 triangles for two particles, a stable tile count and zero vertex upload on
 the unchanged idle frame. Run `tools/build-web` and
 `python3 tools/test-next.py m2_12_cpu_particle_rendering`. The probes check
-frame output and upload counters. Particle timings and other devices
-remain unmeasured.
+frame output and upload counters.
+
+On 2026-12-23 a release CLI on a shared cloud host (Intel Xeon at 2.30 GHz,
+Linux x86-64) measured the particle step with a full pool. One emitter
+replaced a sixteenth of the pool on every tick. Each of three runs took 4,000
+samples after a warmup of 120 ticks.
+
+| Live particles | Median (µs) | p95 (µs) |
+| --- | --- | --- |
+| 256 | 0.6 to 0.7 | 0.7 to 0.8 |
+| 1,024 | 2.0 to 2.4 | 2.1 to 2.8 |
+| 4,096 | 7.6 to 11.0 | 7.8 to 16.3 |
+
+These times cover the CPU update only. The cost of drawing particles and
+times on other devices remain unmeasured.
 
 ## Screen-space mesh LOD
 

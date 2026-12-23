@@ -615,6 +615,36 @@ greeting = "Pret"
         self.assertEqual(repaired["bundle"], report["bundle"])
         self.assertEqual(primary.read_bytes(), original)
 
+    def test_m2_5_native_size_budgets(self):
+        self.write()
+        manifest = self.root / "game.toml"
+        source = manifest.read_text()
+        elf = b"\x7fELF\x02\x01\x01".ljust(16, b"\0") + bytes([2, 0, 62, 0]) + bytes(4)
+        pe = bytearray(64 + 24 + 112)
+        pe[:2], pe[60], pe[64:68], pe[68:70] = b"MZ", 64, b"PE\0\0", b"\x64\x86"
+        pe[84], pe[86], pe[88:90] = 112, 0x02, b"\x0b\x02"
+        players = dict(linux=("rgine-player", elf), macos=("rgine-player", b"synthetic player"),
+                       windows=("rgine-player.exe", bytes(pe)))
+        for target, (name, player) in players.items():
+            with self.subTest(target=target):
+                host = self.root.parent / f"{target}-player"
+                host.mkdir()
+                (host / name).write_bytes(player)
+                (host / "NOTICES.txt").write_text("synthetic export host")
+                def export(limit, output, **options):
+                    manifest.write_text(source + f"\n[budgets.{target}]\nmax_uncompressed_bytes = {limit}\n"
+                                        "\n[budgets.web]\nmax_uncompressed_bytes = 1\n")
+                    return self.invoke("export", "--development", "--target", target, "--host", host,
+                                       "--output", self.root / f".rgine/builds/{output}", **options)
+                actual = export(1_000_000, f"{target}-wide")["uncompressedBytes"]
+                # The revision covers the manifest, so each limit has the same length.
+                files = [path for path in (self.root / f".rgine/builds/{target}-wide").rglob("*") if path.is_file()]
+                self.assertEqual(sum(path.stat().st_size for path in files), actual)
+                exact = export(actual, f"{target}-exact")
+                self.assertEqual((exact["uncompressedBytes"], exact["maxUncompressedBytes"]), (actual, actual))
+                export(actual - 1, f"{target}-over", reject=f"package needs {actual} bytes, limit is {actual - 1}")
+                self.assertFalse((self.root / f".rgine/builds/{target}-over").exists())
+
     def test_m2_5_project_budget_rejects_oversize_before_publication(self):
         self.copy_project("fixtures/contracts")
         manifest = self.root / "game.toml"

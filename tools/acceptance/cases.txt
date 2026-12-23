@@ -55,6 +55,8 @@ migration m2_4_godot_reimport_and_recover
 migration m2_4_unity_text
 migration m2_4_unreal_interchange
 migration m2_4_unreal_binary_reimport
+quick m2_5_native_size_budgets
+quick m2_5_performance_budgets
 web m2_5_project_budget_rejects_oversize_before_publication
 quick m2_7_arcade_progress_upgrade
 quick m2_8_profile_reports_pool_and_frame_coverage

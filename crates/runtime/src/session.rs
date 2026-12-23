@@ -268,6 +268,8 @@ pub struct Session {
     services: crate::services::Services,
     presentation_overflows: u64,
     particle_overflows: u64,
+    #[cfg(not(target_arch = "wasm32"))]
+    particle_timer: Option<Option<std::time::Duration>>,
     overflowed: Vec<crate::Pool>,
     log: ScriptLog,
 }
@@ -388,6 +390,8 @@ impl Session {
             services: crate::services::Services::default(),
             presentation_overflows: 0,
             particle_overflows: 0,
+            #[cfg(not(target_arch = "wasm32"))]
+            particle_timer: None,
             overflowed: Vec::new(),
             log: ScriptLog::default(),
         }
@@ -743,6 +747,13 @@ impl Session {
         self.particle_overflows
     }
 
+    /// Duration of the last particle update since the previous call. The first
+    /// call turns the timer on.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn time_particles(&mut self) -> Option<std::time::Duration> {
+        self.particle_timer.replace(None).flatten()
+    }
+
     pub fn particles(&self) -> impl Iterator<Item = crate::ParticleDraw> {
         self.simulation
             .particles
@@ -1052,7 +1063,13 @@ impl Session {
                         (&scene.particles, &mut self.simulation.particles)
                 {
                     let before = pool.stats().rejected_insertions;
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let started = self.particle_timer.map(|_| std::time::Instant::now());
                     pool.step(config, next.tick, next.seed, &update.emit_particles);
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if let Some(started) = started {
+                        self.particle_timer = Some(Some(started.elapsed()));
+                    }
                     self.particle_overflows = self
                         .particle_overflows
                         .saturating_add(pool.stats().rejected_insertions - before);

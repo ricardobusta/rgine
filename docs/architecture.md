@@ -44,7 +44,7 @@ cases and platform gates.
 | Authoring and editor | Scene JSON, prefabs, registered Rhai and HTML, CLI `plan`/`apply`, and MCP revisioned edit tools | A visual editor should use the same schemas and transaction commands. Pilot workflows will set its scope. |
 | Simulation and physics | `Session::step`, Rhai `update`, `scene.physics`, and CLI `test` or MCP `test_run` | Long-running checkpoint cost, device replay equivalence, and broader collider assets |
 | Input and UI | `input` and `localization` in `game.toml`, replay `Input`, HTML HUD bindings, `crates/runtime/src/input_map.rs` for devices and mappings, and a controls menu in browser and native players | Packaged fonts, and physical touch/controller coverage |
-| 2D and effects | Scene sprite atlas, tilemap, lighting and particles, Rhai tile edits and `emit_particles`, and staged CLI/MCP scene edits | Effect timing and GPU memory budgets, then authored GPU emitters with a portable fallback |
+| 2D and effects | Scene sprite atlas, tilemap, lighting and particles, Rhai tile edits and `emit_particles`, and staged CLI/MCP scene edits | GPU effect timing and memory budgets, then authored GPU emitters with a portable fallback |
 | 3D and animation | Scene cameras and lights, mesh and LOD components, skeleton/clip/skin assets with [clip blending](#clip-selection-and-blending), and `foot_ik` | GPU skinning, scalable visibility and residency, and pilot-driven lighting and post-processing passes |
 | Audio | Manifest `audio_cues`, Rhai `sound` and spatial cue payloads, native PCM mixer and live spatial voice updates | Physical playback and compressed streaming |
 | Content and migration | Explicit manifest assets and leases, CLI `import`/`cook`, and MCP `assets` and `asset_cook` | Broader skeletal and material conversion, additional source adapter coverage, and high-volume cooking |
@@ -690,8 +690,41 @@ and removes temporary staging.
 
 CLI and MCP export results report `uncompressedBytes` and, when configured,
 `maxUncompressedBytes`. The cooked manifest omits the authoring budget.
-Itch.io package limits also apply. Enforcement currently covers the two web
-artifacts.
+Itch.io package limits also apply.
+
+Native exports enforce the same field under `[budgets.linux]`, `macos`,
+`windows`, `ios` and `android`. They count every staged file, including the
+player. Android counts the files before they are packed into the APK.
+
+### Performance budgets
+
+Limit one replay scenario on one desktop system in `game.toml`:
+
+```toml
+[budgets.linux.performance.combat]
+max_update_p95_us = 2000
+max_render_submit_p95_us = 1500
+max_gpu_p95_ms = 8
+max_triangles = 200000
+max_mesh_draw_calls = 300
+max_live_particles = 1024
+max_particle_update_p95_us = 100
+```
+
+Every field is optional, and each applies to the frames measured after the
+warmup. `rgine profile --scenario combat --check` uses the limits of the
+system it runs on. It writes the report and then fails if a limit was missed
+or not measured. Limits on render submission, GPU time, triangles and draw calls
+need `--render` and a graphics adapter, and the GPU limit also needs timestamps.
+
+Without `--check`, and in MCP profiles, the report's `performance` field lists
+each limit with its measurement. `passed` is null when a limit was not measured.
+Times depend on the computer, so set them for one reference computer and use a
+release build of the CLI. Counts of triangles, draw calls and particles are
+the same on every run.
+
+Web, iOS and Android reject performance limits, because `rgine profile` does
+not run there.
 
 ## Project, scenes, and UI
 
@@ -1536,7 +1569,9 @@ Replay and preview snapshots expose `particlePool` counters and
 `particleFirst`, the earliest live particle's sprite, position, size and
 lighting flag, or null for an empty pool. CLI and MCP profiles report
 capacity, final occupancy, peak sampled occupancy and overflows during the
-measured frames. The quick acceptance case checks
+measured frames. `particleUpdateUs` gives the CPU time of the particle step,
+and [performance budgets](#performance-budgets) can limit it and the number of
+live particles. The quick acceptance case checks
 source and web-cooked simulation, including expiration, slot reuse,
 suspension, overflow and seeded motion. The web acceptance case checks
 packaged rendering on both backends. Per-effect profile measurements
