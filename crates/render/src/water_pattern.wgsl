@@ -62,14 +62,30 @@ fn cells(p: vec2<f32>, t: f32) -> f32 {
     return nearest;
 }
 
+// Random values at the corners of each cell, joined by a smooth curve.
+fn smooth_values(p: vec2<f32>) -> f32 {
+    let base = floor(p);
+    let local = p - base;
+    let w = local * local * (3. - 2. * local);
+    let low = mix(cell_hash(base).x, cell_hash(base + vec2<f32>(1., 0.)).x, w.x);
+    let high = mix(cell_hash(base + vec2<f32>(0., 1.)).x, cell_hash(base + 1.).x, w.x);
+    return mix(low, high, w.y);
+}
+
+fn layer(p: vec2<f32>, t: f32, values: bool) -> f32 {
+    if !values { return cells(p, t); }
+    return .125 * smooth_values(p) + .25 * smooth_values(p * .5) + .5 * smooth_values(p * .25);
+}
+
 fn colour(input: Out) -> vec4<f32> {
     let p = patterns[input.pattern];
     let t = scene.fog.z;
     let pixels = p.steps_pixels.y;
     var uv = input.uv;
     if pixels > 0. { uv = floor(uv * pixels) / pixels; }
-    let first = cells((uv + t * p.flow.xy) * p.middle_cells.w, t);
-    let second = cells((uv + t * p.flow.zw) * p.middle_cells.w, t);
+    let values = p.steps_pixels.z > .5;
+    let first = layer((uv + t * p.flow.xy) * p.middle_cells.w, t, values);
+    let second = layer((uv + t * p.flow.zw) * p.middle_cells.w, t, values);
     var band = clamp(pow(max(2. * first - second, 0.), p.high_contrast.w), 0., 1.);
     let steps = p.steps_pixels.x;
     if steps > 0. { band = floor(band * steps) / steps; }

@@ -1,6 +1,6 @@
 //! Unlit, translucent water surfaces drawn after the solid scene.
 use super::{Session, Vec3, Vertex};
-use rgine_runtime::MAX_WATER_PATTERNS;
+use rgine_runtime::{MAX_WATER_PATTERNS, PatternNoise};
 use wgpu::util::DeviceExt;
 
 struct Surface {
@@ -168,7 +168,12 @@ impl PatternedWater {
                 [b[0], b[1], b[2], p.cells],
                 [c[0], c[1], c[2], p.contrast],
                 [ux, uy, vx, vy],
-                [p.steps as f32, p.pixels, 0., 0.],
+                [
+                    p.steps as f32,
+                    p.pixels,
+                    f32::from(p.noise == PatternNoise::Value),
+                    0.,
+                ],
             ];
         }
         queue.write_buffer(&self.patterns, 0, bytemuck::cast_slice(data.as_flattened()));
@@ -317,6 +322,27 @@ front={path="front.rgm"}
             r.abs_diff(137) <= 2 && g.abs_diff(137) <= 2 && b.abs_diff(188) <= 2,
             "{r} {g} {b}"
         );
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires an offscreen graphics adapter"]
+    fn value_noise_is_smooth_and_moves_with_the_flow() -> Result<()> {
+        let draw = |noise: &str, flow: f32| {
+            row(scene(
+                json!([{"id":"pool","position":[0,0,-2],"components":{"asset":"textured","material":"water",
+                "water":{"colors":[[0,0,0],[0.5,0.5,0.5],[1,1,1]],"opacity":1,"size":[4,4],"cells":6,
+                         "noise":noise,"flow":[[flow,0],[0,0]]}}}]),
+            ))
+        };
+        let still = draw("value", 0.)?;
+        let tones: std::collections::BTreeSet<_> = still.iter().collect();
+        assert!(tones.len() > 20, "{} tones", tones.len());
+        // Neighbours stay close where the noise is interpolated.
+        let steepest = still.windows(2).map(|p| p[0][0].abs_diff(p[1][0])).max();
+        assert!(steepest < Some(60), "{steepest:?}");
+        assert_ne!(still, draw("cellular", 0.)?);
+        assert_ne!(still, draw("value", 30.)?);
         Ok(())
     }
 

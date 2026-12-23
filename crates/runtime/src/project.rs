@@ -569,10 +569,21 @@ impl Outline {
     }
 }
 
+/// The noise that shapes a water pattern.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PatternNoise {
+    /// Distance to drifting cell points, like ripples.
+    #[default]
+    Cellular,
+    /// Three octaves of smoothed random values, like a slow boil.
+    Value,
+}
+
 /// Distinct water patterns one scene can use.
 pub const MAX_WATER_PATTERNS: usize = 8;
 
-/// Unlit, translucent water coloured by two drifting layers of cellular noise.
+/// Unlit, translucent water coloured by two drifting layers of noise.
 /// RGM2 coordinates times `size` place the pattern. RGM1 meshes use world X and Z.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -580,10 +591,12 @@ pub struct WaterPattern {
     /// Linear RGB from the darkest band to the brightest.
     pub colors: [[f32; 3]; 3],
     pub opacity: f32,
+    #[serde(default)]
+    pub noise: PatternNoise,
     /// Surface units covered by the 0 to 1 range of the mesh coordinates.
     #[serde(default = "unit_size")]
     pub size: [f32; 2],
-    /// Noise cells per surface unit.
+    /// Noise cells per surface unit. Value noise adds octaves at a half and a quarter of it.
     pub cells: f32,
     /// Drift of each noise layer in surface units per second.
     #[serde(default)]
