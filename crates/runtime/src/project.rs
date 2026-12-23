@@ -220,6 +220,10 @@ pub struct Scene {
     /// Top and horizon sky colours in linear RGB.
     #[serde(default)]
     pub sky: Option<[[f32; 3]; 2]>,
+    /// PNG panorama drawn in place of the sky gradient, which still colours
+    /// fog and reflections.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky_image: Option<String>,
     /// Optional atmospheric scattering and drifting cloud layer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub atmosphere: Option<Atmosphere>,
@@ -1066,13 +1070,25 @@ impl Project {
             }
             let light = &scene.lighting;
             ensure!(
-                light.local_lights.len() <= crate::MAX_LOCAL_LIGHTS,
-                "{path}: expected up to eight local lights"
+                light.local_lights.len() <= 4 * crate::MAX_LOCAL_LIGHTS
+                    && light
+                        .local_lights
+                        .iter()
+                        .filter(|l| l.entity().is_none())
+                        .count()
+                        <= crate::MAX_LOCAL_LIGHTS,
+                "{path}: expected up to eight local lights, or 32 when the others name an entity"
             );
             for (index, light) in light.local_lights.iter().enumerate() {
                 light
                     .validate()
                     .with_context(|| format!("{path}: local light {index}"))?;
+                if let Some(id) = light.entity() {
+                    ensure!(
+                        scene.entities.iter().any(|e| e.id == id),
+                        "{path}: local light {index} names missing entity {id}"
+                    );
+                }
             }
             ensure!(
                 light
@@ -1110,6 +1126,16 @@ impl Project {
                     sky.iter().flatten().all(|v| (0.0..=1.0).contains(v)),
                     "{path}: sky RGB values must be in [0,1]"
                 );
+            }
+            if let Some(id) = &scene.sky_image {
+                let asset = manifest.assets.get(id);
+                ensure!(
+                    scene.sky.is_some() && asset.is_some_and(|a| a.path.ends_with(".png")),
+                    "{path}: sky_image requires a sky and names a PNG asset"
+                );
+                if !scene.required.contains(id) {
+                    scene.required.push(id.clone());
+                }
             }
             if let Some(atmosphere) = scene.atmosphere {
                 ensure!(

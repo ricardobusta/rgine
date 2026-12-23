@@ -657,7 +657,7 @@ Known gaps, tracked in [M2.35](checklist.md#milestone-2--complete-the-production
 
 In version 1 a child stores a local translation. Loading resolves the parent chain into world positions once, including forward references. The renderer, collision checks, camera targeting and script target data use those world positions. The authored JSON remains local. Static anchors can nest, and a movable visual can be a leaf. Poses supplied by scripts are absolute. Movable parents, cycles and missing parents fail validation. Inherited rotation, scale and animation are future work.
 
-The scene's top-level `ambient` sets the linear RGB background. Optional `lighting` controls the 3D geometry pass. By default the renderer multiplies vertex colour by ambient plus directional diffuse light, using two-sided flat face normals. RGB components are in [0,1]. The nonzero direction points toward the light in world space. The default ambient multiplier is white and sunlight is black. Optional `sky` sets the top and horizon linear RGB colours for a view-dependent gradient with a directional sun highlight. Without it the renderer skips the sky pass, clears the main view to the background colour and uses that colour for the water's environment. Optional `fog` gives start and end distances in world units. Geometry blends toward the horizon colour as it reaches the fog end distance. Sprites and HTML are unaffected.
+The scene's top-level `ambient` sets the linear RGB background. Optional `lighting` controls the 3D geometry pass. By default the renderer multiplies vertex colour by ambient plus directional diffuse light, using two-sided flat face normals. RGB components are in [0,1]. The nonzero direction points toward the light in world space. The default ambient multiplier is white and sunlight is black. Optional `sky` sets the top and horizon linear RGB colours for a view-dependent gradient with a directional sun highlight. Without it the renderer skips the sky pass, clears the main view to the background colour and uses that colour for the water's environment. Set `sky_image` to a PNG asset with an equirectangular panorama to draw it in place of the gradient and sun highlight. Its centre faces -z and its right half turns toward +x. The scene still needs `sky`, which colours fog and reflections. An image larger than the device's texture limit falls back to the gradient, so keep it within 2048 pixels per side for WebGL2. Optional `fog` gives start and end distances in world units. Geometry blends toward the horizon colour as it reaches the fog end distance. Sprites and HTML are unaffected.
 
 The [meadow scene](../samples/gallery/game/verdant-walk/scenes/meadow.json) enables three independent lighting features.
 
@@ -1160,6 +1160,9 @@ has full strength and intensity tapers to zero at the outer angle.
 Colors are linear RGB. Intensity defaults to 1 and accepts values from
 0 to 32. The falloff is zero beyond the range in world units. These lights
 affect diffuse and PBR geometry in the main and planar reflection passes.
+Set `entity` to an entity ID to switch the light off while that entity is
+hidden. A scene can list up to 32 lights when all but eight name an entity.
+The first eight that are on light the scene.
 Use `set_lighting` in an MCP edit batch to author them. Local shadows and
 direct lighting on water remain open.
 

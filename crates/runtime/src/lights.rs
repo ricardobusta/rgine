@@ -89,6 +89,9 @@ pub enum LocalLight {
         range: f32,
         #[serde(default = "default_intensity")]
         intensity: f32,
+        /// The light is off while this entity is hidden.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        entity: Option<String>,
     },
     Spot {
         position: [f32; 3],
@@ -99,6 +102,9 @@ pub enum LocalLight {
         direction: [f32; 3],
         inner_angle: f32,
         outer_angle: f32,
+        /// The light is off while this entity is hidden.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        entity: Option<String>,
     },
 }
 
@@ -107,6 +113,12 @@ fn default_intensity() -> f32 {
 }
 
 impl LocalLight {
+    /// The entity whose visibility switches this light.
+    pub fn entity(&self) -> Option<&str> {
+        let (Self::Point { entity, .. } | Self::Spot { entity, .. }) = self;
+        entity.as_deref()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         let (position, color, range, intensity) = match self {
             Self::Point {
@@ -114,6 +126,7 @@ impl LocalLight {
                 color,
                 range,
                 intensity,
+                ..
             } => (position, color, range, intensity),
             Self::Spot {
                 position,
@@ -123,6 +136,7 @@ impl LocalLight {
                 direction,
                 inner_angle,
                 outer_angle,
+                ..
             } => {
                 ensure!(
                     Vec3::from_array(*direction).try_normalize().is_some(),

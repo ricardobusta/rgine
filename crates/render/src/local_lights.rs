@@ -25,16 +25,22 @@ impl LocalLights {
         Self { buffer, bindings }
     }
 
-    pub(super) fn update(&self, queue: &wgpu::Queue, lights: &[LocalLight]) {
+    pub(super) fn update(&self, queue: &wgpu::Queue, lights: &[LocalLight], hidden: &[String]) {
         let mut data = [[0.; 4]; 1 + 4 * MAX_LOCAL_LIGHTS];
         let mut count = 0;
-        for light in lights {
-            let (position, color, range, intensity, direction, limits) = match *light {
+        let on = |light: &&LocalLight| {
+            light
+                .entity()
+                .is_none_or(|id| !hidden.iter().any(|h| h == id))
+        };
+        for light in lights.iter().filter(on) {
+            let (position, color, range, intensity, direction, limits) = match light.clone() {
                 LocalLight::Point {
                     position,
                     color,
                     range,
                     intensity,
+                    ..
                 } => (position, color, range, intensity, Vec3::ZERO, [0.; 4]),
                 LocalLight::Spot {
                     position,
@@ -44,6 +50,7 @@ impl LocalLights {
                     direction,
                     inner_angle,
                     outer_angle,
+                    ..
                 } => (
                     position,
                     color,
@@ -60,6 +67,9 @@ impl LocalLights {
             };
             if intensity == 0. || color == [0.; 3] {
                 continue;
+            }
+            if count == MAX_LOCAL_LIGHTS {
+                break;
             }
             let index = 1 + count * 4;
             data[index] = Vec3::from_array(position).extend(range.recip()).to_array();
@@ -86,11 +96,16 @@ mod tests {
     use std::io::Cursor;
 
     fn pixel(lights: Value, x: usize, pbr: bool) -> Result<[u8; 4]> {
+        pixel_with("fn update(s,e) { #{state:s} }", lights, x, pbr)
+    }
+
+    fn pixel_with(script: &str, lights: Value, x: usize, pbr: bool) -> Result<[u8; 4]> {
         let scene = json!({
             "version":1, "id":"room", "script":"room.rhai", "fixed_camera":true,
             "entities":[{"id":"wall", "position":[0., 0.55, -5.],
                 "components":{"bounds":[20., 20., 0.2], "color":[255,255,255],
-                    "pbr":pbr.then(|| json!({"roughness":0.5}))}}],
+                    "pbr":pbr.then(|| json!({"roughness":0.5}))}},
+                {"id":"lamp", "position":[0., 0., 50.], "movable":false}],
             "lighting":{"ambient":[0.,0.,0.], "local_lights":lights}
         });
         let mut game = Session::start(
@@ -106,7 +121,7 @@ room="room.json"
 "#
                     .to_vec(),
                     "room.json" => serde_json::to_vec(&scene)?,
-                    "room.rhai" => b"fn update(s,e) { #{state:s} }".to_vec(),
+                    "room.rhai" => script.as_bytes().to_vec(),
                     _ => anyhow::bail!("unexpected fixture file"),
                 })
             })?,
@@ -126,6 +141,23 @@ room="room.json"
         reader.next_frame(&mut pixels)?;
         let start = (60 * 160 + x) * 4;
         Ok(pixels[start..start + 4].try_into()?)
+    }
+
+    #[test]
+    #[ignore = "requires an offscreen graphics adapter"]
+    fn a_light_follows_its_entity_and_leaves_its_slot() -> Result<()> {
+        // The nine lamp lights fill all eight slots until the lamp hides.
+        let mut lights = vec![
+            json!({"kind":"point","position":[0.,0.55,-3.],"color":[1.,0.,0.],"range":5.,"entity":"lamp"});
+            9
+        ];
+        lights.push(json!({"kind":"point","position":[0.,0.55,-3.],"color":[0.,0.,1.],"range":5.}));
+        let on = pixel(json!(lights), 80, false)?;
+        assert!(on[0] > 100 && on[2] == 0, "{on:?}");
+        let script = "fn update(s,e) { #{state:#{hidden:#{lamp:true}}} }";
+        let off = pixel_with(script, json!(lights), 80, false)?;
+        assert!(off[0] == 0 && off[2] > 100, "{off:?}");
+        Ok(())
     }
 
     #[test]

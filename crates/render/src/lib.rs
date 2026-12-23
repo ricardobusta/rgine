@@ -50,6 +50,7 @@ mod reflection;
 ))]
 mod safe_area;
 mod shadow;
+mod sky_image;
 mod sprites;
 pub mod ui_html;
 mod ui_image;
@@ -286,6 +287,7 @@ struct Renderer {
     material: MaterialTexture,
     local_lights: local_lights::LocalLights,
     sky_pipeline: wgpu::RenderPipeline,
+    sky_image: Option<sky_image::SkyImage>,
     water_pipeline: wgpu::RenderPipeline,
     camera: wgpu::Buffer,
     sky_bind_group: wgpu::BindGroup,
@@ -567,6 +569,7 @@ impl Renderer {
             material,
             local_lights,
             sky_pipeline,
+            sky_image: None,
             water_pipeline,
             camera,
             sky_bind_group,
@@ -771,7 +774,13 @@ impl Renderer {
         let hidden: Vec<_> = scene
             .entities
             .iter()
-            .filter(|e| !e.movable && !frame.entity_active(&e.id))
+            .filter(|e| {
+                let lit = || {
+                    let mut lights = scene.lighting.local_lights.iter();
+                    lights.any(|light| light.entity() == Some(e.id.as_str()))
+                };
+                !frame.entity_active(&e.id) && (!e.movable || lit())
+            })
             .map(|e| e.id.clone())
             .collect();
         if scene.id != self.scene || self.hidden != hidden || self.revision != game.project.revision
@@ -793,6 +802,20 @@ impl Renderer {
                     scene.material_filter,
                 );
                 self.reflection = None;
+                let limit = self.device.limits().max_texture_dimension_2d;
+                let panorama = scene.sky_image.as_ref();
+                self.sky_image = panorama
+                    .and_then(|id| game.assets.image(id))
+                    .filter(|image| image.width.max(image.height) <= limit)
+                    .map(|image| {
+                        sky_image::SkyImage::new(
+                            &self.device,
+                            &self.queue,
+                            self.format,
+                            &self.camera,
+                            image,
+                        )
+                    });
             }
             let mut vertices = Vec::new();
             let mut water_vertices = Vec::new();
@@ -954,7 +977,7 @@ impl Renderer {
                 ));
             }
             self.local_lights
-                .update(&self.queue, &scene.lighting.local_lights);
+                .update(&self.queue, &scene.lighting.local_lights, &hidden);
             self.prepare_shadows(&scene.lighting);
             self.scene = scene.id.clone();
             self.revision.clone_from(&game.project.revision);
@@ -1129,8 +1152,12 @@ impl Renderer {
                 depth_stencil_attachment: None,
                 ..Default::default()
             });
-            pass.set_pipeline(&self.sky_pipeline);
-            pass.set_bind_group(0, &self.sky_bind_group, &[]);
+            if let Some(panorama) = &self.sky_image {
+                panorama.bind(&mut pass);
+            } else {
+                pass.set_pipeline(&self.sky_pipeline);
+                pass.set_bind_group(0, &self.sky_bind_group, &[]);
+            }
             pass.draw(0..3, 0..1);
         }
         {
