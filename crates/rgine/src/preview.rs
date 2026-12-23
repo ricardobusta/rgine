@@ -32,6 +32,21 @@ struct Preview {
     error: Option<String>,
 }
 
+fn player_project(project: &Project) -> Result<Project> {
+    let (mut manifest, mut sources) = if project.manifest.model_import.is_some() {
+        project.cook()?
+    } else {
+        (project.manifest.clone(), project.sources.clone())
+    };
+    crate::cook::pack_shaders(project, &mut manifest, &mut sources);
+    let game = toml::to_string(&manifest)?.into_bytes();
+    sources.insert("game.toml".into(), game.into());
+    Project::read_cached(Some(project), |name| {
+        let source = sources.get(name).cloned();
+        source.context("missing generated preview asset")
+    })
+}
+
 impl Preview {
     fn refresh(&mut self, workspace: &Workspace) {
         if !self.watched.is_empty()
@@ -83,27 +98,14 @@ impl Preview {
             return;
         }
         // The watch list retains the authoring inputs. The browser receives
-        // only the compiled model and the runtime inventory.
-        let player_project = if project.manifest.model_import.is_some() {
-            let runtime = project.cook().and_then(|(_, sources)| {
-                Project::read_cached(None, |name| {
-                    sources
-                        .get(name)
-                        .cloned()
-                        .context("missing generated preview asset")
-                })
-            });
-            match runtime {
-                Ok(runtime) => Some(runtime),
-                Err(error) => {
-                    self.error = Some(format!("{error:#}"));
-                    return;
-                }
+        // only compiled models, the shaders its scenes use and the runtime inventory.
+        let player = match player_project(&project) {
+            Ok(player) => player,
+            Err(error) => {
+                self.error = Some(format!("{error:#}"));
+                return;
             }
-        } else {
-            None
         };
-        let player = player_project.as_ref().unwrap_or(&project);
         let mut blobs = BTreeMap::new();
         let mut files = BTreeMap::new();
         for (name, bytes) in &player.sources {

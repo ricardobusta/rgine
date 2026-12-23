@@ -11,7 +11,12 @@ pub struct ViewEffect {
 }
 
 impl ViewEffect {
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, size: wgpu::Extent3d) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        shader: &wgpu::ShaderModule,
+        size: wgpu::Extent3d,
+    ) -> Self {
         let texture = |label, format| {
             device
                 .create_texture(&wgpu::TextureDescriptor {
@@ -95,10 +100,6 @@ impl ViewEffect {
                 },
             ],
         });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("view effect"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("view_effect.wgsl").into()),
-        });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("view effect"),
             bind_group_layouts: &[&layout],
@@ -108,7 +109,7 @@ impl ViewEffect {
             label: Some("view effect"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("vertex"),
                 compilation_options: Default::default(),
                 buffers: &[],
@@ -117,7 +118,7 @@ impl ViewEffect {
             depth_stencil: None,
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("fragment"),
                 compilation_options: Default::default(),
                 targets: &[Some(format.into())],

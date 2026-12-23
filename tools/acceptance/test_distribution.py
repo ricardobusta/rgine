@@ -369,6 +369,7 @@ harden = true
             packaged = self.root.parent / "replay"
             packaged.mkdir()
             for path, digest in index["files"].items():
+                (packaged / path).parent.mkdir(parents=True, exist_ok=True)
                 (packaged / path).write_bytes(archive.read(digest))
             self.assertNotIn(marker, (packaged / script.name).read_bytes())
             self.assertTrue(all(marker not in archive.read(name) for name in archive.namelist()))
@@ -571,6 +572,59 @@ greeting = "Pret"
         self.invoke("export", "--development", "--output", output)
         subprocess.run(["node", "tools/test-canvas-hud.mjs", output, "--pixel-grid"], cwd=ROOT,
                        check=True, timeout=90)
+
+    def packed_shaders(self):
+        report = self.invoke("cook", "--target", "web")
+        index = json.loads(Path(report["index"]).read_text())
+        prefix = "rgine/shaders/"
+        return {name.removeprefix(prefix).removesuffix(".wgsl")
+                for name in index["files"] if name.startswith(prefix)}
+
+    def pixel_game(self):
+        self.scene.update(fixed_camera=True, sky=[[0, 0, 1], [0, 0, 0]],
+            view_style=dict(kind="pixel", width=64, height=64, lock="fit"),
+            cameras=[dict(id="board", main=True, world=False)],
+            entities=[dict(id="block", position=[0, 0, -4], components=dict(
+                bounds=[1, 1, 1], color=[1, 0, 0]))])
+
+    def test_m2_34_package_shaders_follow_scenes(self):
+        self.pixel_game()
+        self.write()
+        self.assertEqual(self.packed_shaders(), set())
+        # The same content needs its shaders once a camera shows the world.
+        self.scene["cameras"].append(dict(id="world", view_style=dict(kind="realistic")))
+        self.write()
+        self.assertEqual(self.packed_shaders(), {"solid", "outline", "sky"})
+        # An authored list cannot add or replace a shader.
+        self.scene["cameras"].pop()
+        self.manifest = self.manifest.replace("[scenes]", 'shaders = ["solid"]\n[scenes]', 1)
+        authored = self.root / "rgine/shaders/solid.wgsl"
+        authored.parent.mkdir(parents=True)
+        authored.write_text("not a shader")
+        self.write()
+        self.assertEqual(self.packed_shaders(), set())
+
+    def test_m2_34_pixel_package_has_no_realistic_shaders(self):
+        # The longest line found in only one shader identifies it in a package file.
+        names = ["solid", "outline", "shadow", "atmosphere", "water", "water_pattern", "sky", "sky_image",
+                 "view_effect"]
+        sources = {name: set((ROOT / f"crates/render/src/{name}.wgsl").read_bytes().splitlines())
+                   for name in names}
+        lines = {name: max(sources[name].difference(*(sources[n] for n in names if n != name)), key=len)
+                 for name in names}
+
+        def found(output):
+            self.write()
+            self.invoke("export", "--development", "--output", output)
+            files = [path.read_bytes() for path in output.rglob("*") if path.is_file()]
+            self.assertTrue(any(data.startswith(b"\0asm") and len(data) > 1000000 for data in files))
+            return {name for name, line in lines.items() if any(line in data for data in files)}
+
+        self.pixel_game()
+        self.assertEqual(found(self.root.parent / "pixel"), set())
+        self.scene["cameras"].append(dict(id="world", view_style=dict(kind="realistic")))
+        self.assertEqual(found(self.root.parent / "mixed"),
+                         {"solid", "outline", "shadow", "atmosphere", "sky"})
 
     def test_m1_3_gpu_texture_and_portable_fallback(self):
         # The same PNG must remain playable on a host without compressed texture support.

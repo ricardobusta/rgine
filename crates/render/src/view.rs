@@ -9,10 +9,11 @@ type Uniforms = [[f32; 4]; 12];
 
 pub(super) struct View {
     camera: wgpu::Buffer,
-    material: wgpu::BindGroup,
-    sky: wgpu::BindGroup,
-    water: wgpu::BindGroup,
-    patterned_water: wgpu::BindGroup,
+    // Bindings exist for the pipelines that the scene uses.
+    material: Option<wgpu::BindGroup>,
+    sky: Option<wgpu::BindGroup>,
+    water: Option<wgpu::BindGroup>,
+    patterned_water: Option<wgpu::BindGroup>,
     depth: Option<(wgpu::Extent3d, wgpu::TextureView)>,
     /// The image to compose. A camera that fills the output draws straight to it.
     target: Option<Target>,
@@ -100,23 +101,25 @@ impl View {
             let material = &renderer.material;
             MaterialTexture::bindings(device, pipeline, &camera, &material.view, &material.sampler)
         };
-        let sky = renderer.sky_image.as_ref().map_or_else(
-            || {
+        let sky = if let Some(image) = &renderer.sky_image {
+            Some(image.bindings(device, &camera))
+        } else {
+            renderer.sky.as_ref().map(|pipeline| {
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("sky uniforms"),
-                    layout: &renderer.sky_pipeline.get_bind_group_layout(0),
+                    layout: &pipeline.get_bind_group_layout(0),
                     entries: &[wgpu::BindGroupEntry {
                         binding: 0,
                         resource: camera.as_entire_binding(),
                     }],
                 })
-            },
-            |image| image.bindings(device, &camera),
-        );
+            })
+        };
+        let patterned_water = renderer.patterned_water.as_ref();
         Self {
-            material: textured(&renderer.pipeline),
-            water: textured(&renderer.water_pipeline),
-            patterned_water: renderer.patterned_water.bindings(device, &camera),
+            material: renderer.solid.as_ref().map(|s| textured(&s.pipeline)),
+            water: renderer.water.as_ref().map(textured),
+            patterned_water: patterned_water.map(|water| water.bindings(device, &camera)),
             sky,
             camera,
             depth: None,
@@ -333,9 +336,12 @@ impl View {
                 .as_ref()
                 .is_none_or(|effect| effect.size != size)
             {
+                let project = &game.project;
+                let shader = shaders::module(&renderer.device, project, shaders::VIEW_EFFECT)?;
                 self.effect = Some(view_effect::ViewEffect::new(
                     &renderer.device,
                     renderer.format,
+                    &shader,
                     size,
                 ));
             }
@@ -429,8 +435,8 @@ impl Renderer {
         if self.compositor.is_none() && !scene.views.iter().all(direct) {
             self.compositor = Some(Compositor::new(&self.device, self.format));
         }
-        if self.outliner.is_none() && !game.frame.highlight.is_empty() {
-            self.outliner = Some(outline::Outliner::new(self));
+        if !game.frame.highlight.is_empty() {
+            self.prepare_outliner(&game.project, scene)?;
         }
         let mut shots = Vec::with_capacity(views.len());
         self.instance_upload_bytes = 0;
@@ -497,14 +503,22 @@ impl Renderer {
         let sprites = self.sprites.as_ref().filter(|_| camera.main);
         let size = view.depth.as_ref().expect("prepared camera").0;
         let plane = self.reflection_plane(scene).filter(|_| camera.world);
-        if let Some(y) = plane {
+        let solid = self.solid.as_ref().zip(self.shadows.solid.as_ref());
+        let water = self.water.as_ref().zip(self.shadows.water.as_ref());
+        if let (Some(y), Some((solid, shadows)), Some((water, _))) = (plane, solid, water) {
             let half = wgpu::Extent3d {
                 width: size.width.div_ceil(2),
                 height: size.height.div_ceil(2),
                 depth_or_array_layers: 1,
             };
             if view.reflection.as_ref().is_none_or(|r| r.size != half) {
-                view.reflection = Some(Reflection::new(self, &view.camera, half));
+                view.reflection = Some(Reflection::new(
+                    self,
+                    &solid.pipeline,
+                    water,
+                    &view.camera,
+                    half,
+                ));
             }
             let r = view.reflection.as_ref().expect("reflection");
             let mirror = Mat4::from_translation(Vec3::Y * (2. * y))
@@ -532,9 +546,9 @@ impl Renderer {
                 }),
                 ..Default::default()
             });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(1, &self.shadows.solid, &[]);
-            pass.set_bind_group(2, &self.local_lights.bindings, &[]);
+            pass.set_pipeline(&solid.pipeline);
+            pass.set_bind_group(1, shadows, &[]);
+            pass.set_bind_group(2, &solid.local_lights.bindings, &[]);
             submitted += self.geometry(&mut pass, view, &r.geometry).vertices;
         }
 
@@ -567,11 +581,12 @@ impl Renderer {
                 depth_stencil_attachment: None,
                 ..Default::default()
             });
+            let bindings = view.sky.as_ref().expect("prepared sky");
             if let Some(panorama) = &self.sky_image {
-                panorama.bind(&mut pass, &view.sky);
+                panorama.bind(&mut pass, bindings);
             } else {
-                pass.set_pipeline(&self.sky_pipeline);
-                pass.set_bind_group(0, &view.sky, &[]);
+                pass.set_pipeline(self.sky.as_ref().expect("prepared sky"));
+                pass.set_bind_group(0, bindings, &[]);
             }
             pass.draw(0..3, 0..1);
             background = wgpu::LoadOp::Load;
@@ -595,24 +610,33 @@ impl Renderer {
                 ..Default::default()
             });
             if camera.world {
-                pass.set_pipeline(&self.pipeline);
-                pass.set_bind_group(1, &self.shadows.solid, &[]);
-                pass.set_bind_group(2, &self.local_lights.bindings, &[]);
-                let stats = self.geometry(&mut pass, view, &view.material);
-                submitted += stats.vertices;
-                self.mesh_draw_calls += stats.draws;
-                self.mesh_instances += stats.instances;
-                if let Some(water) = &self.water_vertices {
-                    pass.set_pipeline(&self.water_pipeline);
-                    pass.set_bind_group(1, &self.shadows.water, &[]);
-                    let surface = view.reflection.as_ref().map_or(&view.water, |r| &r.water);
-                    pass.set_bind_group(0, surface, &[]);
-                    pass.set_vertex_buffer(0, water.slice(..));
-                    pass.draw(0..self.water_count, 0..1);
+                if let (Some((solid, shadows)), Some(material)) = (solid, &view.material) {
+                    pass.set_pipeline(&solid.pipeline);
+                    pass.set_bind_group(1, shadows, &[]);
+                    pass.set_bind_group(2, &solid.local_lights.bindings, &[]);
+                    let stats = self.geometry(&mut pass, view, material);
+                    submitted += stats.vertices;
+                    self.mesh_draw_calls += stats.draws;
+                    self.mesh_instances += stats.instances;
                 }
-                self.patterned_water
-                    .draw(&mut pass, &view.patterned_water, shot.eye);
-                submitted += self.water_count + self.patterned_water.count();
+                let reflected = view.reflection.as_ref().map(|r| &r.water);
+                let surface = reflected.or(view.water.as_ref());
+                if let (Some(vertices), Some((water, shadows)), Some(surface)) =
+                    (&self.water_vertices, water, surface)
+                {
+                    pass.set_pipeline(water);
+                    pass.set_bind_group(1, shadows, &[]);
+                    pass.set_bind_group(0, surface, &[]);
+                    pass.set_vertex_buffer(0, vertices.slice(..));
+                    pass.draw(0..self.water_count, 0..1);
+                    submitted += self.water_count;
+                }
+                if let (Some(water), Some(bindings)) =
+                    (&self.patterned_water, &view.patterned_water)
+                {
+                    water.draw(&mut pass, bindings, shot.eye);
+                    submitted += water.count();
+                }
             }
             if let Some(batch) = sprites {
                 batch.draw(&mut pass);
@@ -813,6 +837,34 @@ atlas={path="atlas.png"}
             assert_eq!(measure(&game)?, mixed);
             go(&mut game, "b")?;
             assert_eq!(measure(&game)?, full);
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires an offscreen graphics adapter"]
+    fn a_scene_creates_only_the_pipelines_it_draws_with() -> Result<()> {
+        let mut game = start(json!([
+            {"id":"main","world":false,"view_style":grid(80, 60)},
+        ]))?;
+        let mut target = Offscreen::with_size(1, SIZE)?;
+        let mut created = |game: &Session| -> Result<_> {
+            target.draw(game, None)?;
+            let renderer = &target.renderer;
+            Ok((
+                renderer.solid.is_some(),
+                renderer.sky.is_some(),
+                renderer.water.is_some() || renderer.patterned_water.is_some(),
+            ))
+        };
+        assert_eq!(created(&game)?, (false, false, false));
+        // Scene `b` has a sky and a wall. Its pipelines stay for the next visit.
+        for scene in ["b", "a"] {
+            game.step(&Input {
+                actions: vec![scene.into()],
+                ..Default::default()
+            })?;
+            assert_eq!(created(&game)?, (true, true, false));
         }
         Ok(())
     }

@@ -19,16 +19,16 @@ pub struct PatternedWater {
 type Pattern = [[f32; 4]; 5];
 
 impl PatternedWater {
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("water pattern"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("water_pattern.wgsl").into()),
-        });
+    pub fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        shader: &wgpu::ShaderModule,
+    ) -> Self {
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("patterned water"),
             layout: None,
             vertex: wgpu::VertexState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("vertex"),
                 compilation_options: Default::default(),
                 buffers: &[wgpu::VertexBufferLayout {
@@ -47,7 +47,7 @@ impl PatternedWater {
             }),
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
-                module: &shader,
+                module: shader,
                 entry_point: Some(if format.is_srgb() {
                     "fragment"
                 } else {

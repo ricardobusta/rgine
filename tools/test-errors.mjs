@@ -177,9 +177,13 @@ async function exercise(context, profile, mode) {
     await page.locator("#asset-transfer button", {hasText:"Cancel"}).click();
     await progress();
 
-    // This size makes WebGL panic in Rust. WebGPU reports it from the device.
+    // This size makes WebGL panic in Rust. A WebGPU device reports its own command.
     // Either way the message survives and continuing is not offered.
-    await page.evaluate(() => { document.querySelector("canvas").width = 1 << 20; });
+    await page.evaluate(() => {
+        const size = 1 << 20;
+        if (window.rgineDevice) window.rgineDevice.createTexture({size:[size, 1], format:"rgba8unorm", usage:16});
+        else document.querySelector("canvas").width = size;
+    });
     await panel.waitFor();
     text = await details();
     assert.match(text, await page.evaluate(() => !!window.rgineDevice)

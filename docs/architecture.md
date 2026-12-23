@@ -595,7 +595,7 @@ Request device limits from the selected tier. A project declares its minimum tie
 
 ### View styles
 
-Status **Partly implemented** · One game must be able to mix pixel-perfect and realistic scenes, which is a developer [requirement](design.md#requirements). Setting the style on each camera is our design decision and can change. Styles, several cameras and composition work. Loading pipelines on demand and leaving realistic shaders out of a package are open in [M2.34](checklist.md).
+Status **Partly implemented** · One game must be able to mix pixel-perfect and realistic scenes, which is a developer [requirement](design.md#requirements). Setting the style on each camera is our design decision and can change. Styles, several cameras, composition, pipelines on demand and packaging work. Runs on Metal, Windows, mobile and a WebGPU device with a GPU are open in [M2.34](checklist.md).
 
 | Style | Rendering |
 | --- | --- |
@@ -628,8 +628,8 @@ A script moves the other cameras with `cameras: #{backdrop: [x, y, z, yaw, pitch
 
 - **Why the camera.** It owns what the style changes: projection, target resolution, scaling and passes. A scene-only setting could not show a pixel-art minimap or a 3D backdrop behind pixel art. A per-material setting is too fine, because the grid applies to a whole view.
 - **Composition.** Cameras draw in list order, each over the ones before, and the HUD draws last. Adding a camera does not change the pixels rendered by another one.
-- **Resources.** Each camera has its own colour, depth and reflection targets. They are created with the scene and released when it ends. `gpuTargetBytes` in the browser's resource counters is their total. Shadow maps belong to the scene and are drawn once for all cameras. Every extra camera that draws the world submits its geometry again. Pipelines are still created for every style at startup.
-- **Packaging.** The cook step should include only the styles used by the shipped scenes. Today the prebuilt player contains the shaders of both, so a game with only pixel-perfect views still ships the realistic ones.
+- **Resources.** Each camera has its own colour, depth and reflection targets. They are created with the scene and released when it ends. `gpuTargetBytes` in the browser's resource counters is their total. Shadow maps belong to the scene and are drawn once for all cameras. Every extra camera that draws the world submits its geometry again. The pipelines for solid geometry, water and the sky are created when a scene first draws with them. They then stay, so a later visit does not compile them again. Sprites and composition always have theirs.
+- **Packaging.** The prebuilt player contains only the shaders for sprites, composition and the HUD. The cook step adds those for solid geometry, outlines, water, the sky and view effects as data files, when a camera of a shipped scene draws with them. The choice follows the content, because both styles share the geometry shader: a pixel-perfect game made of sprites ships none of them. One with 3D models ships `solid` and `outline`, because any script can highlight an entity. The command line tools contain them all, to draw projects that are not cooked.
 - **Tiers.** A [rendering tier](#rendering-tiers) describes what a device or build can do. The view style describes what the author wants. On a weaker target a realistic view uses fallbacks within its own style and never becomes pixel art. A pixel-perfect view looks the same on every tier.
 
 [Two Views](../samples/gallery/game/two-views/README.md) shows a pixel-perfect map over a realistic scene, and pixel sprites over a realistic backdrop.

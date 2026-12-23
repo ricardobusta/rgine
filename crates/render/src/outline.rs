@@ -168,13 +168,17 @@ impl Highlight {
 }
 
 impl Outliner {
-    pub fn new(renderer: &Renderer) -> Self {
-        let device = &renderer.device;
+    pub fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        solid: &wgpu::ShaderModule,
+        shader: &wgpu::ShaderModule,
+    ) -> Self {
         let geometry = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("outline mask"),
             layout: None,
             vertex: wgpu::VertexState {
-                module: &renderer.solid_shader,
+                module: solid,
                 entry_point: Some("vertex"),
                 compilation_options: Default::default(),
                 buffers: &geometry_layout(),
@@ -196,7 +200,7 @@ impl Outliner {
                 },
             }),
             fragment: Some(wgpu::FragmentState {
-                module: &renderer.solid_shader,
+                module: solid,
                 entry_point: Some("mask_fragment"),
                 compilation_options: Default::default(),
                 targets: &[Some(MASK.into())],
@@ -227,10 +231,6 @@ impl Outliner {
                 },
             ],
         });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("outline"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("outline.wgsl").into()),
-        });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("outline"),
             bind_group_layouts: &[&layout],
@@ -241,7 +241,7 @@ impl Outliner {
                 label: Some(entry_point),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
-                    module: &shader,
+                    module: shader,
                     entry_point: Some("vertex"),
                     compilation_options: Default::default(),
                     buffers: &[],
@@ -250,7 +250,7 @@ impl Outliner {
                 depth_stencil: None,
                 multisample: Default::default(),
                 fragment: Some(wgpu::FragmentState {
-                    module: &shader,
+                    module: shader,
                     entry_point: Some(entry_point),
                     compilation_options: Default::default(),
                     targets: &[Some(target)],
@@ -265,7 +265,7 @@ impl Outliner {
             compose: fullscreen(
                 "compose",
                 wgpu::ColorTargetState {
-                    format: renderer.format,
+                    format,
                     blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 },

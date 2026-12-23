@@ -48,6 +48,14 @@ pub struct Manifest {
     pub allow_overflow: BTreeSet<crate::Pool>,
     #[serde(default)]
     pub tests: BTreeMap<String, String>,
+    /// Engine shaders in a cooked package. The cook step writes this list.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    #[schemars(skip)]
+    pub shaders: BTreeSet<String>,
+}
+
+fn shader_path(name: &str) -> String {
+    format!("rgine/shaders/{name}.wgsl")
 }
 
 /// Game-owned UI message catalogs. The fallback catalog supplies keys omitted
@@ -950,11 +958,31 @@ impl Project {
         Ok(bytes)
     }
 
+    /// An engine shader that the cook step packed with the game.
+    pub fn shader(&self, name: &str) -> Option<&str> {
+        let source = self.sources.get(&shader_path(name))?;
+        std::str::from_utf8(source).ok()
+    }
+
+    /// Replace the engine shaders in the output of `cook`.
+    pub fn pack_shaders<'a>(
+        manifest: &mut Manifest,
+        sources: &mut Sources,
+        shaders: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) {
+        manifest.shaders.clear();
+        for (name, source) in shaders {
+            manifest.shaders.insert(name.to_owned());
+            sources.insert(shader_path(name), source.as_bytes().into());
+        }
+    }
+
     pub fn stream_plan(&self) -> Result<Value> {
         let mut start = BTreeSet::from(["game.toml".to_owned()]);
         start.extend(self.manifest.scenes.values().cloned());
         start.extend(self.manifest.prefabs.values().cloned());
         start.extend(self.manifest.tests.values().cloned());
+        start.extend(self.manifest.shaders.iter().map(|name| shader_path(name)));
         start.extend(self.scenes.values().map(|s| s.script.clone()));
         let documents = start.clone();
         for id in &self.scenes[&self.manifest.entry].required {
@@ -1105,6 +1133,9 @@ impl Project {
                     load(path)?;
                 }
             }
+        }
+        for name in &manifest.shaders {
+            load(&shader_path(name))?;
         }
         for (target, budget) in &manifest.budgets {
             ensure!(

@@ -13,17 +13,14 @@ impl SkyImage {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
+        shader: &wgpu::ShaderModule,
         image: &Image,
     ) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("sky image"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("sky_image.wgsl").into()),
-        });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("sky image"),
             layout: None,
             vertex: wgpu::VertexState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("vertex"),
                 compilation_options: Default::default(),
                 buffers: &[],
@@ -32,7 +29,7 @@ impl SkyImage {
             depth_stencil: None,
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("fragment"),
                 compilation_options: Default::default(),
                 targets: &[Some(format.into())],

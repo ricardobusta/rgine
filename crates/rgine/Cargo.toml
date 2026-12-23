@@ -7,7 +7,7 @@ license.workspace = true
 
 [dependencies]
 rgine-runtime = { workspace = true, features = ["physics-2d", "physics-3d"] }
-rgine-render.workspace = true
+rgine-render = { workspace = true, features = ["embedded-shaders"] }
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -37,6 +37,7 @@ pub mod native_gamepads;
 ))]
 pub mod native_system;
 mod outline;
+mod pipelines;
 mod reflection;
 #[cfg(any(
     test,
@@ -44,6 +45,7 @@ mod reflection;
     all(target_os = "ios", feature = "desktop-player")
 ))]
 mod safe_area;
+pub mod shaders;
 mod shadow;
 mod sky_image;
 mod sprites;
@@ -51,6 +53,7 @@ mod ui_image;
 mod ui_overlay;
 mod ui_text;
 use compositor::Compositor;
+use pipelines::Solid;
 use reflection::Reflection;
 pub use rgine_host::{ui_html, ui_layout};
 use shadow::{Caster, ShadowMap};
@@ -69,7 +72,7 @@ pub use timings::{AdapterUnavailable, Offscreen};
 
 use anyhow::Result;
 use glam::{Mat4, Vec3};
-use rgine_runtime::{Image, Material, MaterialFilter, Session};
+use rgine_runtime::{Image, Material, MaterialFilter, Project, Scene, Session};
 use std::{cell::OnceCell, collections::HashMap};
 use wgpu::util::DeviceExt;
 
@@ -303,23 +306,21 @@ struct Renderer {
     compressed_sprite: Option<sprites::Compressed>,
     device: wgpu::Device,
     queue: wgpu::Queue,
-    solid_shader: wgpu::ShaderModule,
-    pipeline: wgpu::RenderPipeline,
     material: MaterialTexture,
-    local_lights: local_lights::LocalLights,
-    sky_pipeline: wgpu::RenderPipeline,
+    // Created when a scene first needs them, then kept for the next one.
+    solid: Option<Solid>,
+    sky: Option<wgpu::RenderPipeline>,
+    water: Option<wgpu::RenderPipeline>,
+    patterned_water: Option<water_pattern::PatternedWater>,
     sky_image: Option<sky_image::SkyImage>,
-    water_pipeline: wgpu::RenderPipeline,
     /// One per camera of the scene, in drawing order.
     views: Vec<View>,
     compositor: Option<Compositor>,
     shadows: ShadowMap,
-    shadow_pipeline: wgpu::RenderPipeline,
     caster: Option<Caster>,
     vertices: Option<wgpu::Buffer>,
     water_vertices: Option<wgpu::Buffer>,
     water_count: u32,
-    patterned_water: water_pattern::PatternedWater,
     static_count: u32,
     /// In scene order.
     static_parts: Vec<StaticPart>,
@@ -353,7 +354,7 @@ impl Renderer {
         GpuAssets {
             geometry_bytes: self.vertices.as_ref().map_or(0, wgpu::Buffer::size)
                 + self.water_vertices.as_ref().map_or(0, wgpu::Buffer::size)
-                + self.patterned_water.bytes(),
+                + self.patterned_water.as_ref().map_or(0, |w| w.bytes()),
             pose_bytes: self.views.iter().map(View::pose_bytes).sum(),
             sprite_bytes,
             atlas_bytes: atlas_bytes + self.material.bytes,
@@ -414,144 +415,8 @@ impl Renderer {
                 report.get_or_insert(message);
             }
         });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("solid"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(include_str!("shadow.wgsl"), include_str!("solid.wgsl")).into(),
-            ),
-        });
-        let buffers = geometry_layout();
-        let targets = [Some(format.into())];
-        let make_geometry = |depth_only: bool| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(if depth_only {
-                    "shadow casters"
-                } else {
-                    "solid geometry"
-                }),
-                layout: None,
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vertex"),
-                    compilation_options: Default::default(),
-                    buffers: &buffers,
-                },
-                primitive: Default::default(),
-                multisample: Default::default(),
-                cache: None,
-                multiview: None,
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth24Plus,
-                    depth_write_enabled: true,
-                    depth_compare: wgpu::CompareFunction::Less,
-                    stencil: Default::default(),
-                    bias: if depth_only {
-                        wgpu::DepthBiasState {
-                            constant: 2,
-                            slope_scale: 1.7,
-                            clamp: 0.,
-                        }
-                    } else {
-                        Default::default()
-                    },
-                }),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(if depth_only {
-                        "shadow_fragment"
-                    } else if format.is_srgb() {
-                        "fragment"
-                    } else {
-                        "encode_srgb"
-                    }),
-                    compilation_options: Default::default(),
-                    targets: if depth_only { &[] } else { &targets },
-                }),
-            })
-        };
-        let pipeline = make_geometry(false);
-        let local_lights = local_lights::LocalLights::new(&device, &pipeline);
-        let shadow_pipeline = make_geometry(true);
         let material = MaterialTexture::new(&device, &queue, None, 0, MaterialFilter::Linear);
-        let water_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("water"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(
-                    include_str!("shadow.wgsl"),
-                    include_str!("atmosphere.wgsl"),
-                    include_str!("water.wgsl")
-                )
-                .into(),
-            ),
-        });
-        let water_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("animated reflective water"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &water_shader,
-                entry_point: Some("vertex"),
-                compilation_options: Default::default(),
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: size_of::<Vertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3],
-                }],
-            },
-            primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth24Plus,
-                depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::Less,
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &water_shader,
-                entry_point: Some(if format.is_srgb() {
-                    "fragment"
-                } else {
-                    "encode_srgb"
-                }),
-                compilation_options: Default::default(),
-                targets: &[Some(format.into())],
-            }),
-            cache: None,
-            multiview: None,
-        });
-        let patterned_water = water_pattern::PatternedWater::new(&device, format);
-        let shadows = ShadowMap::new(&device, &pipeline, &water_pipeline, 1);
-        let sky_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("sky"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(include_str!("atmosphere.wgsl"), include_str!("sky.wgsl")).into(),
-            ),
-        });
-        let sky_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("atmospheric sky"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &sky_shader,
-                entry_point: Some("vertex"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &sky_shader,
-                entry_point: Some(if format.is_srgb() {
-                    "fragment"
-                } else {
-                    "encode_srgb"
-                }),
-                compilation_options: Default::default(),
-                targets: &[Some(format.into())],
-            }),
-            cache: None,
-            multiview: None,
-        });
+        let shadows = ShadowMap::new(&device, 1);
         Ok(Self {
             lost,
             format,
@@ -560,22 +425,19 @@ impl Renderer {
             compressed_sprite: None,
             device,
             queue,
-            solid_shader: shader,
-            pipeline,
+            solid: None,
             material,
-            local_lights,
-            sky_pipeline,
+            sky: None,
             sky_image: None,
-            water_pipeline,
+            water: None,
             views: Vec::new(),
             compositor: None,
             shadows,
-            shadow_pipeline,
             caster: None,
             vertices: None,
             water_vertices: None,
             water_count: 0,
-            patterned_water,
+            patterned_water: None,
             static_count: 0,
             static_parts: Vec::new(),
             outliner: None,
@@ -670,13 +532,14 @@ impl Renderer {
     }
 
     /// Upload the geometry of the active scene and its view of each camera.
-    fn rebuild(&mut self, game: &Session, hidden: &[String]) {
+    fn rebuild(&mut self, game: &Session, hidden: &[String]) -> Result<()> {
         let frame = &game.frame;
         let scene = &game.project.scenes[&frame.scene];
         let changed = scene.id != self.scene || self.revision != game.project.revision;
         // A visibility change rebuilds geometry. Filtering and uploading the
         // atlas again would stall the frame without changing a texel.
         if changed {
+            self.prepare_pipelines(&game.project, scene)?;
             let image = scene
                 .material_atlas
                 .as_ref()
@@ -692,15 +555,27 @@ impl Renderer {
             let panorama = scene.sky_image.as_ref();
             self.sky_image = panorama
                 .and_then(|id| game.assets.image(id))
-                .filter(|image| image.width.max(image.height) <= limit)
+                .filter(|image| {
+                    let drawn = shaders::needed(scene).contains(shaders::SKY_IMAGE);
+                    drawn && image.width.max(image.height) <= limit
+                })
                 .map(|image| {
-                    sky_image::SkyImage::new(&self.device, &self.queue, self.format, image)
-                });
+                    let shader = shaders::module(&self.device, &game.project, shaders::SKY_IMAGE)?;
+                    anyhow::Ok(sky_image::SkyImage::new(
+                        &self.device,
+                        &self.queue,
+                        self.format,
+                        &shader,
+                        image,
+                    ))
+                })
+                .transpose()?;
         }
         let mut vertices = Vec::new();
         let mut water_vertices = Vec::new();
-        self.patterned_water
-            .rebuild(&self.device, &self.queue, game, hidden);
+        if let Some(water) = &mut self.patterned_water {
+            water.rebuild(&self.device, &self.queue, game, hidden);
+        }
         self.static_parts.clear();
         for (index, entity) in scene.entities.iter().enumerate() {
             if entity.movable || entity.components.water.is_some() || hidden.contains(&entity.id) {
@@ -847,14 +722,18 @@ impl Renderer {
                 },
             ));
         }
-        self.local_lights
-            .update(&self.queue, &scene.lighting.local_lights, hidden);
+        if let Some(solid) = &self.solid {
+            let lights = &scene.lighting.local_lights;
+            solid.local_lights.update(&self.queue, lights, hidden);
+        }
         self.prepare_shadows(&scene.lighting);
         if changed {
             self.views = scene.views.iter().map(|_| View::new(self)).collect();
             // A scene that declares its outline compiles the shaders while it
             // loads, so the first highlight does not stall a frame.
-            self.outliner = scene.outline.map(|_| outline::Outliner::new(self));
+            if scene.outline.is_some() {
+                self.prepare_outliner(&game.project, scene)?;
+            }
             self.compositor = None;
         }
         let mut views = std::mem::take(&mut self.views);
@@ -865,6 +744,7 @@ impl Renderer {
         self.scene = scene.id.clone();
         self.revision.clone_from(&game.project.revision);
         self.hidden = hidden.to_vec();
+        Ok(())
     }
 
     /// Draw every camera of the scene over the whole output.
@@ -892,7 +772,7 @@ impl Renderer {
             .collect();
         if scene.id != self.scene || self.hidden != hidden || self.revision != game.project.revision
         {
-            self.rebuild(game, &hidden);
+            self.rebuild(game, &hidden)?;
         }
         let surface = rgine_runtime::Viewport {
             width,

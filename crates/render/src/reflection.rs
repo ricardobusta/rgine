@@ -11,7 +11,13 @@ pub(super) struct Reflection {
 }
 
 impl Reflection {
-    pub fn new(renderer: &Renderer, viewer: &wgpu::Buffer, size: wgpu::Extent3d) -> Self {
+    pub fn new(
+        renderer: &Renderer,
+        solid: &wgpu::RenderPipeline,
+        water: &wgpu::RenderPipeline,
+        viewer: &wgpu::Buffer,
+        size: wgpu::Extent3d,
+    ) -> Self {
         let device = &renderer.device;
         let color = device
             .create_texture(&wgpu::TextureDescriptor {
@@ -34,7 +40,7 @@ impl Reflection {
         });
         let geometry = MaterialTexture::bindings(
             device,
-            &renderer.pipeline,
+            solid,
             &camera,
             &renderer.material.view,
             &renderer.material.sampler,
@@ -44,8 +50,7 @@ impl Reflection {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let water =
-            MaterialTexture::bindings(device, &renderer.water_pipeline, viewer, &color, &sampler);
+        let water = MaterialTexture::bindings(device, water, viewer, &color, &sampler);
         Self {
             size,
             color,

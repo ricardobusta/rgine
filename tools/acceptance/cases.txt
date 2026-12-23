@@ -77,3 +77,5 @@ native-linux m2_24_linux_error_lookup
 native-macos m2_24_macos_error_lookup
 native-linux m2_27_linux_players
 quick m2_29_console_host_has_no_desktop_dependencies
+quick m2_34_package_shaders_follow_scenes
+web m2_34_pixel_package_has_no_realistic_shaders

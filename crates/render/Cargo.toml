@@ -13,6 +13,8 @@ physics-2d = ["rgine-runtime/physics-2d"]
 physics-3d = ["rgine-runtime/physics-3d"]
 desktop-player = ["rgine-host/sqlite", "dep:winit", "dep:gilrs", "dep:objc2", "dep:objc2-foundation", "dep:objc2-game-controller", "dep:objc2-ui-kit", "rgine-host/audio-device"]
 android-player = ["rgine-host/sqlite", "dep:winit", "dep:jni", "rgine-host/audio-device"]
+# Tools draw authored projects. Players read their shaders from the package.
+embedded-shaders = []
 scene-inspector = ["rgine-runtime/scene-inspector"]
 
 [[bin]]

@@ -5,8 +5,9 @@ pub(super) struct ShadowMap {
     resolution: u32,
     depth: wgpu::TextureView,
     params: wgpu::Buffer,
-    pub solid: wgpu::BindGroup,
-    pub water: wgpu::BindGroup,
+    sampler: wgpu::Sampler,
+    pub solid: Option<wgpu::BindGroup>,
+    pub water: Option<wgpu::BindGroup>,
 }
 
 impl ShadowMap {
@@ -14,12 +15,7 @@ impl ShadowMap {
         4 * u64::from(self.resolution) * u64::from(self.resolution)
     }
 
-    pub fn new(
-        device: &wgpu::Device,
-        solid: &wgpu::RenderPipeline,
-        water: &wgpu::RenderPipeline,
-        resolution: u32,
-    ) -> Self {
+    pub fn new(device: &wgpu::Device, resolution: u32) -> Self {
         // A single texel satisfies the shared shader layout when shadows are off.
         let depth = device
             .create_texture(&wgpu::TextureDescriptor {
@@ -50,33 +46,43 @@ impl ShadowMap {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let receiver = |pipeline: &wgpu::RenderPipeline| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("shadow receiver"),
-                layout: &pipeline.get_bind_group_layout(1),
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: params.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&depth),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::Sampler(&sampler),
-                    },
-                ],
-            })
-        };
         Self {
             resolution,
-            solid: receiver(solid),
-            water: receiver(water),
             depth,
             params,
+            sampler,
+            solid: None,
+            water: None,
         }
+    }
+
+    pub fn receive_solid(&mut self, device: &wgpu::Device, pipeline: &wgpu::RenderPipeline) {
+        self.solid = Some(self.receiver(device, pipeline));
+    }
+
+    pub fn receive_water(&mut self, device: &wgpu::Device, pipeline: &wgpu::RenderPipeline) {
+        self.water = Some(self.receiver(device, pipeline));
+    }
+
+    fn receiver(&self, device: &wgpu::Device, pipeline: &wgpu::RenderPipeline) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("shadow receiver"),
+            layout: &pipeline.get_bind_group_layout(1),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.params.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&self.depth),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        })
     }
 }
 
@@ -96,14 +102,15 @@ impl Renderer {
                 .min(self.device.limits().max_texture_dimension_2d)
         });
         if resolution != self.shadows.resolution {
-            self.shadows = ShadowMap::new(
-                &self.device,
-                &self.pipeline,
-                &self.water_pipeline,
-                resolution,
-            );
+            self.shadows = ShadowMap::new(&self.device, resolution);
+            if let Some(solid) = &self.solid {
+                self.shadows.receive_solid(&self.device, &solid.pipeline);
+            }
+            if let Some(water) = &self.water {
+                self.shadows.receive_water(&self.device, water);
+            }
         }
-        self.caster = settings.map(|s| {
+        self.caster = settings.zip(self.solid.as_ref()).map(|(s, solid)| {
             let r = s.radius;
             let sun = Vec3::from_array(light.direction).normalize();
             let up = if sun.y.abs() > 0.98 { Vec3::Z } else { Vec3::Y };
@@ -123,7 +130,7 @@ impl Renderer {
             });
             let bindings = MaterialTexture::bindings(
                 &self.device,
-                &self.shadow_pipeline,
+                &solid.shadow,
                 &camera,
                 &self.material.view,
                 &self.material.sampler,
@@ -144,7 +151,7 @@ impl Renderer {
         mut uniforms: [[f32; 4]; 12],
         timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) -> GeometryStats {
-        let Some(caster) = &self.caster else {
+        let (Some(caster), Some(solid)) = (&self.caster, &self.solid) else {
             return GeometryStats::default();
         };
         uniforms[..4].copy_from_slice(&caster.projection.to_cols_array_2d());
@@ -164,7 +171,7 @@ impl Renderer {
             }),
             ..Default::default()
         });
-        pass.set_pipeline(&self.shadow_pipeline);
+        pass.set_pipeline(&solid.shadow);
         self.geometry(&mut pass, view, &caster.bindings)
     }
 }

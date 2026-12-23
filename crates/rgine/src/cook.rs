@@ -144,6 +144,20 @@ pub(crate) fn store(cache: &Path, key: &str, bytes: &[u8]) -> Result<()> {
     atomic_write(&cache.join(format!("{key}.key")), &record)
 }
 
+/// Give the player only the shaders that this game's scenes draw with.
+pub(crate) fn pack_shaders(project: &Project, manifest: &mut Manifest, sources: &mut Sources) {
+    let names: BTreeSet<_> = project
+        .scenes
+        .values()
+        .flat_map(rgine_render::shaders::needed)
+        .collect();
+    let shaders = names.into_iter().map(|name| {
+        let source = rgine_render::shaders::embedded(name).expect("tools contain every shader");
+        (name, source)
+    });
+    Project::pack_shaders(manifest, sources, shaders);
+}
+
 pub fn run(workspace: &Workspace, project: &Project, target: CookTarget) -> Result<Bundle> {
     run_with_progress(workspace, project, target, &Progress::default())
 }
@@ -250,6 +264,7 @@ pub fn run_with_progress(
         }
         sources.insert(path, bytes);
     }
+    pack_shaders(project, &mut manifest, &mut sources);
     sources.insert(
         "game.toml".into(),
         toml::to_string(&manifest)?.into_bytes().into(),
