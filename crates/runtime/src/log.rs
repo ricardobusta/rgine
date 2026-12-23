@@ -111,7 +111,16 @@ impl Log {
     /// Records written after `cursor`, which moves to the newest one.
     pub fn follow(&self, cursor: &mut u64) -> impl Iterator<Item = &Record> {
         let after = std::mem::replace(cursor, self.sequence);
-        self.records.iter().filter(move |r| r.sequence > after)
+        // Players call this on every frame, and most frames write nothing.
+        let search = if after == self.sequence {
+            0
+        } else {
+            self.records.len()
+        };
+        self.records
+            .iter()
+            .take(search)
+            .filter(move |r| r.sequence > after)
     }
 }
 

@@ -612,6 +612,21 @@ Temporary copies of Pocket Arcade and Sunwake also launched preview from their o
 
 On 2026-12-16 the [app-server probe](../tools/test-codex-host.py) built an independent engine checkout, linked its full Git commit to a temporary trusted project, and exercised the MCP workflow on Apple M3 Max. Codex app-server 0.178.0-alpha.5 returned Metal intervals for 30 of 30 direct frames and 5 of 5 queued frames. A pinned release ZIP passed the local checker and its manifest matched the MCP resource. A dirty checkout correctly failed release export. The app-server logged a Responses WebSocket connection error. This probe uses local RPC without a model turn.
 
+### Logging cost
+
+`rgine profile --logs` runs three copies of a scenario in step: without logging, as a release game and as a development game. It times each tick 15 times in rotating order and keeps the shortest time, because one pass varies by more than the 1% limit. On 2026-12-23 a release CLI on a Linux container gave these p95 update times for 600 ticks. The change is the range over three runs.
+
+| Scenario | Off (µs) | Release change |
+| --- | --- | --- |
+| Gallery `walk` | 13.0 | -0.45% to -0.09% |
+| Gallery `field` | 1,196.3 | -0.18% to 0.01% |
+| Gallery `combat` | 40.6 | -0.32% to 0.13% |
+| Gallery `escape` | 24.9 | -0.44% to -0.28% |
+| Arcade `kart` | 29.7 | -0.41% to 0.12% |
+| Arcade `grove` | 45.3 | -0.19% to 0.08% |
+
+These are CPU update times on one host. They do not replace a frame profile on a physical phone.
+
 ### Interpreting native GPU timings
 
 `gpuTimingScope: render_passes` spans the first render pass through the end of the main pass. Older geometry-only profiles use a different scope. Timestamp readback waits for GPU completion after each batch of up to 2,048 frames. The wait contributes to elapsed wall time and is excluded from CPU submission samples. Coverage is the fraction of measured frames with a positive interval. The profiler counts submitted triangles including reflected meshes, water and sprites. Render targets are excluded from GPU asset bytes.

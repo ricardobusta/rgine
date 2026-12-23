@@ -170,11 +170,15 @@ pub struct Session {
 struct ScriptLog {
     log: crate::Log,
     quiet: bool,
+    off: bool,
     waiting: std::cell::RefCell<Vec<(String, u64, String, crate::script::Output)>>,
 }
 
 impl ScriptLog {
     fn collect(&self, frame: &Snapshot, path: &str, script: &crate::Script) {
+        if self.off {
+            return;
+        }
         let output = script.take_output();
         if output.is_empty() {
             return;
@@ -630,6 +634,13 @@ impl Session {
     /// Release sessions skip script output and keep playing when a pool fills.
     pub fn set_mode(&mut self, mode: crate::BuildMode) {
         self.log.quiet = mode == crate::BuildMode::Release;
+    }
+
+    /// Keep no script output at all. Only a measurement of the log's own cost
+    /// needs this. Players always log.
+    pub fn disable_script_log(&mut self) {
+        self.log.quiet = true;
+        self.log.off = true;
     }
 
     fn try_step(&mut self, input: &Input) -> Result<()> {

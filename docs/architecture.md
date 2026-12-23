@@ -263,11 +263,11 @@ Replays fail on a full pool that is not listed, like development play. A live pr
 
 #### Logging cost
 
-- Verbose levels are removed from release builds at compile time. A disabled level does not build its message.
-- Records go to a preallocated ring buffer. The simulation, render and audio threads do no file access. Native players write from a background thread, and browser builds keep records in memory until an error or an idle moment.
+- Release builds skip `print` and `debug` without building or storing the text. The script still evaluates the argument, so keep expensive text out of scripts that run on every tick.
+- Records go to a ring buffer that is allocated with the first record. The simulation, render and audio threads do no file access. Native players write from a background thread, and browser builds keep records in memory until an error or an idle moment.
 - Repeated records are merged with a count. Files have a fixed size limit and rotate.
 - Stack traces are collected only when a failure occurs.
-- Compare each release sample with logging on and off. Logging may cost at most 1% of p95 frame time and makes no per-frame allocations.
+- Compare each release sample with logging on and off. Logging may cost at most 1% of p95 frame time and makes no per-frame allocations. `rgine profile --scenario NAME --logs` plays the scenario both ways, tick by tick, and fails above the limit. It compares update time alone, which is stricter than a whole frame. Run it with a release build of the CLI.
 
 Engine code does not discard an error without a logged reason. Enforce this with a lint or review check.
 

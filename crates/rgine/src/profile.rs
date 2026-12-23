@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use rgine_runtime::{Input, PresentationPoolStats, Project, Session};
+use rgine_runtime::{BuildMode, Input, PresentationPoolStats, Project, Session};
 use serde_json::{Value, json};
 use std::time::Instant;
 
@@ -174,6 +174,99 @@ fn stats(mut samples: Vec<f64>) -> Value {
     samples.sort_by(f64::total_cmp);
     let p = |v: usize| samples[(samples.len() * v).div_ceil(100) - 1];
     json!({"median":p(50),"p95":p(95),"max":p(100),"samples":samples.len()})
+}
+
+/// Most that logging may add to the p95 update time of a release game.
+const LOG_LIMIT_PERCENT: f64 = 1.;
+/// Each tick is timed this many times. Its shortest time has the least noise
+/// from other programs.
+const LOG_ROUNDS: usize = 15;
+
+/// Play one scenario with and without logging, tick by tick, and compare.
+pub fn logging_cost(
+    load: impl Fn() -> Result<Project>,
+    name: &str,
+    warmup: u32,
+    frames: u32,
+) -> Result<Value> {
+    let project = load()?;
+    let scenario = project.tests.get(name).context("unknown scenario")?;
+    let inputs: Vec<_> = scenario
+        .steps
+        .iter()
+        .flat_map(|step| {
+            let held = Input {
+                movement: step.input.movement,
+                ..Default::default()
+            };
+            std::iter::once(step.input.clone()).chain(std::iter::repeat_n(
+                held,
+                (step.ticks as usize).saturating_sub(1),
+            ))
+        })
+        .collect();
+    let (warmup, frames) = (warmup as usize, frames as usize);
+    ensure!(
+        !inputs.is_empty() && frames > 0 && warmup + frames <= 100_000,
+        "profile frame count out of bounds"
+    );
+    // Logging off, a release game, and a development game.
+    let start = |project: Project, mode: usize| -> Result<(Session, u64)> {
+        let mut game = Session::start(project, scenario.seed)?;
+        match mode {
+            0 => game.disable_script_log(),
+            1 => game.set_mode(BuildMode::Release),
+            _ => game.set_mode(BuildMode::Development),
+        }
+        Ok((game, 0))
+    };
+    let mut games = Vec::new();
+    for mode in 0..3 {
+        games.push(start(load()?, mode)?);
+    }
+    let mut best = vec![[f64::INFINITY; 3]; warmup + frames];
+    for round in 0..LOG_ROUNDS {
+        for (index, best) in best.iter_mut().enumerate() {
+            let tick = index % inputs.len();
+            if tick == 0 {
+                let played = std::mem::take(&mut games).into_iter().enumerate();
+                for (mode, (game, _)) in played {
+                    games.push(start(game.project, mode)?);
+                }
+            }
+            // Change the order, because the first game loads the caches.
+            for turn in 0..3 {
+                let mode = (index + round + turn) % 3;
+                let (game, cursor) = &mut games[mode];
+                let started = Instant::now();
+                game.step(&inputs[tick])?;
+                if mode > 0 {
+                    for record in game.log().follow(cursor) {
+                        std::hint::black_box(record.to_string());
+                    }
+                }
+                let elapsed = started.elapsed().as_secs_f64() * 1_000_000.;
+                best[mode] = best[mode].min(elapsed);
+            }
+        }
+    }
+    let times = |mode: usize| stats(best[warmup..].iter().map(|tick| tick[mode]).collect());
+    let [off, release, development] = [0, 1, 2].map(times);
+    let percent = |on: &Value| -> Result<f64> {
+        let p95 = |stats: &Value| stats["p95"].as_f64().context("no samples");
+        Ok((p95(on)? / p95(&off)? - 1.) * 100.)
+    };
+    let cost = percent(&release)?;
+    ensure!(
+        cost <= LOG_LIMIT_PERCENT,
+        "release logging costs {cost:.2}% of the p95 update time, limit is {LOG_LIMIT_PERCENT}%"
+    );
+    Ok(json!({
+        "scenario":name, "revision":project.revision, "rounds":LOG_ROUNDS,
+        "releaseP95Percent":cost, "limitPercent":LOG_LIMIT_PERCENT,
+        "developmentP95Percent":percent(&development)?,
+        "updateUs":{"off":off, "release":release, "development":development},
+    }))
 }
 
 pub fn compare(before: Value, after: Value) -> Result<Value> {

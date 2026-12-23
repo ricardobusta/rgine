@@ -171,6 +171,9 @@ enum Command {
         /// Include the native offscreen renderer and timestamp queries when available.
         #[arg(long)]
         render: bool,
+        /// Compare release logging with no logging, and fail above 1% of p95 update time.
+        #[arg(long, conflicts_with = "render")]
+        logs: bool,
         #[arg(long)]
         output: Option<PathBuf>,
     },
@@ -406,9 +409,16 @@ fn main() -> Result<()> {
             warmup,
             frames,
             render,
+            logs,
             output,
         } => {
             let result = match command {
+                None if logs => profile::logging_cost(
+                    || workspace.load(),
+                    &scenario.context("--scenario required")?,
+                    warmup,
+                    frames,
+                )?,
                 Some(Comparison::Compare {
                     baseline,
                     candidate,

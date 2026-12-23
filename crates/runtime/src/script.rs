@@ -176,45 +176,47 @@ impl Script {
     }
 
     fn capture(engine: &mut Engine, output: &SharedOutput) {
-        let buffer = output.clone();
-        engine.on_debug(move |text, _, position| {
-            buffer.borrow_mut().push(Level::Debug, position, text);
-        });
-        // Rhai passes no position to its print callback. These overloads take
-        // it from the call and leave an empty string for the callback, which
-        // still records any other type without a line.
-        fn print<T: Clone + 'static>(
-            engine: &mut Engine,
-            output: &SharedOutput,
-            text: impl Fn(T) -> String + 'static,
-        ) {
-            let buffer = output.clone();
-            engine.register_fn("print", move |context: NativeCallContext, value: T| {
-                let mut buffer = buffer.borrow_mut();
-                if buffer.verbose {
-                    buffer.push(Level::Info, context.call_position(), &text(value));
-                }
-                ImmutableString::new()
-            });
+        // Rhai builds the text before it calls these callbacks, and its print
+        // callback gets no position. The overloads below record both instead.
+        // They leave the callbacks only the types that have no overload.
+        fn record<T: Clone + 'static>(engine: &mut Engine, output: &SharedOutput) {
+            for (name, level) in [("print", Level::Info), ("debug", Level::Debug)] {
+                let buffer = output.clone();
+                // Shared, so that a release game allocates nothing here.
+                let empty = ImmutableString::new();
+                engine.register_fn(name, move |context: NativeCallContext, value: T| {
+                    let mut buffer = buffer.borrow_mut();
+                    if buffer.verbose {
+                        let value = Dynamic::from(value);
+                        let text = match level {
+                            Level::Debug => format!("{value:?}"),
+                            _ => value.to_string(),
+                        };
+                        buffer.push(level, context.call_position(), &text);
+                    }
+                    empty.clone()
+                });
+            }
         }
-        print(engine, output, |value: ImmutableString| value.to_string());
-        print(engine, output, |value: i64| value.to_string());
-        print(engine, output, |value: f64| {
-            Dynamic::from(value).to_string()
-        });
-        print(engine, output, |value: bool| value.to_string());
-        print(engine, output, |value: char| value.to_string());
-        print(engine, output, |value: Map| {
-            Dynamic::from(value).to_string()
-        });
-        print(engine, output, |value: Array| {
-            Dynamic::from(value).to_string()
-        });
-        print(engine, output, |value: Dynamic| value.to_string());
+        record::<ImmutableString>(engine, output);
+        record::<i64>(engine, output);
+        record::<f64>(engine, output);
+        record::<bool>(engine, output);
+        record::<char>(engine, output);
+        record::<()>(engine, output);
+        record::<Map>(engine, output);
+        record::<Array>(engine, output);
+        record::<Dynamic>(engine, output);
         let buffer = output.clone();
         engine.on_print(move |text| {
             if !text.is_empty() {
                 buffer.borrow_mut().push(Level::Info, Position::NONE, text);
+            }
+        });
+        let buffer = output.clone();
+        engine.on_debug(move |text, _, position| {
+            if !text.is_empty() {
+                buffer.borrow_mut().push(Level::Debug, position, text);
             }
         });
     }
