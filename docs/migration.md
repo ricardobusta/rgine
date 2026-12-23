@@ -129,7 +129,8 @@ Playing the exported game uses the cooked assets without the source tools.
 1. Inventory authored content, scenes, dependencies, runtime behavior, plugins, quality profiles, build targets, and save compatibility needs. Select a representative scene and its core gameplay loop.
 2. Capture expected screenshots, input sequences, scores, collisions, animations, and relevant timing from the source project or available build. Import the representative scene and fix mappings with repeatable rules.
 3. Translate the core gameplay and replace engine-specific systems with Rgine APIs or service adapters. Run equivalent tests and compare outputs on the target platform.
-4. Expand to remaining scenes and content, record fidelity gaps, and verify a real export. Treat bespoke save migration, online services, and source-engine plugins as scoped work with their own acceptance tests.
+4. Organize the ported files in the [recommended project layout](architecture.md#recommended-project-layout). Keep generated `import-*` files at the root while you still need to refresh them from the source, because import cannot follow a moved file yet.
+5. Expand to remaining scenes and content, record fidelity gaps, and verify a real export. Treat bespoke save migration, online services, and source-engine plugins as scoped work with their own acceptance tests.
 
 ### UI and full-frame parity gate
 

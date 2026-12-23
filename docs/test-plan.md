@@ -208,6 +208,7 @@ work that requires source fixtures, a product decision or physical hardware.
 | M2.31–M2.32 | Budget rejection and 100-cycle lease tests | Default limits, retention expiry and eviction, cyclic script protection, GPU and audio accounting, and a 30-minute soak |
 | M2.33 | Sprite order, lighting and pixel-grid presentation checks | Transform, tint, opacity and multiple-atlas captures on each backend, and whole-pixel scrolling |
 | M2.34 | Project-wide pixel-grid presentation checks with one camera | Scene switching and mixed views in one sample, unchanged pixel-perfect captures beside a realistic view, memory baseline after repeated switches, and package inspection for realistic shaders |
+| M2.35 | None yet. A manual check passed with temporary reorganized copies of engine projects | A sample in the recommended layout through replay, live preview, MCP edits and exports, import refresh after a move, file creation and moves with unchanged IDs, and HUD asset references |
 | M3.1 | Instance Grid and Verdant are baseline workloads | Define the production pilot and measurable budgets before claiming scale |
 | M3.2 | Profile counters, streamed transitions, draw batching, distance-based LOD, and screen-space LOD. Screen-space probes cover bounds, field of view and hysteresis | Add pilot throughput and residency limits, production-scale cooking and streaming coverage |
 | M3.3 | Shared CLI/MCP editing and replay coverage | Choose pilot workflows. Require editor output to round-trip through the same schemas if built |

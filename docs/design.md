@@ -28,6 +28,7 @@ Status **Draft for interview** · A requirement comes from the project brief. A 
 - **Predictable asset lifetime.** Release unused scene and dynamically loaded assets automatically. Make intentional retention explicit, inspectable, and subject to memory budgets.
 - **No garbage collection.** Engine and game code run without a tracing garbage collector. The browser's own collector for host JavaScript is outside the engine's control.
 - **No leaks.** Memory and loaded resources must not leak. Release resources when they are no longer used, and allow longer retention to optimize loading flows. [Rules](architecture.md#memory-rules).
+- **Organized game files.** Let games keep assets and source files in folders by type instead of the project root. [Recommended layout](architecture.md#recommended-project-layout).
 - **Local generated data.** Keep imported/cooked caches, temporary files, profiles, logs, captures, and builds in a per-game ignored `.rgine/` workspace. Preserve originals and all settings needed to regenerate those outputs in version control.
 - **Build protection.** Make shipped code and data harder to inspect through platform-appropriate stripping, obfuscation, and selective encryption, while documenting that client builds cannot be made impossible to reverse engineer.
 - **Migration.** Import standard asset formats and build versioned routes from Unity, Godot, and Unreal. Use AI to assist mapping and rewriting project-specific behavior, with conversion reports and tests that show what survived the port.

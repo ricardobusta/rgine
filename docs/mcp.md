@@ -113,6 +113,8 @@ relative to the package directory. Web hardening options apply to web artifacts.
 
 Agent-authored scripts and UI can be edited as source files and validated through the same CLI/MCP commands. Scene and prefab JSON fields use typed edits. Prefab plans validate the complete project after resolving prefab references in scenes. Distinguish a source/document edit from a transient preview action in results.
 
+Follow the [recommended project layout](architecture.md#recommended-project-layout) when creating files. Edits accept registered paths in any folder. They cannot create, move or rename a file yet, so create it directly, register it in `game.toml` and run `rgine validate`.
+
 ## Editing several files together
 
 Use `project_plan_batch` with an ordered `changes` array. For example, this batch changes the placement and lighting of a prefab instance and adjusts the prefab color in a separate file. Try it on a disposable copy of `fixtures/contracts`.

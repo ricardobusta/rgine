@@ -579,6 +579,42 @@ Support game-defined, versioned data sets such as puzzle levels and balance tabl
 
 Each scene declares a tree of named entities, reusable prefab instances, component values, required asset references, optional streamed references, and camera, lighting, and environment settings. A scene can be prepared off the simulation thread where the platform supports it. The runtime activates it after required dependencies are ready. Explicit load, replace, and unload operations support future additive scene composition under the same identity model. Failed preparation leaves the current scene active.
 
+### Recommended project layout
+
+New games and ports should group files by type. This is a recommendation, and the engine does not enforce it. It accepts any project-relative path with `/` separators outside `.rgine/`. Only `game.toml` and `rgine.lock` have fixed places at the project root.
+
+```text
+game.toml
+rgine.lock
+scenes/          scene JSON
+prefabs/         prefab JSON
+scripts/         Rhai scripts
+ui/              HUD HTML
+data/            game data sets
+tests/           replay scenarios
+assets/
+  textures/      material images
+  sprites/       sprite atlases and tilesets
+  models/        RGM meshes, including virtual paths from model import
+  audio/         WAV clips
+  fonts/         game fonts
+source/          editable originals such as .blend files
+.rgine/          generated and ignored
+```
+
+- Create a folder only when it has files. Large games can group by feature inside these folders, such as `scenes/town/` and `scripts/town/`.
+- Paths appear in `game.toml` and in the `script` field of each scene. They are relative to the project root, not to the file that contains them.
+- Scene, prefab, asset and scenario IDs come from `game.toml` and do not depend on the path. When a file moves, update its path and keep its ID.
+- `data/` and `fonts/` reserve a place for planned features. The engine has no loader for separate data files or game fonts yet. Keep scene data in the scene's `data` field.
+
+Known gaps, tracked in [M2.35](checklist.md#milestone-2--complete-the-production-foundation):
+
+- Scene import always writes `import-ID.json` and `import-ID.rhai` at the root. After either file moves, the import can no longer refresh that scene.
+- CLI and MCP edits change registered files but cannot create a script, scene, prefab or HUD, in the root or in a folder. Create the file directly and register it in `game.toml`.
+- No command moves or renames a file and updates its references.
+- A HUD cannot use project images or stylesheets. A relative `url()` passes validation and then fails to load in the browser, wherever the image is stored.
+- There is no command to scaffold a project, and the generated agent guide does not describe this layout.
+
 ### Scene transforms and lighting
 
 In version 1 a child stores a local translation. Loading resolves the parent chain into world positions once, including forward references. The renderer, collision checks, camera targeting and script target data use those world positions. The authored JSON remains local. Static anchors can nest, and a movable visual can be a leaf. Poses supplied by scripts are absolute. Movable parents, cycles and missing parents fail validation. Inherited rotation, scale and animation are future work.
