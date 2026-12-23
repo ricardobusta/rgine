@@ -174,6 +174,16 @@ impl BundlePlayer {
         self.entered.then_some(&self.game)
     }
 
+    /// Report entries that the last tick dropped from a full pool.
+    pub fn check_pools(&mut self) -> Result<()> {
+        self.game.check_pools()
+    }
+
+    /// Release players record engine messages and skip script output.
+    pub fn set_mode(&mut self, mode: crate::BuildMode) {
+        self.game.set_mode(mode);
+    }
+
     pub fn report(&self) -> Value {
         let mut report = json!(self.counters);
         report["stagingBytes"] = json!(self.game.project.transfer_bytes());
@@ -343,5 +353,9 @@ impl ReplayDriver for BundlePlayer {
 
     fn current(&self) -> &Session {
         &self.game
+    }
+
+    fn check_pools(&mut self) -> Result<()> {
+        self.game.check_pools()
     }
 }

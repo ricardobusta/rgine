@@ -1,5 +1,6 @@
-import init, { Player } from "./rgine_render.js";
+import init, { Player, take_panic } from "./rgine_render.js";
 import {openSaves} from "./saves.js";
+import {errorWindow} from "./errors.js";
 import {queuePointer, validateControls, virtualControls} from "./controls.js";
 import {openMedia, plaintextAddress, prepare, transfer} from "./stream.js";
 
@@ -77,16 +78,68 @@ async function fetchFile(path) {
     return response;
 }
 
+// Shared by the error window and the game loop. Before a project loads there is
+// no game, and the window shows the wording meant for players.
+const host = {stopped:false};
+const errors = errorWindow({
+    isRelease: () => host.project?.buildProfile !== "development" && !host.project?.livePreview,
+    describe(error, count) {
+        const panic = error instanceof WebAssembly.RuntimeError || error?.panic ? take_panic() ?? host.panic : undefined;
+        if (panic) host.panic = panic;
+        const code = panic ? "RG-PANIC" : error?.code ?? "RG-PAGE";
+        const message = panic ?? String(error?.message ?? error);
+        const trace = error?.code && !panic ? undefined : error?.stack;
+        let details;
+        // A panic leaves the game object unusable, so describe only the build.
+        if (host.game && !host.panic) {
+            details = host.game.failure_report(code, message, BigInt(count), navigator.userAgent, trace);
+        } else {
+            const {buildId = "unknown", buildProfile = "development", revision = "unknown", engine} = host.project ?? {};
+            details = [`${code}: ${message}`, `Occurrences: ${count}`, `Build: ${buildId} (${buildProfile})`,
+                `Project: ${revision}`, `Engine: ${engine?.commit ?? "unknown"}`,
+                `Platform: web, ${navigator.userAgent}`,
+                ...host.position ? [host.position] : [], ...trace ? ["Stack:", trace] : []].join("\n");
+        }
+        return {code, message, details};
+    },
+    onOpen() { host.pause?.(); },
+    onResume(context) { host.resume?.(context); },
+    onQuit() { host.stopped = true; },
+    onError(entry) { host.report?.(entry); }
+});
+
 function fail(error) {
-    status.hidden = false;
-    status.textContent = String(error);
-    console.error(error);
+    const fatal = error instanceof WebAssembly.RuntimeError || error?.code === "RG-GRAPHICS";
+    errors.report(error, {resumable:!!host.resume && !host.panic && !fatal});
+    status.hidden = true;
+}
+window.addEventListener("error", event => {
+    // Resource and cross-origin script errors carry no error object.
+    if (event.error) fail(event.error);
+});
+window.addEventListener("unhandledrejection", event => fail(event.reason));
+function graphicsError(message, reason) {
+    fail({code:"RG-GRAPHICS", message:message + (reason ? ": " + reason : "")});
+}
+const lostGraphics = reason => graphicsError("The browser lost the graphics device", reason);
+canvas.addEventListener("webglcontextlost", event => lostGraphics(event.statusMessage));
+if (globalThis.GPUAdapter) {
+    const requestDevice = GPUAdapter.prototype.requestDevice;
+    GPUAdapter.prototype.requestDevice = async function(...options) {
+        const device = await requestDevice.apply(this, options);
+        device.lost.then(info => lostGraphics(info.message));
+        // Without a listener the browser only writes a console warning.
+        device.addEventListener("uncapturederror",
+            event => graphicsError("The graphics device rejected a command", event.error.message));
+        return device;
+    };
 }
 
 async function start() {
     status.textContent = "Loading…";
     await init();
     let project = await (await fetchFile("project.json")).json();
+    host.project = project;
     document.title = project.name;
     const requestedLocale = new URL(location.href).searchParams.get("locale");
     const queryLocale = project.localization?.locales[requestedLocale] ? requestedLocale : undefined;
@@ -99,6 +152,17 @@ async function start() {
     const gl = new URL(location.href).searchParams.get("backend") === "webgl2";
     const game = await prepare(project,project.stream.bootstrap,validateMedia,
         (files,index,decoded)=>Player.start(canvas,files,42,gl,index,!!project.livePreview,decoded));
+    host.game = game;
+    game.set_identity(JSON.stringify(project));
+    const verbose = !!project.livePreview || project.buildProfile === "development";
+    function forwardLog() {
+        const records = game.take_log();
+        if (!records) return;
+        for (const {level, text} of JSON.parse(records)) {
+            console[{debug:"debug", info:"info", warning:"warn", error:"error"}[level]](text);
+            host.report?.({details:text});
+        }
+    }
     let spritePath, spriteTransfer;
     function streamSpriteTexture() {
         if (!project.spriteTextures) return;
@@ -127,6 +191,7 @@ async function start() {
         try {
             game.step(serialized);
         } catch (error) {
+            if (verbose) forwardLog();
             if (!error.assetPaths?.length) throw error;
             pending = new AbortController();
             canvas.dataset.loading = "true";
@@ -267,7 +332,10 @@ async function start() {
     }
     function activateAudio() {
         audio ??= new AudioContext();
-        if (audio.state === "suspended") audio.resume().catch(fail);
+        if (audio.state === "suspended") audio.resume().catch(error => {
+            console.warn("Audio is unavailable", error);
+            canvas.dataset.audio = "unavailable";
+        });
     }
     function decodedSound(id, cache = true) {
         const bytes = game.payload(id);
@@ -372,6 +440,7 @@ async function start() {
         }
     }
     window.addEventListener("keydown", event => {
+        if (errors.open || host.stopped) return;
         if (inputMenu?.open) {
             inputMenu.keydown(event);
             return;
@@ -411,7 +480,8 @@ async function start() {
             lifecycle: document.hidden ? "suspend" : "resume",
             calendar: Math.floor(Date.now() / 1000)
         };
-        if (pending || reloading) lifecycle.push(event);
+        if (host.stopped) return;
+        if (pending || reloading || errors.open) lifecycle.push(event);
         else step(event)?.catch(fail);
     });
     hud.addEventListener("pointerdown", event => {
@@ -566,16 +636,39 @@ async function start() {
             if (committed) present();
             else clearInput();
             // Ignore contacts made while loading, but let the game release held ones.
+            game.check();
             pointers.splice(0, pointers.length, ...pointers.filter(({phase}) => phase === "up" || phase === "cancel"));
             actions.clear();
         });
         present();
+        if (verbose) forwardLog();
+        // The tick has committed, so its sound and save are kept.
+        game.check();
     }
+
+    host.pause = () => {
+        clearInput();
+        if (audio?.state === "running") audio.suspend();
+        host.position = `Scene: ${scene}`;
+    };
+    // Play continues from the last committed tick with fresh input.
+    host.resume = () => {
+        clearInput();
+        accumulated = 0;
+        lastTime = performance.now();
+        if (audio?.state === "suspended" && !document.hidden) activateAudio();
+        resize();
+        canvas.focus();
+    };
 
     let meter;
     async function draw(now) {
+        if (host.stopped) {
+            audio?.close();
+            return;
+        }
         try {
-            if (pending || reloading) {
+            if (pending || reloading || errors.open) {
                 lastTime=now;
                 requestAnimationFrame(draw);
                 return;
@@ -619,16 +712,18 @@ async function start() {
             streamSpriteTexture();
             game.draw(canvas.width, canvas.height);
             meter?.end(now);
-            requestAnimationFrame(draw);
         } catch (error) {
             fail(error);
         }
+        requestAnimationFrame(draw);
     }
     requestAnimationFrame(draw);
     if (project.livePreview) {
-        const {watch,frameMeter} = await import("./preview.js");
+        const {watch,frameMeter,sendLog} = await import("./preview.js");
+        host.report = entry => sendLog(entry.details);
+        forwardLog();
         meter = frameMeter(game,canvas);
-        watch(project, status, async candidate => {
+        watch(project, status, errors, async candidate => {
             if (pending) return false;
             if (candidate.saveId !== project.saveId) throw Error("Refresh the page to switch save storage");
             if (JSON.stringify(candidate.inputBindings) !== JSON.stringify(project.inputBindings)) {
@@ -644,7 +739,7 @@ async function start() {
                 await prepare(candidate,paths,validateMedia,(changes,index,decoded)=>game.reload(changes,index,decoded));
             } finally { reloading=false; }
             resize();
-            project = candidate;
+            host.project = project = candidate;
             // Keep the page and engine on the same locale when an edit removes the selection.
             if (!project.localization?.locales[selectedLocale]) selectedLocale = project.localization?.default;
             if (project.localization) game.set_hud_locale(selectedLocale);

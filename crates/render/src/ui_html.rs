@@ -6,8 +6,8 @@ use crate::ui_layout::{
     HudLayout, HudNode, HudStyle, Length, layout_hud, layout_hud_localized, layout_hud_scaled,
     layout_hud_state,
 };
-use anyhow::{Context, Result, bail, ensure};
-use rgine_runtime::{Localization, Session, TextDirection, Viewport};
+use anyhow::{Context, Result, ensure};
+use rgine_runtime::{Defect, Localization, Session, TextDirection, Viewport};
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -711,11 +711,12 @@ impl HudStateCheck {
             if game.frame.state.get(key).is_none() {
                 let id = format!("ui-{}", self.scene);
                 let path = game.project.manifest.assets.get(&id);
-                bail!(
+                let message = format!(
                     "{}: {attribute}=\"{key}\" names a key missing from the state of scene {}",
                     path.map_or(id.as_str(), |asset| asset.path.as_str()),
                     self.scene
                 );
+                return Err(Defect::new(Defect::HUD, message).into());
             }
         }
         Ok(())

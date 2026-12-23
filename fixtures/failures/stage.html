@@ -1,0 +1,10 @@
+<style>
+/* Broad rules like these must not reach the error window. */
+button{display:block;width:100%}
+.ticks{position:absolute;left:24px;top:24px;width:200px;height:40px;background:#26304a;color:#fff;font-size:24px}
+.saved{position:absolute;left:24px;top:72px;width:200px;height:40px;background:#26304a;color:#fff;font-size:24px}
+.once{position:absolute;right:24px;bottom:24px;width:120px;height:48px;background:#a33;color:#fff}
+</style>
+<output class="ticks" data-bind="ticks"></output>
+<output class="saved" data-bind="saved"></output>
+<button class="once" data-action="1">Fail once</button>

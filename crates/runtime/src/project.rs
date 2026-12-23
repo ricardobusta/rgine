@@ -42,6 +42,10 @@ pub struct Manifest {
     pub budgets: BTreeMap<CookTarget, BuildBudget>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub build_profiles: BTreeMap<String, crate::BuildProfile>,
+    /// Pools that may drop new entries during play. Development builds stop
+    /// with an error when any other pool overflows.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub allow_overflow: BTreeSet<crate::Pool>,
     #[serde(default)]
     pub tests: BTreeMap<String, String>,
 }

@@ -6,6 +6,7 @@ use serde_json::json;
 use std::{
     collections::BTreeMap,
     fs,
+    io::{Read, Write},
     path::{Path, PathBuf},
     sync::Arc,
     time::SystemTime,
@@ -152,6 +153,52 @@ fn send(req: Request, code: u16, kind: &str, bytes: &[u8]) {
     let _ = req.respond(response);
 }
 
+/// Messages and errors from the open pages, shown in the terminal and kept in
+/// `.rgine/logs/preview.log` for the current server run.
+struct PageLog {
+    file: fs::File,
+    remaining: usize,
+}
+
+impl PageLog {
+    const MAX_MESSAGE: u64 = 64 * 1024;
+    const MAX_FILE: usize = 1024 * 1024;
+
+    fn create(workspace: &Workspace) -> Result<Self> {
+        let directory = workspace.artifacts()?.join("logs");
+        fs::create_dir_all(&directory)?;
+        Ok(Self {
+            file: fs::File::create(directory.join("preview.log"))?,
+            remaining: Self::MAX_FILE,
+        })
+    }
+
+    fn receive(&mut self, mut request: Request) -> Result<()> {
+        let mut bytes = Vec::new();
+        if let Err(error) = request
+            .as_reader()
+            .take(Self::MAX_MESSAGE)
+            .read_to_end(&mut bytes)
+        {
+            eprintln!("Could not read a preview message: {error}");
+            return Ok(());
+        }
+        // Script text must not control the terminal.
+        let mut text: String = String::from_utf8_lossy(&bytes)
+            .chars()
+            .map(|c| if c.is_control() && c != '\n' { ' ' } else { c })
+            .collect();
+        text.push('\n');
+        eprint!("{text}");
+        if text.len() <= self.remaining {
+            self.remaining -= text.len();
+            self.file.write_all(text.as_bytes())?;
+        }
+        send(request, 204, "text/plain", b"");
+        Ok(())
+    }
+}
+
 pub fn serve(workspace: Workspace, host: &Path, port: u16) -> Result<()> {
     let mut preview = Preview::default();
     preview.refresh(&workspace);
@@ -173,11 +220,23 @@ pub fn serve(workspace: Workspace, host: &Path, port: u16) -> Result<()> {
     let server = Server::http(("127.0.0.1", port)).map_err(|error| anyhow!("{error}"))?;
     let address = server.server_addr().to_string();
     println!("http://{address}/");
+    let mut log = PageLog::create(&workspace)?;
     for request in server.incoming_requests() {
         let local = request
             .headers()
             .iter()
             .any(|h| h.field.equiv("Host") && h.value.as_str() == address);
+        if local && request.method() == &Method::Post && request.url() == "/log" {
+            let same_page = request.headers().iter().any(|h| {
+                h.field.equiv("Origin") && h.value.as_str() == format!("http://{address}")
+            });
+            if same_page {
+                log.receive(request)?;
+            } else {
+                send(request, 403, "text/plain", b"Forbidden");
+            }
+            continue;
+        }
         if !local || request.method() != &Method::Get {
             send(request, 403, "text/plain", b"Forbidden");
             continue;
@@ -197,6 +256,7 @@ pub fn serve(workspace: Workspace, host: &Path, port: u16) -> Result<()> {
                 "text/javascript",
                 include_bytes!("../../../web/controls.js"),
             ),
+            "/errors.js" => ("text/javascript", include_bytes!("../../../web/errors.js")),
             "/preview.js" => ("text/javascript", include_bytes!("../../../web/preview.js")),
             "/saves.js" => ("text/javascript", include_bytes!("../../../web/saves.js")),
             "/bindings.js" => (

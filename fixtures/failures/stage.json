@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "id": "stage",
+  "script": "stage.rhai",
+  "fixed_camera": true,
+  "atlas": "sheet",
+  "required": ["ui-stage"],
+  "streamed": ["tone"],
+  "particles": {
+    "capacity": 4,
+    "emitters": {
+      "puff": {"sprite": [0, 0, 1, 1], "size": [8, 2], "lifetime": [3, 3], "velocity": [[-30, -60], [30, -30]]}
+    }
+  }
+}

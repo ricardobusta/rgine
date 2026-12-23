@@ -205,16 +205,14 @@ These choices can wait for the first online game:
 
 ### Failure handling
 
-[Development builds fail loudly and release builds fail gracefully](design.md#requirements). The engine does not meet this requirement yet. Players do not change their failure behavior between development and release builds. These paths hide or lose errors today:
+[Development builds fail loudly and release builds fail gracefully](design.md#requirements). Browser games and live previews follow this section. Native players do not yet, and these paths hide or lose errors there:
 
-- Browser and native players do not check HUD keys against scene state. Validation, replays and MCP previews do.
-- Native players ignore undeclared actions. When their pointer queue is full they drop new presses and moves, and always keep releases.
-- Full particle and presentation pools drop entries. Profiles count them, but play does not report them.
-- Native audio failures print one line to standard error and play continues. Browser save failures show a small notice and a console warning.
-- Native players have no log file, panic hook or error window. A fatal error prints to standard error and closes the game.
-- The browser player shows the raw error text in every build. It installs no panic hook, so a Rust panic loses its message.
+- Native players do not check HUD keys against scene state and do not report full pools.
+- They ignore undeclared actions. When their pointer queue is full they drop new presses and moves, and always keep releases.
+- Native audio failures print one line to standard error and play continues. The mixer drops voices beyond its limit without a report.
+- They have no log file, panic hook or error window. A fatal error prints to standard error and closes the game.
 
-**Accepted, not implemented.** Classify each failure, then apply the build mode:
+Classify each failure, then apply the build mode:
 
 | Failure | Development | Release |
 | --- | --- | --- |
@@ -237,6 +235,21 @@ Dismissing the window resumes the game in development and release builds. This i
 - **Headless runs.** Tests, CLI and MCP runs open no window. They write the log and fail immediately with a nonzero exit code or a structured error.
 
 The window does not depend on game scripts, assets or the HUD. Native players fall back to a system dialog if the renderer failed. A crash that kills the process cannot show a window, so the next launch offers the saved log. An error never overwrites the last valid save.
+
+The first line of the copied text is the error code and message:
+
+| Code | Failure |
+| --- | --- |
+| `RG-SCRIPT` | Script error, with its file, line and column |
+| `RG-HUD` | HUD key that the committed state lacks |
+| `RG-ASSET` | Missing or invalid content |
+| `RG-POOL` | Full pool in a development build. List the pool in `allow_overflow` in `game.toml` when dropping entries is intended, for example `allow_overflow = ["particles"]` |
+| `RG-PANIC` | Rust panic, with its engine source location |
+| `RG-GRAPHICS` | Lost graphics device or a command that it rejected |
+| `RG-EDIT` | Rejected live edit |
+| `RG-ENGINE`, `RG-PAGE` | Any other engine or page error |
+
+Replays fail on a full pool that is not listed, like development play. A live preview copies script output and errors to its terminal and to `.rgine/logs/preview.log`, up to 1 MiB for each run.
 
 #### Finding the cause in release builds
 

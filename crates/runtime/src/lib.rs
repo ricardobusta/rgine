@@ -6,6 +6,7 @@ mod audio;
 mod audio_cue;
 mod build_profile;
 mod display;
+mod failure;
 mod foot_ik;
 mod input_settings;
 #[cfg(feature = "scene-inspector")]
@@ -43,6 +44,10 @@ pub use audio::*;
 pub use audio_cue::{AudioCue, SoundPlayback};
 pub use build_profile::{BuildMode, BuildOptions, BuildProfile, ExportTarget};
 pub use display::*;
+pub use failure::{
+    BuildIdentity, Defect, FailureReport, PanicRecord, Pool, error_code, install_panic_hook,
+    take_panic,
+};
 pub use foot_ik::FootIk;
 pub use input_settings::{Binding, ControllerButton, InputSettings, ResolvedBinding};
 #[cfg(feature = "scene-inspector")]
@@ -108,6 +113,8 @@ pub fn replay_with_progress(
 trait ReplayDriver {
     fn advance(&mut self, input: &Input, check: impl FnMut() -> Result<()>) -> Result<()>;
     fn current(&self) -> &Session;
+    /// Report entries that the last tick dropped from a full pool.
+    fn check_pools(&mut self) -> Result<()>;
 }
 
 impl ReplayDriver for Session {
@@ -117,6 +124,10 @@ impl ReplayDriver for Session {
 
     fn current(&self) -> &Session {
         self
+    }
+
+    fn check_pools(&mut self) -> Result<()> {
+        Session::check_pools(self)
     }
 }
 
@@ -156,7 +167,10 @@ fn run_steps(
         driver
             .advance(&step.input, || progress(ticks, total))
             .with_context(|| format!("step {index}"))?;
-        observe(driver.current()).with_context(|| format!("step {index}"))?;
+        driver
+            .check_pools()
+            .and_then(|()| observe(driver.current()))
+            .with_context(|| format!("step {index}"))?;
         ticks += 1;
         let held = Input {
             movement: step.input.movement,
@@ -168,6 +182,7 @@ fn run_steps(
             }
             driver
                 .advance(&held, || progress(ticks, total))
+                .and_then(|()| driver.check_pools())
                 .and_then(|()| observe(driver.current()))
                 .with_context(|| format!("step {index}"))?;
             ticks += 1;

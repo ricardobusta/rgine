@@ -116,6 +116,7 @@ pub fn capture(game: &Session) -> Result<Capture> {
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.write_header()?.write_image_data(&pixels)?;
+    render.check_device()?;
     Ok(Capture {
         png,
         backend: format!("{:?}", info.backend),

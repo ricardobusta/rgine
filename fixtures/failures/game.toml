@@ -1,0 +1,21 @@
+version = 1
+name = "Rgine failure probes"
+description = "Inject script, content and pool failures while play continues around them."
+entry = "stage"
+save_id = "rgine.failure-probes"
+actions = ["1", "2", "3", "4", "5", "6", "7"]
+
+[scenes]
+stage = "stage.json"
+
+[assets.ui-stage]
+path = "stage.html"
+
+[assets.sheet]
+path = "sheet.png"
+
+[assets.tone]
+path = "tone.wav"
+
+[tests]
+steady = "steady.json"

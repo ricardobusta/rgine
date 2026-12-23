@@ -130,12 +130,16 @@ const MAX_OUTPUT: usize = 64;
 
 #[derive(Default)]
 struct OutputBuffer {
+    verbose: bool,
     lines: Vec<Output>,
     omitted: usize,
 }
 
 impl OutputBuffer {
     fn push(&mut self, level: Level, position: Position, text: &str) {
+        if !self.verbose {
+            return;
+        }
         if self.lines.len() < MAX_OUTPUT {
             self.lines.push(Output {
                 level,
@@ -183,10 +187,10 @@ impl Script {
         ) {
             let buffer = output.clone();
             engine.register_fn("print", move |context: NativeCallContext, value: T| {
-                let position = context.call_position();
-                buffer
-                    .borrow_mut()
-                    .push(Level::Info, position, &text(value));
+                let mut buffer = buffer.borrow_mut();
+                if buffer.verbose {
+                    buffer.push(Level::Info, context.call_position(), &text(value));
+                }
                 ImmutableString::new()
             });
         }
@@ -239,7 +243,8 @@ impl Script {
     }
 
     // Only JSON state crosses the boundary. A failed call cannot partially mutate a live session.
-    pub fn update(&self, state: &Value, event: &Value) -> Result<Changes> {
+    pub fn update(&self, state: &Value, event: &Value, verbose: bool) -> Result<Changes> {
+        self.output.borrow_mut().verbose = verbose;
         let invalid = |error: Box<EvalAltResult>| anyhow!("{}: {error}", self.path);
         let state = to_dynamic(state).map_err(invalid)?;
         let event = to_dynamic(event).map_err(invalid)?;

@@ -1,9 +1,11 @@
 use super::*;
 use crate::{
-    pixel_presenter::PixelPresenter, ui_html::HudDocument, ui_layout::HudPointerRouter,
+    pixel_presenter::PixelPresenter,
+    ui_html::{HudDocument, HudStateCheck},
+    ui_layout::HudPointerRouter,
     ui_overlay::UiOverlay,
 };
-use rgine_runtime::{Input, Pointer, Project, Viewport};
+use rgine_runtime::{BuildIdentity, Defect, FailureReport, Input, Pointer, Project, Viewport};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 mod decode;
@@ -27,6 +29,9 @@ pub struct Player {
     canvas_ui: bool,
     hud_locale: String,
     pixel_presenter: Option<PixelPresenter>,
+    hud_check: HudStateCheck,
+    build: BuildIdentity,
+    log_cursor: u64,
 }
 
 fn scene_hud(game: &Session) -> Result<Option<HudDocument>> {
@@ -87,6 +92,8 @@ fn read_project(
 
 fn load_error(error: anyhow::Error) -> JsValue {
     let message = js_sys::Error::new(&format!("{error:#}"));
+    let code = JsValue::from_str(rgine_runtime::error_code(&error));
+    let _ = js_sys::Reflect::set(&message, &"code".into(), &code);
     let request = error
         .downcast_ref::<rgine_runtime::AssetRequest>()
         .map(|request| ("assetPaths", &request.0))
@@ -103,6 +110,18 @@ fn load_error(error: anyhow::Error) -> JsValue {
         let _ = js_sys::Reflect::set(&message, &key.into(), &paths);
     }
     message.into()
+}
+
+/// Runs when the module loads, so every later panic keeps its message.
+#[wasm_bindgen(start)]
+pub fn install_panic_hook() {
+    rgine_runtime::install_panic_hook();
+}
+
+/// The message and source location of a panic since the last call.
+#[wasm_bindgen]
+pub fn take_panic() -> Option<String> {
+    rgine_runtime::take_panic().map(|panic| panic.message)
 }
 
 #[wasm_bindgen]
@@ -186,7 +205,57 @@ impl Player {
             canvas_ui,
             hud_locale,
             pixel_presenter: None,
+            hud_check: HudStateCheck::default(),
+            build: BuildIdentity::default(),
+            log_cursor: 0,
         })
+    }
+
+    /// Read the build mode and identity from the package index.
+    pub fn set_identity(&mut self, index: &str) -> Result<(), JsError> {
+        self.build = serde_json::from_str(index)?;
+        self.game.set_mode(self.build.mode());
+        Ok(())
+    }
+
+    /// Records written since the last call, or nothing when there are none.
+    pub fn take_log(&mut self) -> Option<String> {
+        let records: Vec<_> = self
+            .game
+            .log()
+            .follow(&mut self.log_cursor)
+            .map(|record| serde_json::json!({"level":record.level, "text":record.to_string()}))
+            .collect();
+        (!records.is_empty()).then(|| serde_json::Value::from(records).to_string())
+    }
+
+    /// Report work the committed tick dropped and HUD keys its state lacks.
+    pub fn check(&mut self) -> Result<(), JsValue> {
+        self.game
+            .check_pools()
+            .and_then(|()| self.hud_check.check(&self.game))
+            .map_err(load_error)
+    }
+
+    pub fn failure_report(
+        &self,
+        code: &str,
+        message: &str,
+        count: u64,
+        platform: &str,
+        trace: Option<String>,
+    ) -> String {
+        FailureReport {
+            code,
+            message,
+            count,
+            build: &self.build,
+            platform: &format!("web, {platform}"),
+            graphics: &self.backend,
+            game: Some(&self.game),
+            trace: trace.as_deref(),
+        }
+        .to_string()
     }
 
     pub fn backend(&self) -> String {
@@ -472,7 +541,14 @@ impl Player {
         self.game.step(&input).map_err(load_error)
     }
 
-    pub fn draw(&mut self, width: u32, height: u32) -> Result<(), JsError> {
+    pub fn draw(&mut self, width: u32, height: u32) -> Result<(), JsValue> {
+        self.try_draw(width, height).map_err(load_error)
+    }
+}
+
+impl Player {
+    fn try_draw(&mut self, width: u32, height: u32) -> Result<()> {
+        self.renderer.check_device()?;
         if width == 0 || height == 0 {
             return Ok(());
         }
@@ -481,7 +557,7 @@ impl Player {
             self.config.height = height;
             self.surface.configure(&self.renderer.device, &self.config);
         }
-        self.sync_hud().map_err(js_error)?;
+        self.sync_hud()?;
         let presentation = if self.canvas_ui {
             self.game.project.manifest.pixel.map(|grid| {
                 grid.layout(Viewport {
@@ -506,7 +582,10 @@ impl Player {
             self.renderer.size = size;
             self.renderer.depth = Renderer::make_depth(&self.renderer.device, size);
         }
-        let image = self.surface.get_current_texture()?;
+        let image = self
+            .surface
+            .get_current_texture()
+            .map_err(|error| Defect::new(Defect::GRAPHICS, error.to_string()))?;
         let slot = self.timer.as_mut().and_then(GpuTimer::reserve);
         let view = image.texture.create_view(&Default::default());
         let mut encoder = if presentation.is_some() {
@@ -525,32 +604,25 @@ impl Player {
                 .composite(&mut encoder, &view, layout);
         }
         if self.canvas_ui {
-            let hud = self
-                .hud
-                .as_ref()
-                .unwrap()
-                .layout_localized(
-                    Viewport {
-                        width,
-                        height,
-                        insets: self.hud_insets,
-                    },
-                    self.hud_scale,
-                    &self.game.frame.state,
-                    self.game.project.manifest.localization.as_ref(),
-                    Some(&self.hud_locale),
-                )
-                .map_err(js_error)?;
-            self.ui
-                .draw(
-                    &self.renderer.device,
-                    &self.renderer.queue,
-                    &mut encoder,
-                    &view,
-                    &hud,
-                    [width, height],
-                )
-                .map_err(js_error)?;
+            let hud = self.hud.as_ref().unwrap().layout_localized(
+                Viewport {
+                    width,
+                    height,
+                    insets: self.hud_insets,
+                },
+                self.hud_scale,
+                &self.game.frame.state,
+                self.game.project.manifest.localization.as_ref(),
+                Some(&self.hud_locale),
+            )?;
+            self.ui.draw(
+                &self.renderer.device,
+                &self.renderer.queue,
+                &mut encoder,
+                &view,
+                &hud,
+                [width, height],
+            )?;
         }
         if let (Some(timer), Some(index)) = (&mut self.timer, slot) {
             timer.submit(index, &self.renderer, encoder);

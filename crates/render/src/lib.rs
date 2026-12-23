@@ -262,6 +262,7 @@ impl GpuAssets {
 }
 
 struct Renderer {
+    lost: std::sync::Arc<std::sync::Mutex<Option<String>>>,
     format: wgpu::TextureFormat,
     sprites: Option<sprites::Batch>,
     #[cfg(target_arch = "wasm32")]
@@ -324,6 +325,15 @@ impl Renderer {
         }
     }
 
+    /// A lost device cannot draw again. Report it once per attempt.
+    fn check_device(&self) -> Result<()> {
+        let lost = self.lost.lock().map_or(None, |lost| lost.clone());
+        lost.map_or(Ok(()), |message| {
+            let message = format!("The graphics device was lost: {message}");
+            Err(rgine_runtime::Defect::new(rgine_runtime::Defect::GRAPHICS, message).into())
+        })
+    }
+
     async fn new(
         adapter: &wgpu::Adapter,
         format: wgpu::TextureFormat,
@@ -347,6 +357,20 @@ impl Renderer {
                 ..Default::default()
             })
             .await?;
+        let lost = std::sync::Arc::new(std::sync::Mutex::new(None));
+        // The WebGPU backend drops this closure before the browser can call it,
+        // so the page listens for a lost device itself.
+        #[cfg(not(target_arch = "wasm32"))]
+        let report = lost.clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        device.set_device_lost_callback(move |reason, message| {
+            // Dropping a renderer also ends its device.
+            if !matches!(reason, wgpu::DeviceLostReason::Destroyed)
+                && let Ok(mut report) = report.lock()
+            {
+                report.get_or_insert(message);
+            }
+        });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("solid"),
             source: wgpu::ShaderSource::Wgsl(
@@ -505,6 +529,7 @@ impl Renderer {
             }],
         });
         Ok(Self {
+            lost,
             format,
             sprites: None,
             #[cfg(target_arch = "wasm32")]

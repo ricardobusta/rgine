@@ -106,6 +106,7 @@ def web():
             for test in WEB.get(project, []):
                 run("node", f"tools/test-{test}.mjs", folder, timeout=240)
     run("node", "tools/test-preview.mjs", timeout=240)
+    run("node", "tools/test-errors.mjs", timeout=240)
     run("node", "tools/test-instance-grid.mjs", "samples/gallery", timeout=240)
 
 

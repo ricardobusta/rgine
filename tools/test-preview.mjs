@@ -112,6 +112,10 @@ try {
         await writeFile(path,"{");
         await status.waitFor({state:"visible", timeout:5000});
         assert.match(await status.innerText(), /board.json/);
+        // The rejected edit stops play in the error window until it is dismissed.
+        const rejected = page.locator('#rgine-error button[data-error="resume"]');
+        await rejected.click();
+        await page.locator("#rgine-error").waitFor({state:"detached"});
         await page.keyboard.press("ArrowLeft");
         await waitCenter(250);
         await resize(0);
@@ -119,6 +123,9 @@ try {
         await resize(5);
         await waitCenter(200);
         await status.waitFor({state:"hidden", timeout:5000});
+        // A good edit also closes a window that is still open.
+        await page.locator("#rgine-error").waitFor({state:"detached"});
+        assert.match(await readFile(join(root,".rgine/logs/preview.log"),"utf8"), /Invalid board size/);
         assert.equal(await page.locator("[data-bind=column]").innerText(), "2");
         const hud = join(root, "board.html");
         const original = await readFile(hud,"utf8");

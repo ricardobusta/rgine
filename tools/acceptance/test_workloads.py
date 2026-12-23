@@ -225,6 +225,8 @@ greeting = "Ready"
             dict(expect={"/presentationPool/active":1,"/presentationCue/text":"first","/presentationPool/overflows":1}),
             dict(expect={"/presentationPool/active":0,"/presentationCue":None}),
         ])
+        self.invoke("test", "--scenario", "field", reject="The presentation pool is full")
+        manifest.write_text('allow_overflow = ["presentation"]\n' + manifest.read_text())
         self.invoke("test", "--scenario", "field")
         report = self.invoke("profile", "--scenario", "field", "--warmup", "2", "--frames", "4")
         self.assertEqual(report["presentationPool"], {"capacity":1,"active":0,"highWater":1,"overflows":2})

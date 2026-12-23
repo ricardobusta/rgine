@@ -1,0 +1,254 @@
+//! Turn a failure into a stable code and text that a player can copy.
+use crate::{BuildMode, LoggedError, ScriptError, Session};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::{
+    fmt::{self, Write as _},
+    sync::Mutex,
+};
+
+/// Bounded queues that drop new work when they are full.
+#[derive(
+    Clone, Copy, Debug, Deserialize, Eq, JsonSchema, Ord, PartialEq, PartialOrd, Serialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Pool {
+    Particles,
+    Presentation,
+    /// Native voices and queued audio commands.
+    Audio,
+    /// Pointer contacts waiting for a tick.
+    Input,
+}
+
+impl Pool {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Particles => "particles",
+            Self::Presentation => "presentation",
+            Self::Audio => "audio",
+            Self::Input => "input",
+        }
+    }
+}
+
+/// A defect whose code does not follow from a more specific error type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Defect {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl fmt::Display for Defect {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Defect {}
+
+impl Defect {
+    pub const HUD: &'static str = "RG-HUD";
+    pub const POOL: &'static str = "RG-POOL";
+    pub const PANIC: &'static str = "RG-PANIC";
+    pub const GRAPHICS: &'static str = "RG-GRAPHICS";
+    pub const ASSET: &'static str = "RG-ASSET";
+
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+
+    pub fn full_pool(pool: Pool, detail: &str) -> Self {
+        let name = pool.name();
+        Self::new(
+            Self::POOL,
+            format!(
+                "The {name} pool is full and dropped new entries ({detail}). \
+                 Raise its limit, or add \"{name}\" to allow_overflow in game.toml"
+            ),
+        )
+    }
+}
+
+/// The code groups reports of one kind across builds.
+pub fn error_code(error: &anyhow::Error) -> &'static str {
+    if let Some(logged) = error.downcast_ref::<LoggedError>() {
+        return error_code(&logged.error);
+    }
+    for cause in error.chain() {
+        if cause.is::<ScriptError>() {
+            return "RG-SCRIPT";
+        }
+        if let Some(defect) = cause.downcast_ref::<Defect>() {
+            return defect.code;
+        }
+    }
+    "RG-ENGINE"
+}
+
+/// Identity of a packaged build, read from its `project.json`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BuildIdentity {
+    pub build_id: Option<String>,
+    pub build_profile: Option<BuildMode>,
+    pub revision: Option<String>,
+    pub engine: EngineIdentity,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct EngineIdentity {
+    pub commit: Option<String>,
+}
+
+impl BuildIdentity {
+    /// A package without a profile comes from a development host.
+    pub fn mode(&self) -> BuildMode {
+        self.build_profile.unwrap_or(BuildMode::Development)
+    }
+}
+
+pub struct FailureReport<'a> {
+    pub code: &'a str,
+    pub message: &'a str,
+    pub count: u64,
+    pub build: &'a BuildIdentity,
+    pub platform: &'a str,
+    pub graphics: &'a str,
+    pub game: Option<&'a Session>,
+    pub trace: Option<&'a str>,
+}
+
+/// Records quoted in the copied text, newest last.
+const QUOTED: usize = 20;
+
+impl fmt::Display for FailureReport<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let or_unknown = |value: &Option<String>| value.clone().unwrap_or("unknown".into());
+        writeln!(out, "{}: {}", self.code, self.message)?;
+        writeln!(out, "Occurrences: {}", self.count)?;
+        let mode = match self.build.mode() {
+            BuildMode::Development => "development",
+            BuildMode::Release => "release",
+        };
+        writeln!(out, "Build: {} ({mode})", or_unknown(&self.build.build_id))?;
+        // A package streams its files, so only its index has the full revision.
+        // A live preview has no package and changes with each edit.
+        let revision = match self.game {
+            Some(game) if self.build.build_id.is_none() => Some(game.project.revision.clone()),
+            _ => self.build.revision.clone(),
+        };
+        writeln!(out, "Project: {}", or_unknown(&revision))?;
+        writeln!(out, "Engine: {}", or_unknown(&self.build.engine.commit))?;
+        writeln!(out, "Platform: {}, {}", self.platform, self.graphics)?;
+        if let Some(game) = self.game {
+            let frame = &game.frame;
+            writeln!(
+                out,
+                "Scene: {}, tick {}, seed {}",
+                frame.scene, frame.tick, frame.seed
+            )?;
+            let records = game.log().records();
+            if records.len() > 0 {
+                let skip = records.len().saturating_sub(QUOTED);
+                writeln!(out, "Log:")?;
+                for record in records.skip(skip) {
+                    writeln!(out, "  {record}")?;
+                }
+            }
+        }
+        if let Some(trace) = self.trace {
+            writeln!(out, "Stack:\n{}", trace.trim_end())?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct PanicRecord {
+    pub message: String,
+    pub trace: Option<String>,
+}
+
+static LAST_PANIC: Mutex<Option<PanicRecord>> = Mutex::new(None);
+
+/// Keep the message, source location and stack of a panic on any thread. The
+/// default hook still prints it on native targets.
+pub fn install_panic_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let text = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(ToString::to_string)
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "panic without a message".into());
+        let mut message = String::new();
+        if let Some(location) = info.location() {
+            let _ = write!(message, "{location}: ");
+        }
+        message += &text;
+        let trace = (!cfg!(target_arch = "wasm32"))
+            .then(|| std::backtrace::Backtrace::force_capture().to_string());
+        let mut last = LAST_PANIC.lock().unwrap_or_else(|lock| lock.into_inner());
+        // A panic while unwinding must not hide the first cause.
+        last.get_or_insert(PanicRecord { message, trace });
+        drop(last);
+        previous(info);
+    }));
+}
+
+pub fn take_panic() -> Option<PanicRecord> {
+    LAST_PANIC
+        .lock()
+        .unwrap_or_else(|lock| lock.into_inner())
+        .take()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyhow::Context;
+
+    #[test]
+    fn codes_survive_context_and_attached_logs() {
+        let pool = anyhow::Error::from(Defect::full_pool(Pool::Audio, "32 voices"));
+        assert_eq!(error_code(&pool), "RG-POOL");
+        let wrapped = Err::<(), _>(pool).context("step 3").unwrap_err();
+        assert_eq!(error_code(&wrapped), "RG-POOL");
+        let logged = anyhow::Error::from(LoggedError {
+            error: wrapped,
+            log: "line".into(),
+        });
+        assert_eq!(error_code(&logged), "RG-POOL");
+        assert_eq!(error_code(&anyhow::anyhow!("other")), "RG-ENGINE");
+    }
+
+    #[test]
+    fn report_has_enough_identity_without_a_game() {
+        let build: BuildIdentity = serde_json::from_value(serde_json::json!({
+            "buildId":"abc", "buildProfile":"release", "revision":"r1",
+            "engine":{"commit":"e1", "dirty":false}, "files":{}
+        }))
+        .unwrap();
+        let text = FailureReport {
+            code: "RG-ENGINE",
+            message: "broken",
+            count: 2,
+            build: &build,
+            platform: "linux x86_64",
+            graphics: "Vulkan",
+            game: None,
+            trace: None,
+        }
+        .to_string();
+        assert_eq!(
+            text,
+            "RG-ENGINE: broken\nOccurrences: 2\nBuild: abc (release)\nProject: r1\nEngine: e1\nPlatform: linux x86_64, Vulkan\n"
+        );
+    }
+}

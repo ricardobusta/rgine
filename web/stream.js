@@ -201,6 +201,8 @@ export async function transfer(game, project, input, request, validate, controll
                     request = error;
                     continue;
                 }
+                // The content arrived and the tick itself failed.
+                if (error.code) throw error;
                 sources.clear();
                 game.cancel_transfers();
                 show();

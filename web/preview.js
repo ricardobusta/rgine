@@ -1,10 +1,18 @@
 // Served only by the local development host. Poll serially to keep saves ordered.
-export function watch(project, status, apply) {
+export function sendLog(text) {
+    fetch("./log", {method:"POST", body:text}).catch(error => console.warn("Preview log unavailable", error));
+}
+
+// A rejected edit opens the error window once and leaves a marker until a good
+// edit arrives. The last working revision stays loaded behind both.
+export function watch(project, status, errors, apply) {
     let rejected;
     let diagnostic;
     function report(message) {
         if (diagnostic === message) return;
         diagnostic = message;
+        if (message && message !== "Preview server unavailable") errors.report({code:"RG-EDIT", message}, {live:true});
+        else if (!message) errors.dismissLive();
         status.hidden = !message;
         status.textContent = message ? "Preview update failed — " + message : "";
         status.style.pointerEvents = "none";
@@ -31,14 +39,14 @@ export function watch(project, status, apply) {
             try {
                 if (!await apply(next)) return;
             } catch (error) {
-                rejected = {revision: next.revision, message: String(error)};
+                rejected = {revision: next.revision, message: String(error?.message ?? error)};
                 throw error;
             }
             project = next;
             rejected = undefined;
             report("");
         } catch (error) {
-            report(String(error));
+            report(String(error?.message ?? error));
         } finally {
             setTimeout(poll, 100);
         }

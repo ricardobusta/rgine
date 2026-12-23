@@ -1,0 +1,1 @@
+{"seed": 5, "steps": [{"ticks": 3, "expect": {"/state/ticks": 3}}, {"input": {"actions": ["6"]}, "expect": {"/state/saved": 1, "/state/ticks": 4}}]}

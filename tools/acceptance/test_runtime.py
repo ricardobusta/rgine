@@ -93,6 +93,12 @@ fn update(s,e) {
             if "retry" in e.input.actions { bursts = [#{emitter:"missing", position:[0.5,0], count:1}]; }
             #{state:s, emit_particles:bursts}
         }'''
+        self.steps = [dict(input={"actions":["begin"]}, expect={"/tick":1})]
+        self.write()
+        for target in ([], ["--target", "web"]):
+            self.invoke("test", "--scenario", "probe", *target, reject="The particles pool is full")
+        # A game that drops particles on purpose says so once in its manifest.
+        self.manifest = 'allow_overflow = ["particles"]\n' + self.manifest
         self.steps = [
             dict(input={"actions":["begin"]}, expect={"/particlePool/active":5,"/particlePool/overflows":1}),
             dict(input={"lifecycle":"suspend"}, ticks=10, expect={"/particlePool/active":5,"/tick":1}),

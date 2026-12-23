@@ -95,6 +95,7 @@ struct Preview {
 impl Preview {
     fn step(&mut self, input: &Input) -> Result<()> {
         self.session.step(input)?;
+        self.session.check_pools()?;
         self.hud.check(&self.session)
     }
 

@@ -160,6 +160,7 @@ pub struct Session {
     services: crate::services::Services,
     presentation_overflows: u64,
     particle_overflows: u64,
+    overflowed: Vec<crate::Pool>,
     log: ScriptLog,
 }
 
@@ -168,6 +169,7 @@ pub struct Session {
 #[derive(Default)]
 struct ScriptLog {
     log: crate::Log,
+    quiet: bool,
     waiting: std::cell::RefCell<Vec<(String, u64, String, crate::script::Output)>>,
 }
 
@@ -263,6 +265,7 @@ impl Session {
             services: crate::services::Services::default(),
             presentation_overflows: 0,
             particle_overflows: 0,
+            overflowed: Vec::new(),
             log: ScriptLog::default(),
         }
     }
@@ -573,9 +576,60 @@ impl Session {
     }
 
     pub fn step(&mut self, input: &Input) -> Result<()> {
+        let before = [self.particle_overflows, self.presentation_overflows];
         let result = self.try_step(input);
         self.log.settle(&result);
+        if self.particle_overflows != before[0] {
+            self.pool_overflow(crate::Pool::Particles);
+        }
+        if self.presentation_overflows != before[1] {
+            self.pool_overflow(crate::Pool::Presentation);
+        }
         result
+    }
+
+    /// Log entries dropped from a full pool. `check_pools` reports them as an
+    /// error once, after the tick that dropped them has committed.
+    pub fn pool_overflow(&mut self, pool: crate::Pool) {
+        let message = "The pool is full. New entries were dropped";
+        self.write_log(crate::Level::Warning, pool.name(), message);
+        if !self.overflowed.contains(&pool) {
+            self.overflowed.push(pool);
+        }
+    }
+
+    pub fn check_pools(&mut self) -> Result<()> {
+        if self.overflowed.is_empty() {
+            return Ok(());
+        }
+        let allowed = &self.project.manifest.allow_overflow;
+        let pool = self.overflowed.iter().find(|pool| !allowed.contains(pool));
+        let failure = pool.filter(|_| !self.log.quiet).map(|&pool| {
+            let detail = match pool {
+                crate::Pool::Particles => self.particle_stats(),
+                crate::Pool::Presentation => self.presentation_pool_stats(),
+                _ => None,
+            }
+            .map_or_else(
+                || "at its limit".into(),
+                |stats| format!("capacity {}", stats.capacity),
+            );
+            crate::Defect::full_pool(pool, &detail)
+        });
+        self.overflowed.clear();
+        failure.map_or(Ok(()), |defect| Err(defect.into()))
+    }
+
+    pub fn write_log(&mut self, level: crate::Level, source: &str, message: &str) {
+        let frame = &self.frame;
+        self.log
+            .log
+            .write(level, &frame.scene, frame.tick, source, message);
+    }
+
+    /// Release sessions skip script output and keep playing when a pool fills.
+    pub fn set_mode(&mut self, mode: crate::BuildMode) {
+        self.log.quiet = mode == crate::BuildMode::Release;
     }
 
     fn try_step(&mut self, input: &Input) -> Result<()> {
@@ -952,7 +1006,7 @@ fn dispatch(
         event
     };
     let script = &project.scripts[&frame.scene];
-    let changes = script.update(&frame.state, &event);
+    let changes = script.update(&frame.state, &event, !log.quiet);
     log.collect(frame, &scene.script, script);
     let changes = changes?;
     #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]

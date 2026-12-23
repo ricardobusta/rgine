@@ -104,6 +104,13 @@ pub(crate) fn artifact_engine(engine: &Value) -> Value {
     })
 }
 
+/// Name the build by its complete index: content, engine, mode and target.
+pub(crate) fn seal_identity(index: &mut Value) -> Result<()> {
+    let hash = blake3::hash(&serde_json::to_vec(index)?).to_hex();
+    index["buildId"] = json!(&hash[..16]);
+    Ok(())
+}
+
 pub struct WebBuild<'a> {
     pub host: &'a Path,
     pub output: &'a Path,
@@ -232,6 +239,10 @@ impl WebBuild<'_> {
             include_bytes!("../../../web/controls.js"),
         )?;
         fs::write(
+            root.join("errors.js"),
+            include_bytes!("../../../web/errors.js"),
+        )?;
+        fs::write(
             root.join("saves.js"),
             include_bytes!("../../../web/saves.js"),
         )?;
@@ -322,6 +333,7 @@ impl WebBuild<'_> {
             index["mediaEncryption"] = media.metadata();
             index["protection"]["sealedPayloadCount"] = json!(media.len());
         }
+        seal_identity(&mut index)?;
         fs::write(root.join("project.json"), serde_json::to_vec(&index)?)?;
 
         let entries = list_files(root)?;
@@ -349,6 +361,7 @@ impl WebBuild<'_> {
         };
         let mut result = json!({
             "revision":project.revision,
+            "buildId":index["buildId"],
             "target":target,
             "path":output,
             "cookedBytes":size,

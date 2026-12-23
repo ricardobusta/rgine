@@ -11,6 +11,7 @@ MAX_UNCOMPRESSED = 500 * 1024 * 1024
 REQUIRED = {
     "index.html",
     "player.js",
+    "errors.js",
     "stream.js",
     "decode.js",
     "controls.js",

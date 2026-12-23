@@ -195,6 +195,7 @@ impl DesktopBuild<'_> {
         if let Some(name) = profile_name {
             index["buildProfileName"] = json!(name);
         }
+        export::seal_identity(&mut index)?;
         fs::write(resources.join("project.json"), serde_json::to_vec(&index)?)?;
         let entries = export::list_files(staging.path())?;
         let size = export::package_size(&entries)?;
@@ -221,6 +222,7 @@ impl DesktopBuild<'_> {
         );
         fs::rename(staging.path(), output)?;
         let mut report = json!({"target":target.name(),"targetArch":architecture,"revision":project.revision,"path":output,
+        "buildId":index["buildId"],
         "entrypoint":entry,"buildProfile":profile,"packageFiles":entries.len(),
         "uncompressedBytes":size,"engine":engine,"cook":bundle.report});
         if let Some((_, minimum)) = ios {
