@@ -1,11 +1,11 @@
 import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, openSample} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 import {mkdir} from "node:fs/promises";
 
 const directory = process.argv[2];
 assert(directory, "usage: node tools/test-sunwake.mjs EXTRACTED_BUILD");
-const captures = "samples/sunwake/.rgine/captures";
+const captures = "samples/gallery/.rgine/captures/sunwake";
 await mkdir(captures, {recursive:true});
 const {server, base} = await hostBuild(directory);
 let browser;
@@ -68,6 +68,7 @@ try {
             await page.waitForFunction(() => document.querySelector("canvas").dataset.backend, null, {polling:50});
             await step(3);
             if (mode === "webgl2") assert.equal(await page.locator("canvas").getAttribute("data-backend"), "Gl");
+            await openSample(page, 1, step);
         };
         try {
             await open();

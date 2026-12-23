@@ -1,5 +1,5 @@
 import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, openSample} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 
 const directory=process.argv[2];
@@ -29,6 +29,7 @@ try{
             await page.goto(base+"/?backend="+mode);
             await page.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
             await step(2);
+            await openSample(page,3,step);
 
             await page.keyboard.press("Space");
             await step(1);
@@ -51,6 +52,7 @@ try{
             await page.reload();
             await page.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
             await step(2);
+            await openSample(page,3,step);
             assert.equal(await page.locator(".panel").nth(0).innerText(),"SCORE\n0 / 5");
             assert.equal(await page.locator(".panel").nth(1).innerText(),"BEST\n1",
                 "best score must survive application reload");

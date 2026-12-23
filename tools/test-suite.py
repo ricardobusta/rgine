@@ -20,12 +20,9 @@ WEB = {
     "fixtures/lod": ["lod"],
     "fixtures/contracts": ["web", "iframe", "spatial"],
     "fixtures/physics": ["physics"],
-    "samples/sunwake": ["sunwake"],
     "samples/arcade": ["arcade", "stream"],
-    "samples/verdant-walk": ["verdant", "decode"],
-    "samples/pocket-orchard": ["orchard"],
-    "samples/target-run": ["target-run", "save-recovery"],
-    "samples/signal-vault": ["signal-vault"],
+    "samples/gallery": ["sunwake", "signal-vault", "target-run", "save-recovery",
+                        "orchard", "verdant", "decode"],
 }
 
 
@@ -89,7 +86,7 @@ def web():
             run(*export, archive, capture=True)
             run(PYTHON, "tools/test-itch-package.py", archive)
             run(PYTHON, "tools/check-tree.py", "--zip", archive)
-            if project == "samples/sunwake":
+            if project == "samples/gallery":
                 repeat = root / "second.zip"
                 run(*export, repeat, capture=True)
                 assert archive.read_bytes() == repeat.read_bytes(), "repeat export changed"
@@ -109,7 +106,7 @@ def web():
             for test in WEB.get(project, []):
                 run("node", f"tools/test-{test}.mjs", folder, timeout=240)
     run("node", "tools/test-preview.mjs", timeout=240)
-    run("node", "tools/test-instance-grid.mjs", "samples/instance-grid", timeout=240)
+    run("node", "tools/test-instance-grid.mjs", "samples/gallery", timeout=240)
 
 
 def migration():

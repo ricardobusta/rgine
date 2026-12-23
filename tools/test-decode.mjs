@@ -1,11 +1,11 @@
 // Compare the same fixed scene with the decoder worker and the local fallback.
 import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, openSample} from "./browser-host.mjs";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 
 const directory=process.argv[2];
-assert(directory,"usage: node tools/test-decode.mjs EXPORTED_MEADOW");
+assert(directory,"usage: node tools/test-decode.mjs EXPORTED_GALLERY");
 const {server,base}=await hostBuild(directory);
 let browser;
 try {
@@ -19,7 +19,7 @@ try {
             if(m.text().includes("Decoder worker unavailable"))warnings.push(m.text());
         });
         await page.addInitScript(()=>{
-            // Hold the game clock at spawn for a repeatable pixel comparison.
+            // Hold the game clock at the meadow spawn for a repeatable pixel comparison.
             window.requestAnimationFrame=callback=>{window.drawFrame=callback;};
             const probe=window.probe={workers:0,active:0,bytes:0,paths:[],ticks:0,stalls:[]};
             let last=performance.now();
@@ -64,6 +64,10 @@ try {
         for(const mode of ["fallback","worker","blocked"]){
             await page.goto(base+"/?backend="+backend+"&"+mode);
             await page.waitForFunction(()=>window.drawFrame,null,{polling:25,timeout:20000});
+            // One tick shows the menu. The next opens the meadow, which loads and decodes its media.
+            await page.evaluate(()=>window.drawFrame(0));
+            await page.evaluate(()=>window.drawFrame(17));
+            await openSample(page,5,()=>page.evaluate(()=>window.drawFrame(34)));
             // Wait for the timer to observe any final synchronous work.
             await page.waitForTimeout(20);
             const probe=await page.evaluate(()=>window.finishProbe());
@@ -71,11 +75,11 @@ try {
             assert.equal(probe.workers,mode==="worker"?1:0);
             assert.equal(probe.active,0);
             if(mode==="worker"){
-                assert(probe.paths.includes("materials.png") && probe.paths.includes("shore.rgm"));
+                assert(probe.paths.includes("game/verdant-walk/assets/textures/materials.png") && probe.paths.includes("game/verdant-walk/assets/models/shore.rgm"));
                 assert(probe.bytes>3072*2048*4);
                 assert(probe.ticks>0,"the event loop must run while the worker decodes");
             }
-            // A timestamp earlier than startup gives the first draw zero simulation ticks.
+            // An earlier timestamp draws again without advancing the simulation.
             await page.evaluate(()=>window.drawFrame(0));
             const actualBackend=await page.locator("canvas").getAttribute("data-backend");
             if(backend==="webgl2")assert.equal(actualBackend,"Gl");

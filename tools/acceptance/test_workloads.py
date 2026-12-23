@@ -146,7 +146,7 @@ greeting = "Ready"
         self.assertGreater(sky[2], 100)
 
     def protect_save(self, failure):
-        self.copy_project("samples/target-run")
+        self.copy_project("samples/gallery")
         out = self.root / ".rgine/builds/recovery"
         self.invoke("export", "--development", "--output", out)
         result = subprocess.run(["node", "tools/test-save-recovery.mjs", out, failure],
@@ -185,8 +185,8 @@ greeting = "Ready"
         self.invoke("test", "--scenario", "jump", reject="Invalid Arcade stage")
 
     def test_m2_8_suspension_does_not_consume_animation_ticks(self):
-        self.copy_project("samples/instance-grid")
-        self.route("controls.json", [
+        self.copy_project("samples/gallery", entry="field")
+        self.route("game/instance-grid/tests/controls.json", [
             dict(ticks=5, expect={"/state/tick": 5}),
             dict(input={"lifecycle":"suspend"}, ticks=120, expect={"/tick":5, "/state/tick":5}),
             dict(input={"lifecycle":"resume"}, expect={"/tick":6, "/state/tick":6}),
@@ -194,7 +194,7 @@ greeting = "Ready"
         self.invoke("test", "--scenario", "controls")
 
     def test_m2_8_profile_reports_pool_and_frame_coverage(self):
-        self.copy_project("samples/instance-grid")
+        self.copy_project("samples/gallery", entry="field")
         profile = self.invoke("profile", "--scenario", "field", "--warmup", "5", "--frames", "90")
         self.assertIn("presentationPool", profile)
         pool = profile["presentationPool"]
@@ -208,12 +208,12 @@ greeting = "Ready"
         # Two cues contend for one slot at entry. The first loop is warmup,
         # and each measured loop has one rejected cue and ends empty.
         manifest = self.root / "game.toml"
-        manifest.write_text(manifest.read_text().replace('field = "field-replay.json"', 'field = "pool.json"'))
-        scene_path = self.root / "field.json"
+        manifest.write_text(manifest.read_text().replace('field = "game/instance-grid/tests/field-replay.json"', 'field = "game/instance-grid/tests/pool.json"'))
+        scene_path = self.root / "game/instance-grid/scenes/field.json"
         scene = json.loads(scene_path.read_text())
         scene["presentation_capacity"] = 1
         scene_path.write_text(json.dumps(scene))
-        (self.root / "field.rhai").write_text('''
+        (self.root / "game/instance-grid/scripts/field.rhai").write_text('''
             fn update(s,e) {
                 if e.tick == 1 && e.phase == "step" {
                     return #{state:s, present:[#{text:"first",ticks:1},#{text:"second",ticks:2}]};
@@ -221,7 +221,7 @@ greeting = "Ready"
                 #{state:s}
             }
         ''')
-        self.route("pool.json", [
+        self.route("game/instance-grid/tests/pool.json", [
             dict(expect={"/presentationPool/active":1,"/presentationCue/text":"first","/presentationPool/overflows":1}),
             dict(expect={"/presentationPool/active":0,"/presentationCue":None}),
         ])
@@ -231,18 +231,18 @@ greeting = "Ready"
         self.assertEqual(report["cpuUpdateUs"]["samples"], 4)
 
     def test_m3_2_distance_lod_reduces_drawn_geometry(self):
-        self.copy_project("samples/instance-grid")
-        path = self.root / "field.json"
+        self.copy_project("samples/gallery", entry="field")
+        path = self.root / "game/instance-grid/scenes/field.json"
         scene = json.loads(path.read_text())
         scene["entities"] = [e for e in scene["entities"] if e.get("movable")]
         self.assertEqual(len(scene["entities"]), 256)
         # Keep every actor directly in front of the camera at both distances.
         for entity in scene["entities"]:
             entity["components"]["lod"] = [{"distance": 25, "asset": "coarse"}]
-        (self.root / "field.rhai").write_text("fn update(s,e) { #{state:s} }")
+        (self.root / "game/instance-grid/scripts/field.rhai").write_text("fn update(s,e) { #{state:s} }")
         manifest = self.root / "game.toml"
         manifest.write_text(manifest.read_text() + '\n[assets.coarse]\npath = "coarse.rgm"\n')
-        marker = (self.root / "marker.rgm").read_bytes()
+        marker = (self.root / "game/instance-grid/assets/models/marker.rgm").read_bytes()
         self.assertEqual(marker[:4], b"RGM1")
         (self.root / "coarse.rgm").write_bytes(marker[:4 + 3 * 24])
         def measure(z):

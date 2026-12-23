@@ -1084,10 +1084,15 @@ fn spatial_sound_validates_streamed_bytes_before_committing() -> Result<()> {
 
 #[test]
 fn reward_confirmation_rolls_back_if_the_tick_fails() -> Result<()> {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../samples/pocket-orchard");
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../samples/gallery");
     let project = Project::read(|path| {
         let source = fs::read(root.join(path))?;
-        if path == "orchard.rhai" {
+        if path == "game.toml" {
+            let source = String::from_utf8(source)?
+                .replace("\nentry = \"menu\"\n", "\nentry = \"orchard\"\n");
+            return Ok(source.into_bytes());
+        }
+        if path == "game/pocket-orchard/scripts/orchard.rhai" {
             let source = String::from_utf8(source)?.replace(
                 "    result\n}",
                 "    if \"upgrade\" in event.input.actions { result.sound = \"missing\"; }\n    result\n}",
@@ -1129,6 +1134,9 @@ fn reward_confirmation_rolls_back_if_the_tick_fails() -> Result<()> {
         session.snapshot()["services"]["rewardedAds"],
         serde_json::Value::Null
     );
-    assert_eq!(session.frame.checkpoint.as_ref().unwrap()["credits"], 40);
+    assert_eq!(
+        session.frame.checkpoint.as_ref().unwrap()["games"]["orchard"]["credits"],
+        40
+    );
     Ok(())
 }

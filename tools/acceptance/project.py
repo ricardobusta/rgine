@@ -37,9 +37,15 @@ probe = "probe.json"
         (self.root / "stage.rhai").write_text(self.script, encoding="utf8")
         (self.root / "probe.json").write_text(json.dumps(dict(seed=17, steps=self.steps)))
 
-    def copy_project(self, path):
+    def copy_project(self, path, entry=None):
         shutil.copytree(ROOT / path, self.root, dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns(".rgine", ".codex", "rgine.lock"))
+        if entry:
+            # Start in one scene of a project that has several samples.
+            manifest = self.root / "game.toml"
+            text = manifest.read_text(encoding="utf8")
+            self.assertEqual(text.count('\nentry = "menu"\n'), 1)
+            manifest.write_text(text.replace('\nentry = "menu"\n', f'\nentry = "{entry}"\n'), encoding="utf8")
 
     def invoke(self, *args, reject=None):
         command = [CLI, "--project", self.root, *args]

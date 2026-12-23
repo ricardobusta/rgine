@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, openSample} from "./browser-host.mjs";
 
 const {server, base} = await hostBuild(process.argv[2]);
 let browser;
@@ -57,6 +57,7 @@ try {
             await canvas.waitFor();
             assert.equal(await canvas.getAttribute("data-backend"), mode === "webgl2" ? "Gl" : "BrowserWebGpu");
             await step(3);
+            await openSample(page, 2, step);
             assert.equal(await text("h1"), "Signal Vault");
             await page.locator('[data-action="start"]').click();
             await step(2);

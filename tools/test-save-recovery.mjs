@@ -1,11 +1,13 @@
 // Run the exported player with a fresh browser profile for each storage failure.
 import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, openSample} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 
 const directory = process.argv[2];
 const cases = process.argv[3] ? [process.argv[3]] : ["denied", "abort"];
 const {server, base} = await hostBuild(directory);
+
+const progress = targetRun => ({version:1, games:{target_run:targetRun}});
 
 async function checkpoint(page, record) {
     return page.evaluate(async seed => {
@@ -26,10 +28,10 @@ async function exercise(page, mode, failure) {
     const errors = [];
     page.on("pageerror", error => errors.push(String(error)));
     const stored = {
-        abort: {version:1, payload:{version:1, bestScore:0}},
-        rejected: {version:1, payload:{version:99, bestScore:87, futureField:[9, 4]}},
-        newer: {version:2, payload:{version:1, bestScore:87, futureField:[9, 4]}},
-        concurrent: {version:2, payload:{version:1, bestScore:94, futureField:[7, 6]}}
+        abort: {version:1, payload:progress({version:1, bestScore:0})},
+        rejected: {version:1, payload:progress({version:99, bestScore:87, futureField:[9, 4]})},
+        newer: {version:2, payload:progress({version:1, bestScore:87, futureField:[9, 4]})},
+        concurrent: {version:2, payload:progress({version:1, bestScore:94, futureField:[7, 6]})}
     };
     const original = stored[failure];
     if (failure === "denied") {
@@ -67,6 +69,7 @@ async function exercise(page, mode, failure) {
     await page.goto(base + "/?backend=" + mode);
     await canvas.waitFor();
     assert.equal(await canvas.getAttribute("data-backend"), mode === "webgl2" ? "Gl" : "BrowserWebGpu");
+    await openSample(page, 3);
     await score.filter({hasText:"0 / 5"}).waitFor();
     if (failure === "concurrent") {
         // A second connection upgrades the slot after the older player has started.
@@ -87,8 +90,10 @@ async function exercise(page, mode, failure) {
         assert.deepEqual(await checkpoint(page), original, "aborted write changed durable state");
         await page.locator('.top [data-action="restart"]').click();
         await page.locator('canvas[data-save="saved"]').waitFor();
-        assert.deepEqual(await checkpoint(page), {version:1, payload:{version:1, bestScore:1}});
+        assert.deepEqual(await checkpoint(page), {version:1, payload:progress({version:1, bestScore:1})});
         await page.reload();
+        await canvas.waitFor();
+        await openSample(page, 3);
         await best.filter({hasText:"1"}).waitFor();
         assert.equal(await best.innerText(), "BEST\n1");
     } else {

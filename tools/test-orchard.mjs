@@ -1,5 +1,5 @@
 import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, openSample} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 
 const directory=process.argv[2];
@@ -14,8 +14,8 @@ try{
         await seed.goto(base+"/project.json");
         await seed.evaluate(async()=>{
             const {openSaves}=await import("./saves.js");
-            const saves=await openSaves("rgine.pocket-orchard");
-            await saves.replace("checkpoint",1,{version:1,last:1000,pending:5,credits:12,level:1});
+            const saves=await openSaves("rgine.gallery");
+            await saves.replace("checkpoint",1,{version:1,games:{orchard:{version:1,last:1000,pending:5,credits:12,level:1}}});
             saves.close();
         });
         await seed.close();
@@ -40,6 +40,7 @@ try{
         await page.goto(base+"/?backend="+mode);
         await page.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
         await page.evaluate(()=>window.advance(1));
+        await openSample(page,4,ticks=>page.evaluate(n=>window.advance(n),ticks));
         assert.equal(await page.locator("[data-bind=credits]").textContent(),"12");
         assert.equal(await page.locator("[data-bind=pending]").textContent(),"10",
             "legacy save should migrate and accrue through the controlled startup interval");
@@ -59,6 +60,7 @@ try{
         await page.reload();
         await page.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
         await page.evaluate(()=>window.advance(1));
+        await openSample(page,4,ticks=>page.evaluate(n=>window.advance(n),ticks));
         assert.equal(await page.locator("[data-bind=credits]").textContent(),"72",
             "claimed progress should survive an application reload");
         assert.equal(await page.locator("[data-bind=claims]").textContent(),"1");
@@ -106,6 +108,7 @@ try{
         await page.reload();
         await page.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
         await page.evaluate(()=>window.advance(1));
+        await openSample(page,4,ticks=>page.evaluate(n=>window.advance(n),ticks));
         assert.equal(await page.locator("[data-bind=credits]").textContent(),"21712");
         await page.locator('[data-fake-reward="confirmed"]').click();
         await page.evaluate(()=>window.advance(1));

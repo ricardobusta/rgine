@@ -18,7 +18,7 @@ python3 tools/test-jobs.py
 python3 tools/test-cook.py
 target/debug/rgine --project fixtures/physics test --scenario crossing --target web
 python3 tools/test-instance-grid.py
-python3 samples/signal-vault/generate.py --check
+python3 samples/gallery/game/signal-vault/source/generate.py --check
 python3 tools/test-cli.py
 python3 tools/test-next.py --lane quick
 python3 tools/test-native-stream.py --quick

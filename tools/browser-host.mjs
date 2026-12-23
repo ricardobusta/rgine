@@ -20,3 +20,11 @@ export async function hostBuild(directory, prefix = "/") {
     const base = "http://127.0.0.1:" + server.address().port;
     return {server, base};
 }
+
+// Open one sample of samples/gallery from its menu. Pass the page's own frame
+// stepper when the test controls the clock.
+export async function openSample(page, key, step) {
+    await page.locator(`.grid [data-action="${key}"]`).click();
+    await step?.(1);
+    await page.locator(".grid").waitFor({state:"detached"});
+}

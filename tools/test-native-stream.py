@@ -7,7 +7,10 @@ import tomllib
 
 TARGETS = ("web", "macos", "windows", "linux", "ios", "android")
 # These fixtures deliberately exercise worker decoding, even if content changes.
-MEDIA = {"samples/arcade", "samples/sunwake", "samples/verdant-walk", "samples/instance-grid"}
+MEDIA = {
+    "samples/arcade": {"jump", "push", "aim", "command", "drive", "quest", "leap", "kart", "grove"},
+    "samples/gallery": {"tour", "crossing", "resume", "walk", "field", "controls"},
+}
 
 
 def gameplay(report):
@@ -76,7 +79,7 @@ def main():
             assert stats["stagingBytes"] == 0 and not stats["pending"], stats
             assert 0 <= stats["readFiles"] < result["bundleReads"]["count"], stats
             assert 0 <= stats["readBytes"] < result["bundleReads"]["bytes"], stats
-            if folder in MEDIA:
+            if name in MEDIA.get(folder, ()):
                 assert stats["readFiles"] > 0 and stats["readBytes"] > 0, stats
                 assert stats["peakStagingBytes"] > 0, stats
                 assert stats["decodedBytes"] > 0 and stats["decodeBatches"] > 0, stats

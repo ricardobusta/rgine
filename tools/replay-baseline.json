@@ -20,31 +20,22 @@
     "kart": 10,
     "grove": 10
   },
-  "samples/instance-grid": {
-    "field": 4,
-    "controls": 12
-  },
-  "samples/pocket-orchard": {
-    "growth": 15,
-    "offline": 12,
-    "provider": 19,
-    "clock_rollback": 7,
-    "save_migration": 6
-  },
-  "samples/sunwake": {
-    "crossing": 25,
-    "resume": 10
-  },
-  "samples/signal-vault": {
-    "escape": 32
-  },
-  "samples/target-run": {
-    "aiming": 2,
-    "combat": 25,
-    "pause_retry": 12,
-    "save_restore": 4
-  },
-  "samples/verdant-walk": {
-    "walk": 8
+  "samples/gallery": {
+    "tour": 37,
+    "crossing": 26,
+    "resume": 10,
+    "escape": 33,
+    "aiming": 3,
+    "combat": 26,
+    "pause_retry": 13,
+    "save_restore": 4,
+    "growth": 16,
+    "offline": 13,
+    "provider": 20,
+    "clock_rollback": 8,
+    "save_migration": 6,
+    "walk": 9,
+    "field": 5,
+    "controls": 13
   }
 }

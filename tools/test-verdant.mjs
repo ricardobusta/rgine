@@ -1,5 +1,5 @@
 import { chromium } from "../.toolchain/node_modules/playwright-core/index.mjs";
-import { hostBuild } from "./browser-host.mjs";
+import { hostBuild, openSample } from "./browser-host.mjs";
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -7,19 +7,19 @@ import { resolve } from "node:path";
 const directory = process.argv[2];
 assert(directory, "usage: node tools/test-verdant.mjs EXPORTED_BUILD");
 const project = JSON.parse(await readFile(resolve(directory,"project.json"),"utf8"));
-assert.equal(project.assets.materials.path,"materials.png","the scene exports its packed material atlas");
+assert.equal(project.assets.materials.path,"game/verdant-walk/assets/textures/materials.png","the scene exports its packed material atlas");
 assert.deepEqual(project.stream.materialGrids.materials,[3072,2048],"the stream index declares material-atlas dimensions independently from sprite atlases");
-const materialPng = await readFile(resolve(directory,project.files["materials.png"]));
+const materialPng = await readFile(resolve(directory,project.files["game/verdant-walk/assets/textures/materials.png"]));
 assert.equal(materialPng.subarray(0,8).toString("hex"),"89504e470d0a1a0a","material atlas is a PNG");
 assert.deepEqual([materialPng.readUInt32BE(16),materialPng.readUInt32BE(20)],[3072,2048]);
-const leafMesh = await readFile(resolve(directory,project.files["leaves.rgm"]));
+const leafMesh = await readFile(resolve(directory,project.files["game/verdant-walk/assets/models/leaves.rgm"]));
 assert.equal(leafMesh.subarray(0,4).toString(),"RGM2","leaf cards use the UV mesh format");
 assert.equal((leafMesh.length-4)%96,0,"RGM2 contains complete triangles");
 for(let offset=4;offset<leafMesh.length;offset+=32){
     assert(leafMesh.readFloatLE(offset+24)>=2/3 && leafMesh.readFloatLE(offset+24)<=1,"leaf UV selects the leaf atlas tile");
     assert(leafMesh.readFloatLE(offset+28)>=.5 && leafMesh.readFloatLE(offset+28)<=1,"leaf UV selects the leaf atlas row");
 }
-const captures = "samples/verdant-walk/.rgine/captures";
+const captures = "samples/gallery/.rgine/captures/verdant-walk";
 await mkdir(captures,{recursive:true});
 const {server,base} = await hostBuild(directory);
 let browser;
@@ -33,6 +33,7 @@ try {
         await page.waitForFunction(()=>document.querySelector("canvas")?.dataset.backend, null, {timeout:15000});
         const canvas=page.locator("canvas");
         assert.equal(await canvas.getAttribute("data-backend"),backend==="webgpu"?"BrowserWebGpu":"Gl");
+        await openSample(page,5);
         const size=await canvas.evaluate(e=>[e.width,e.height,e.clientWidth,e.clientHeight]);
         assert.deepEqual(size,[1280,720,1280,720],"default rendering follows the full-resolution canvas");
         await page.waitForTimeout(500);
