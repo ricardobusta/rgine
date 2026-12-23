@@ -169,7 +169,7 @@ Only remove generated workspace data while the project is not building or editin
 - Expose fixed simulation time, monotonic elapsed time, and calendar time separately. Test sessions can advance the simulation at arbitrary speed and supply a controlled calendar for suspend/resume and offline progression. Use monotonic time for timing and calendar time for saved timestamps. Games own elapsed-time limits and economy policy.
 - Pausing gameplay stops its ticks and timers while the UI can continue to handle input. Real-time scenarios can check ordered trigger and overlap events, scheduled waves, and cooldowns through game commands. When a pooled gameplay object is reused, reset its state and issue a fresh handle generation so stale callbacks cannot affect the new object.
 - Game scripts compose interaction conditions and ordered actions using stable
-  entity IDs, inventory state, and fixed ticks. The [Signal Vault sample](../samples/signal-vault/README.md)
+  entity IDs, inventory state, and fixed ticks. The [Signal Vault sample](../samples/gallery/game/signal-vault/README.md)
   uses an animated panel and a separately controlled blocker for its gate.
   Return `active: #{panel: false}` to deactivate an entity in the current
   scene, or return `true` for that ID to reactivate it. The patch commits
@@ -427,7 +427,7 @@ input, physical-device distribution and save validation on hardware remain open.
 
 Use one renderer boundary with two build-time profiles. **Portable** starts with static 3D mesh rendering, depth, UV-mapped PNG material atlases (RGM2), legacy vertex-colour meshes (RGM1), basic forward lighting, and 2D UI compositing for the standalone sample. It uses a conservative shader feature set and small memory budgets. **Advanced** can add higher-quality lighting, shadows, compute passes, and larger streaming budgets as benchmarks justify them. A portable build can omit advanced passes, shaders, and related assets. The exporter validates required features, cooks textures and assets for the target, and reports declared substitutes or incompatibilities. The preview displays the actual backend and feature profile. Start web delivery with an HTTPS static host, single-threaded baseline and feature detection. Set concrete browser and device floors after running standalone workloads.
 
-The portable renderer batches movable entities that share a mesh and material into one instanced draw. It compacts visible instance transforms and uploads only changed contiguous ranges. Native and preview statistics report main-view mesh draw calls, visible instances, changed transform bytes, submitted triangles, and GPU payload sizes. [The generated instance-grid sample](../samples/instance-grid/README.md) exercises this path and records a [release Metal profile](../samples/instance-grid/report.md). The runtime also exposes a fixed-capacity `PresentationPool<T>` for short-lived, non-authoritative effects and feedback. Construction reserves slot and free-list storage; inserts reject on overflow, generation-checked handles prevent stale access, and stats report occupancy, high-water use, and rejected inserts. Pool operations do not grow their buffers. Gameplay outcomes stay in the simulation. Build portable 2D projects with the sprite/atlas and UI modules they use. [Standalone samples](design.md#standalone-test-portfolio).
+The portable renderer batches movable entities that share a mesh and material into one instanced draw. It compacts visible instance transforms and uploads only changed contiguous ranges. Native and preview statistics report main-view mesh draw calls, visible instances, changed transform bytes, submitted triangles, and GPU payload sizes. [The generated instance-grid sample](../samples/gallery/game/instance-grid/README.md) exercises this path and records a [release Metal profile](../samples/gallery/game/instance-grid/report.md). The runtime also exposes a fixed-capacity `PresentationPool<T>` for short-lived, non-authoritative effects and feedback. Construction reserves slot and free-list storage; inserts reject on overflow, generation-checked handles prevent stale access, and stats report occupancy, high-water use, and rejected inserts. Pool operations do not grow their buffers. Gameplay outcomes stay in the simulation. Build portable 2D projects with the sprite/atlas and UI modules they use. [Standalone samples](design.md#standalone-test-portfolio).
 
 Use the first-person interaction fixture to validate an optional portable object highlight. Evaluate a small mask pass and screen-space composite, resize its render target with the viewport, and measure it independently. Interaction state supplies the selected entity, and the renderer owns the highlight implementation. [Testing and profiling](verification.md).
 
@@ -590,31 +590,37 @@ Each scene declares a tree of named entities, reusable prefab instances, compone
 
 ### Recommended project layout
 
-New games and ports should group files by type. This is a recommendation, and the engine does not enforce it. It accepts any project-relative path with `/` separators outside `.rgine/`. Only `game.toml` and `rgine.lock` have fixed places at the project root.
+New games and ports should keep authored files in one folder, `game/`, and group them by type inside it. That level separates them from builds, exports and caches. This is a recommendation, and the engine does not enforce it. It accepts any project-relative path with `/` separators outside `.rgine/`. Only `game.toml` and `rgine.lock` have fixed places at the project root.
 
 ```text
 game.toml
 rgine.lock
-scenes/          scene JSON
-prefabs/         prefab JSON
-scripts/         Rhai scripts
-ui/              HUD HTML
-data/            game data sets
-tests/           replay scenarios
-assets/
-  textures/      material images
-  sprites/       sprite atlases and tilesets
-  models/        RGM meshes, including virtual paths from model import
-  audio/         WAV clips
-  fonts/         game fonts
-source/          editable originals such as .blend files
-.rgine/          generated and ignored
+game/              authored files, in version control
+  scenes/          scene JSON
+  prefabs/         prefab JSON
+  scripts/         Rhai scripts
+  ui/              HUD HTML
+  data/            game data sets
+  tests/           replay scenarios
+  assets/
+    textures/      material images
+    sprites/       sprite atlases and tilesets
+    models/        RGM meshes, including virtual paths from model import
+    audio/         WAV clips
+    fonts/         game fonts
+  source/          editable originals such as .blend files
+.rgine/            generated files, ignored by version control
+  builds/          builds and exports
 ```
 
-- Create a folder only when it has files. Large games can group by feature inside these folders, such as `scenes/town/` and `scripts/town/`.
+The [Rgine Gallery](../samples/gallery/README.md) uses this layout with one folder per sample.
+
+- Builds and exports go to [`.rgine/builds/`](#per-project-generated-workspace) unless you choose another output. The engine adds `/.rgine/` to the project's `.gitignore` when it first writes there. If you export to another folder in the project, keep it outside `game/` and ignore it yourself.
+- Create a folder only when it has files. Large games can group by feature inside these folders, such as `game/scenes/town/` and `game/scripts/town/`.
+- A project with several small games can give each one a folder that repeats these types, such as `game/puzzle/scenes/`. Put files that more than one game uses in `game/shared/`.
 - Paths appear in `game.toml` and in the `script` field of each scene. They are relative to the project root, not to the file that contains them.
 - Scene, prefab, asset and scenario IDs come from `game.toml` and do not depend on the path. When a file moves, update its path and keep its ID.
-- `data/` and `fonts/` reserve a place for planned features. The engine has no loader for separate data files or game fonts yet. Keep scene data in the scene's `data` field.
+- `game/data/` and `game/assets/fonts/` reserve a place for planned features. The engine has no loader for separate data files or game fonts yet. Keep scene data in the scene's `data` field.
 
 Known gaps, tracked in [M2.35](checklist.md#milestone-2--complete-the-production-foundation):
 
@@ -630,7 +636,7 @@ In version 1 a child stores a local translation. Loading resolves the parent cha
 
 The scene's top-level `ambient` sets the linear RGB background. Optional `lighting` controls the 3D geometry pass. By default the renderer multiplies vertex colour by ambient plus directional diffuse light, using two-sided flat face normals. RGB components are in [0,1]. The nonzero direction points toward the light in world space. The default ambient multiplier is white and sunlight is black. Optional `sky` sets the top and horizon linear RGB colours for a view-dependent gradient with a directional sun highlight. Without it the renderer skips the sky pass, clears the main view to the background colour and uses that colour for the water's environment. Optional `fog` gives start and end distances in world units. Geometry blends toward the horizon colour as it reaches the fog end distance. Sprites and HTML are unaffected.
 
-The [meadow scene](../samples/verdant-walk/meadow.json) enables three independent lighting features.
+The [meadow scene](../samples/gallery/game/verdant-walk/scenes/meadow.json) enables three independent lighting features.
 
 - `lighting.shadows` specifies a fixed orthographic sun camera. Set `center` in world coordinates, `radius` to half the map width (0.01 to 1,000,000), `resolution` to a power of two from 128 to 4096 and `strength` to a value in [0,1]. The device texture limit caps resolution. One depth pass uses current actor poses, foliage wind and leaf cutouts. Water and falling sheets do not cast. Main, reflected and water views share the depth texture and four filtered comparisons. Shadows fade at the volume edges. Omitting the settings, setting zero strength or disabling sunlight skips the pass and leaves a one-texel placeholder.
 - `components.pbr` on solid meshes or coloured boxes switches to GGX metal/roughness lighting. Specify `roughness` and optionally `metallic` and `relief` (both default to zero). All three range from zero to one and use eight bits each. Relief estimates a normal perturbation from albedo gradients. Ambient specular uses the sky gradient. This first version supports neither normal maps nor filtered environment probes.
@@ -1031,7 +1037,7 @@ kind = "axis2d"
 
 ## Pixel grid, touch controls and scripted 3D
 
-[**Pocket Arcade**](../samples/arcade/README.md) runs all nine scenarios through the same runtime. The sample opts into a logical pixel grid in `game.toml`. Projects that omit `[pixel]` use the ordinary drawing-buffer resolution. [Verdant Reach](../samples/verdant-walk/README.md) demonstrates filtered material atlases, foliage wind, planar water reflections, an animated cascade, directional shadows, metal/roughness lighting, atmospheric scattering and distance fog.
+[**Pocket Arcade**](../samples/arcade/README.md) runs all nine scenarios through the same runtime. The sample opts into a logical pixel grid in `game.toml`. Projects that omit `[pixel]` use the ordinary drawing-buffer resolution. [Verdant Reach](../samples/gallery/game/verdant-walk/README.md) demonstrates filtered material atlases, foliage wind, planar water reflections, an animated cascade, directional shadows, metal/roughness lighting, atmospheric scattering and distance fog.
 
 ```toml
 [pixel]

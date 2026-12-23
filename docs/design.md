@@ -62,14 +62,16 @@ The first playable milestone passes when the standalone sample runs on the first
 
 ## Standalone test portfolio
 
+The [Rgine Gallery](../samples/gallery/README.md) holds the samples below in one project with a menu.
+
 - A responsive 2D layout sample checks pointer and touch input, safe-area changes, localization, and save migration.
-- [Target Run](../samples/target-run/README.md) checks aiming, cooldowns, hits, score transitions, scheduled reuse of scene entities, pause/retry, and browser score persistence.
-- [Signal Vault](../samples/signal-vault/README.md) checks ordered first-person
+- [Target Run](../samples/gallery/game/target-run/README.md) checks aiming, cooldowns, hits, score transitions, scheduled reuse of scene entities, pause/retry, and browser score persistence.
+- [Signal Vault](../samples/gallery/game/signal-vault/README.md) checks ordered first-person
   interactions, a gate with a lift animation and a persistent collision change,
   portrait HUD feedback, and conversion from an authored layout.
-- [Pocket Orchard](../samples/pocket-orchard/README.md) checks controlled clocks, durable claims, capped offline accrual, versioned save migration, and fake service outcomes. A representative instanced workload and physical-device profiling remain open.
+- [Pocket Orchard](../samples/gallery/game/pocket-orchard/README.md) checks controlled clocks, durable claims, capped offline accrual, versioned save migration, and fake service outcomes. A representative instanced workload and physical-device profiling remain open.
 - A first-person interaction sample checks hierarchy, object references, inventory conditions, door motion, and feedback through a complete route.
-- [Instance Grid](../samples/instance-grid/README.md) measures shared mesh/material batching and changed-transform uploads across native rendering and WebGPU/WebGL2 previews.
+- [Instance Grid](../samples/gallery/game/instance-grid/README.md) measures shared mesh/material batching and changed-transform uploads across native rendering and WebGPU/WebGL2 previews.
 
 Build each sample and its tests from engine-owned content. Keep acceptance criteria focused on the engine contract so individual sample themes do not become runtime dependencies.
 

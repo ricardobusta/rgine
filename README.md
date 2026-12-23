@@ -21,18 +21,20 @@ Each game project keeps generated local engine data under its ignored `.rgine/` 
 
 Start with the [product design](docs/design.md) and the [design interview](docs/interview.md).
 
-Open [Pocket Arcade](samples/arcade/README.md) for nine tiny genre demos. It opts into a configurable 256 × 224 pixel grid for a retro-console look. For a standard-resolution 3D showcase, try [Verdant Reach](samples/verdant-walk/README.md), a first-person walk through a sunlit meadow with a pond, flowers, trees and a waterfall overlook. The engine enables pixel-grid scaling only when a game declares `[pixel]` in its own `game.toml`.
+Open the [Rgine Gallery](samples/gallery/README.md) to try six samples from one menu. Each sample keeps its code and assets in its own folder.
 
-Play [Sunwake](samples/sunwake/README.md) to try a complete first-person game with checkpoints, sound and a deterministic replay. The [sample report](samples/sunwake/report.md) includes export sizes, image checks and CPU timings.
+Open [Pocket Arcade](samples/arcade/README.md) for nine tiny genre demos. It opts into a configurable 256 × 224 pixel grid for a retro-console look. For a standard-resolution 3D showcase, try [Verdant Reach](samples/gallery/game/verdant-walk/README.md), a first-person walk through a sunlit meadow with a pond, flowers, trees and a waterfall overlook. The engine enables pixel-grid scaling only when a game declares `[pixel]` in its own `game.toml`. That setting covers a whole project, so the arcade stays outside the gallery.
 
-Try [Pocket Orchard](samples/pocket-orchard/README.md) for accelerated progression, capped offline accrual, versioned save migration, and deterministic fake service outcomes. Its browser probe checks persistence and reward handling on WebGPU and WebGL2.
+Play [Sunwake](samples/gallery/game/sunwake/README.md) to try a complete first-person game with checkpoints, sound and a deterministic replay. The [sample report](samples/gallery/game/sunwake/report.md) includes export sizes, image checks and CPU timings.
 
-Try [Target Run](samples/target-run/README.md) for a compact first-person aiming and cooldown loop, scheduled target reuse, pause/retry, and a saved high score.
+Try [Pocket Orchard](samples/gallery/game/pocket-orchard/README.md) for accelerated progression, capped offline accrual, versioned save migration, and deterministic fake service outcomes. Its browser probe checks persistence and reward handling on WebGPU and WebGL2.
 
-Play [Signal Vault](samples/signal-vault/README.md) for a first-person puzzle
+Try [Target Run](samples/gallery/game/target-run/README.md) for a compact first-person aiming and cooldown loop, scheduled target reuse, pause/retry, and a saved high score.
+
+Play [Signal Vault](samples/gallery/game/signal-vault/README.md) for a first-person puzzle
 with ordered keys, a gate that lifts, and a full route from title to completion.
 
-Run [Instance Grid](samples/instance-grid/README.md) to measure 256 compatible moving meshes, instanced draw calls, and per-frame transform uploads in native and browser profiles.
+Run [Instance Grid](samples/gallery/game/instance-grid/README.md) to measure 256 compatible moving meshes, instanced draw calls, and per-frame transform uploads in native and browser profiles.
 
 Use `rgine --project PATH cook --target web` to prepare [target-specific PNG and WAV variants](docs/architecture.md#project-profiles) in the project's ignored cache. The MCP equivalent is `asset_cook`. Browser exports use these settings automatically. Preview and web builds [fetch scene media on demand](docs/architecture.md#loading-a-bundle-on-demand). Run `rgine --project PATH test --scenario NAME --target web` to replay against cooked files in the native simulator.
 
