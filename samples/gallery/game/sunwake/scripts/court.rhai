@@ -1,9 +1,9 @@
 fn progress(state, complete) {
-    #{version:1, dawn:state.hidden.dawn == true, tide:state.hidden.tide == true, complete:complete}
+    #{version:1, dawn:state.hidden.get("dawn") == true, tide:state.hidden.get("tide") == true, complete:complete}
 }
 
 fn update(state, event) {
-    if state.saves == () { state.saves = #{}; }
+    if !("saves" in state) { state.saves = #{}; }
     if "Escape" in event.input.actions {
         return #{state:#{saves:state.saves}, scene:"menu"};
     }
@@ -22,11 +22,11 @@ fn update(state, event) {
     let useItem = "interact" in event.input.actions;
     state.prompt = "";
     if target != () {
-        let kind = target.components.properties.kind;
+        let kind = target.components.properties.get("kind");
         if kind == "prism" {
             let name = if target.id == "dawn" { "Dawn" } else { "Tide" };
             state.prompt = "Take " + name + " prism";
-            if useItem && state.hidden[target.id] != true {
+            if useItem && state.hidden.get(target.id) != true {
                 state.hidden[target.id] = true;
                 state.count += 1;
                 state.notice = name + " recovered";
@@ -48,7 +48,7 @@ fn update(state, event) {
     state.focus = state.prompt != "";
     state.message = event.tick < state.untilTick && !state.focus;
     state.objective = if state.count == 2 { "Light the beacon" } else { "Collect the prisms" };
-    state.hasDawn = state.hidden.dawn == true;
-    state.hasTide = state.hidden.tide == true;
+    state.hasDawn = state.hidden.get("dawn") == true;
+    state.hasTide = state.hidden.get("tide") == true;
     #{state:state, sound:sound, checkpoint:save}
 }

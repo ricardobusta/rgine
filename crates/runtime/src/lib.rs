@@ -11,6 +11,7 @@ mod input_settings;
 #[cfg(feature = "scene-inspector")]
 mod inspector;
 mod lights;
+mod log;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 mod particles;
@@ -47,6 +48,7 @@ pub use input_settings::{Binding, ControllerButton, InputSettings, ResolvedBindi
 #[cfg(feature = "scene-inspector")]
 pub use inspector::InspectorEdit;
 pub use lights::{Light2d, LightSpace2d, Lighting2d, LocalLight, MAX_LOCAL_LIGHTS};
+pub use log::{Level, Log, LoggedError, Record};
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::*;
 pub use particles::{ContinuousEmission, Emitter, ParticleBurst, ParticleDraw, Particles};
@@ -59,7 +61,7 @@ pub use physics3d::*;
 pub use presentation_pool::*;
 pub use project::*;
 use script::Script;
-pub use script::compact_script;
+pub use script::{ScriptError, compact_script};
 pub use services::{
     Capability, RewardProvider, RewardStatus, ServiceConfig, ServiceRequest, ServiceResult,
 };
@@ -86,19 +88,21 @@ pub fn replay_scenario(
     scenario: &Scenario,
     seed: Option<u32>,
 ) -> Result<Value> {
-    replay_with_progress(project, name, scenario, seed, |_, _| Ok(()))
+    replay_with_progress(project, name, scenario, seed, |_, _| Ok(()), |_| Ok(()))
 }
 
-/// Hosts may report progress or cancel between fixed simulation ticks.
+/// Hosts may report progress or cancel between fixed simulation ticks, and
+/// `observe` checks the entry state and every committed tick.
 pub fn replay_with_progress(
     project: Project,
     name: &str,
     scenario: &Scenario,
     seed: Option<u32>,
     progress: impl FnMut(u64, u64) -> Result<()>,
+    observe: impl FnMut(&Session) -> Result<()>,
 ) -> Result<Value> {
     let mut session = Session::start(project, seed.unwrap_or(scenario.seed))?;
-    run_scenario(&mut session, name, scenario, progress)
+    run_scenario(&mut session, name, scenario, progress, observe)
 }
 
 trait ReplayDriver {
@@ -120,8 +124,26 @@ fn run_scenario(
     driver: &mut impl ReplayDriver,
     name: &str,
     scenario: &Scenario,
-    mut progress: impl FnMut(u64, u64) -> Result<()>,
+    progress: impl FnMut(u64, u64) -> Result<()>,
+    observe: impl FnMut(&Session) -> Result<()>,
 ) -> Result<Value> {
+    let result = run_steps(driver, name, scenario, progress, observe);
+    let log = driver.current().log();
+    let mut result = result.map_err(|error| LoggedError::attach(error, log))?;
+    if log.records().len() > 0 {
+        result["log"] = json!(log.records().collect::<Vec<_>>());
+    }
+    Ok(result)
+}
+
+fn run_steps(
+    driver: &mut impl ReplayDriver,
+    name: &str,
+    scenario: &Scenario,
+    mut progress: impl FnMut(u64, u64) -> Result<()>,
+    mut observe: impl FnMut(&Session) -> Result<()>,
+) -> Result<Value> {
+    observe(driver.current())?;
     let total = scenario
         .steps
         .iter()
@@ -134,6 +156,7 @@ fn run_scenario(
         driver
             .advance(&step.input, || progress(ticks, total))
             .with_context(|| format!("step {index}"))?;
+        observe(driver.current()).with_context(|| format!("step {index}"))?;
         ticks += 1;
         let held = Input {
             movement: step.input.movement,
@@ -143,7 +166,10 @@ fn run_scenario(
             if ticks % 32 == 0 {
                 progress(ticks, total)?;
             }
-            driver.advance(&held, || progress(ticks, total))?;
+            driver
+                .advance(&held, || progress(ticks, total))
+                .and_then(|()| observe(driver.current()))
+                .with_context(|| format!("step {index}"))?;
             ticks += 1;
         }
         let session = driver.current();

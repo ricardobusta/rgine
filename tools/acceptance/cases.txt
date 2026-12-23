@@ -41,6 +41,9 @@ native-macos m2_1_macos
 native-macos m2_1_native_checkpoint
 native-macos m2_2_native_spatial_playback
 native-windows m2_1_windows
+quick m2_20_script_output_reaches_logs
+quick m2_20_misspelled_keys_stop_the_replay
+quick m2_20_hud_reports_missing_state
 quick m2_2_physics_checkpoint_continues_in_fresh_session
 quick m2_2_spatial_audio_and_completion
 quick m2_2_triangle_mesh_collision

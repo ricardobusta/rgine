@@ -963,13 +963,18 @@ fn native_replay_cancellation_does_not_wait_for_stalled_startup() -> Result<()> 
     })?;
     let scenario = serde_json::from_value(json!({"seed":7,"steps":[{"ticks":20}]}))?;
     let error = player
-        .replay("cancel", &scenario, |ticks, total| {
-            assert_eq!((ticks, total), (0, 20));
-            if started.try_recv().is_ok() {
-                bail!("job cancelled");
-            }
-            Ok(())
-        })
+        .replay(
+            "cancel",
+            &scenario,
+            |ticks, total| {
+                assert_eq!((ticks, total), (0, 20));
+                if started.try_recv().is_ok() {
+                    bail!("job cancelled");
+                }
+                Ok(())
+            },
+            |_| Ok(()),
+        )
         .unwrap_err();
     assert_eq!(error.to_string(), "job cancelled");
     release.send(())?;

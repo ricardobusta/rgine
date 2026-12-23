@@ -1,8 +1,8 @@
 fn update(state, event) {
+    if !("saves" in state) { state.saves = #{}; }
     if event.phase == "enter" {
-        let saves = if state.saves == () { #{} } else { state.saves };
-        state = #{saves: saves, hidden: #{}, count: 0, label: "Begin crossing"};
-        let saved = saves.sunwake;
+        state = #{saves: state.saves, hidden: #{}, count: 0, label: "Begin crossing"};
+        let saved = state.saves.get("sunwake");
         if saved != () && saved.version == 1 && !saved.complete {
             if saved.dawn { state.hidden.dawn = true; state.count += 1; }
             if saved.tide { state.hidden.tide = true; state.count += 1; }

@@ -1,4 +1,5 @@
 fn update(state, event) {
+    if !("saves" in state) { state.saves = #{}; }
     if "Escape" in event.input.actions {
         return #{state:#{saves:state.saves}, scene:"menu"};
     }

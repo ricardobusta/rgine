@@ -115,6 +115,8 @@ Agent-authored scripts and UI can be edited as source files and validated throug
 
 Follow the [recommended project layout](architecture.md#recommended-project-layout) when creating files. Edits accept registered paths in any folder. They cannot create, move or rename a file yet, so create it directly, register it in `game.toml` and run `rgine validate`.
 
+`test_run` returns script `print` and `debug` output in `log`. Preview tools return the records written since the previous response. When a tool fails, its error text quotes the output that came before the failure. See [script errors and output](architecture.md#script-errors-and-output).
+
 ## Editing several files together
 
 Use `project_plan_batch` with an ordered `changes` array. For example, this batch changes the placement and lighting of a prefab instance and adjusts the prefab color in a separate file. Try it on a disposable copy of `fixtures/contracts`.

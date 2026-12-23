@@ -160,13 +160,60 @@ pub struct Session {
     services: crate::services::Services,
     presentation_overflows: u64,
     particle_overflows: u64,
+    log: ScriptLog,
+}
+
+/// Script output waits here until its tick commits or fails. A tick that only
+/// paused to load content runs again, so its first output is dropped.
+#[derive(Default)]
+struct ScriptLog {
+    log: crate::Log,
+    waiting: std::cell::RefCell<Vec<(String, u64, String, crate::script::Output)>>,
+}
+
+impl ScriptLog {
+    fn collect(&self, frame: &Snapshot, path: &str, script: &crate::Script) {
+        let output = script.take_output();
+        if output.is_empty() {
+            return;
+        }
+        let mut waiting = self.waiting.borrow_mut();
+        waiting.extend(
+            output
+                .into_iter()
+                .map(|line| (frame.scene.clone(), frame.tick, path.to_owned(), line)),
+        );
+    }
+
+    fn settle(&mut self, result: &Result<()>) {
+        let waiting = self.waiting.get_mut();
+        if waiting.is_empty() {
+            return;
+        }
+        let paused = result.as_ref().is_err_and(|error| {
+            error.is::<crate::AssetRequest>() || error.is::<crate::DecodeRequest>()
+        });
+        for (scene, tick, path, output) in waiting.drain(..) {
+            if paused {
+                continue;
+            }
+            let source = match output.line {
+                Some(line) => format!("{path}:{line}"),
+                None => path,
+            };
+            self.log
+                .write(output.level, &scene, tick, &source, &output.text);
+        }
+    }
 }
 
 impl Session {
     pub fn start(project: Project, seed: u32) -> Result<Self> {
         let mut session = Self::initial(project, seed);
-        session.enter()?;
-        Ok(session)
+        match session.enter() {
+            Ok(()) => Ok(session),
+            Err(error) => Err(crate::LoggedError::attach(error, session.log())),
+        }
     }
 
     pub fn surface_viewport(&self) -> Viewport {
@@ -216,14 +263,21 @@ impl Session {
             services: crate::services::Services::default(),
             presentation_overflows: 0,
             particle_overflows: 0,
+            log: ScriptLog::default(),
         }
     }
 
     // A deferred entry may be retried after each asset or decode batch.
     pub(crate) fn enter(&mut self) -> Result<()> {
+        let result = self.try_enter();
+        self.log.settle(&result);
+        result
+    }
+
+    fn try_enter(&mut self) -> Result<()> {
         let mut frame = self.frame.clone();
         let mut assets = Residency::default();
-        self.simulation = activate(&self.project, &mut frame, &mut assets)?;
+        self.simulation = activate(&self.project, &mut frame, &mut assets, &self.log)?;
         self.project.discard_transfers();
         self.frame = frame;
         self.assets = assets;
@@ -271,7 +325,13 @@ impl Session {
         Ok(())
     }
 
-    pub fn reload(&mut self, mut candidate: Project) -> Result<()> {
+    pub fn reload(&mut self, candidate: Project) -> Result<()> {
+        let result = self.try_reload(candidate);
+        self.log.settle(&result);
+        result
+    }
+
+    fn try_reload(&mut self, mut candidate: Project) -> Result<()> {
         ensure!(
             self.project.manifest.services == candidate.manifest.services,
             "service provider configuration changed, restart required"
@@ -305,6 +365,7 @@ impl Session {
             &Input::default(),
             &self.simulation,
             &[],
+            &self.log,
         )?;
         ensure!(update.scene.is_none(), "reload requires a scene restart");
         let old_scene = &self.project.scenes[&frame.scene];
@@ -506,7 +567,18 @@ impl Session {
         self.assets.release(&format!("retain/{tag}"));
     }
 
+    /// Script output and engine messages since the session began.
+    pub fn log(&self) -> &crate::Log {
+        &self.log.log
+    }
+
     pub fn step(&mut self, input: &Input) -> Result<()> {
+        let result = self.try_step(input);
+        self.log.settle(&result);
+        result
+    }
+
+    fn try_step(&mut self, input: &Input) -> Result<()> {
         input.validate(&self.project.manifest)?;
         let surface = input.viewport.unwrap_or(self.surface);
         let mut mapped;
@@ -556,6 +628,7 @@ impl Session {
                 input,
                 &self.simulation,
                 &service_step.events,
+                &self.log,
             )?;
             let service_request = update.services.pop();
             if let Some(request) = &service_request {
@@ -633,7 +706,12 @@ impl Session {
             }
             if let Some(id) = update.scene {
                 next.scene = id;
-                self.simulation = activate(&self.project, &mut next, staged.as_mut().unwrap())?;
+                self.simulation = activate(
+                    &self.project,
+                    &mut next,
+                    staged.as_mut().unwrap(),
+                    &self.log,
+                )?;
             } else {
                 #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
                 if let Some(world) = &mut self.simulation.world {
@@ -699,6 +777,7 @@ fn activate(
     project: &Project,
     frame: &mut Snapshot,
     assets: &mut Residency,
+    log: &ScriptLog,
 ) -> Result<SceneSimulation> {
     #[cfg(feature = "scene-inspector")]
     {
@@ -739,7 +818,15 @@ fn activate(
             .map(|physics| physics.build(&scene.id, project.manifest.save_id.is_some()))
             .transpose()?,
     };
-    let change = dispatch(project, frame, "enter", &Input::default(), &simulation, &[])?;
+    let change = dispatch(
+        project,
+        frame,
+        "enter",
+        &Input::default(),
+        &simulation,
+        &[],
+        log,
+    )?;
     ensure!(
         change.scene.is_none(),
         "enter cannot trigger a nested scene change"
@@ -832,6 +919,7 @@ fn dispatch(
     input: &Input,
     _simulation: &SceneSimulation,
     service_events: &[crate::ServiceResult],
+    log: &ScriptLog,
 ) -> Result<Changes> {
     let scene = &project.scenes[&frame.scene];
     let target = scene
@@ -846,24 +934,27 @@ fn dispatch(
     if let Some(target) = target {
         event["target"]["position"] = json!(frame.scene_position(target));
     }
-    if !input.services.is_empty() {
-        event["input"]
-            .as_object_mut()
-            .expect("serialized input object")
-            .remove("services");
-    }
+    let fields = event["input"]
+        .as_object_mut()
+        .expect("serialized input object");
+    // Scripts read results from `event.services`. Every other documented field
+    // is present, because reading a missing one is an error.
+    fields.remove("services");
+    fields.entry("saved").or_insert(Value::Null);
     #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
     let event = {
         let mut event = event;
+        event["physics"] = Value::Null;
         if let Some(world) = &_simulation.world {
             event["physics"] = world.snapshot(phase == "step" && !frame.suspended);
             event["physics"]["active"] = json!(phase == "step" && !frame.suspended);
         }
         event
     };
-    let changes = project.scripts[&frame.scene]
-        .update(&frame.state, &event)
-        .with_context(|| scene.script.clone())?;
+    let script = &project.scripts[&frame.scene];
+    let changes = script.update(&frame.state, &event);
+    log.collect(frame, &scene.script, script);
+    let changes = changes?;
     #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
     {
         let in_world = phase == "step" && _simulation.world.is_some() && changes.scene.is_none();

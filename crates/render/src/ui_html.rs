@@ -6,8 +6,8 @@ use crate::ui_layout::{
     HudLayout, HudNode, HudStyle, Length, layout_hud, layout_hud_localized, layout_hud_scaled,
     layout_hud_state,
 };
-use anyhow::{Context, Result, ensure};
-use rgine_runtime::{Localization, TextDirection, Viewport};
+use anyhow::{Context, Result, bail, ensure};
+use rgine_runtime::{Localization, Session, TextDirection, Viewport};
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -78,6 +78,25 @@ impl HudDocument {
             nodes,
             styles,
         })
+    }
+
+    /// State keys the document reads, with the attribute that names each one.
+    pub fn state_keys(&self) -> Vec<(&'static str, String)> {
+        fn collect(nodes: &[HudMarkupNode], keys: &mut Vec<(&'static str, String)>) {
+            for node in nodes {
+                if let HudMarkupNode::Element(element) = node {
+                    for attribute in ["data-bind", "data-visible"] {
+                        if let Some(key) = element.attributes.get(attribute) {
+                            keys.push((attribute, key.clone()));
+                        }
+                    }
+                    collect(&element.children, keys);
+                }
+            }
+        }
+        let mut keys = Vec::new();
+        collect(&self.children, &mut keys);
+        keys
     }
 
     /// Resolve the compiled box styles into physical HUD rectangles.
@@ -664,6 +683,43 @@ fn declarations(source: &str) -> Vec<(String, String)> {
             )
         })
         .collect()
+}
+
+/// Reports HUD attributes that name a key the committed scene state lacks.
+/// Every host runs it after a tick, so a misspelled key stops play and replays.
+#[derive(Default)]
+pub struct HudStateCheck {
+    scene: String,
+    revision: String,
+    keys: Vec<(&'static str, String)>,
+}
+
+impl HudStateCheck {
+    pub fn check(&mut self, game: &Session) -> Result<()> {
+        if self.scene != game.frame.scene || self.revision != game.project.revision {
+            let id = format!("ui-{}", game.frame.scene);
+            self.keys = match game.assets.payload(&id) {
+                Some(bytes) => HudDocument::parse(bytes, &game.project.manifest.actions)
+                    .with_context(|| id.clone())?
+                    .state_keys(),
+                None => Vec::new(),
+            };
+            self.scene.clone_from(&game.frame.scene);
+            self.revision.clone_from(&game.project.revision);
+        }
+        for (attribute, key) in &self.keys {
+            if game.frame.state.get(key).is_none() {
+                let id = format!("ui-{}", self.scene);
+                let path = game.project.manifest.assets.get(&id);
+                bail!(
+                    "{}: {attribute}=\"{key}\" names a key missing from the state of scene {}",
+                    path.map_or(id.as_str(), |asset| asset.path.as_str()),
+                    self.scene
+                );
+            }
+        }
+        Ok(())
+    }
 }
 
 fn collect_styles(markup: &[HudMarkupNode]) -> Result<Vec<CssRule>> {

@@ -207,9 +207,7 @@ These choices can wait for the first online game:
 
 [Development builds fail loudly and release builds fail gracefully](design.md#requirements). The engine does not meet this requirement yet. Players do not change their failure behavior between development and release builds. These paths hide or lose errors today:
 
-- The script host discards Rhai `print` and `debug` output.
-- Reading a missing property of a script map returns an empty value. A misspelled state key therefore passes unnoticed. The host does not enable Rhai's check for this.
-- A HUD `data-bind` key missing from scene state displays empty text in the browser.
+- Browser and native players do not check HUD keys against scene state. Validation, replays and MCP previews do.
 - Native players ignore undeclared actions. When their pointer queue is full they drop new presses and moves, and always keep releases.
 - Full particle and presentation pools drop entries. Profiles count them, but play does not report them.
 - Native audio failures print one line to standard error and play continues. Browser save failures show a small notice and a console warning.
@@ -257,6 +255,16 @@ The window does not depend on game scripts, assets or the HUD. Native players fa
 - Compare each release sample with logging on and off. Logging may cost at most 1% of p95 frame time and makes no per-frame allocations.
 
 Engine code does not discard an error without a logged reason. Enforce this with a lint or review check.
+
+### Script errors and output
+
+A script error names the file, line and column, for example `board.rhai:12:9: Property not found: scroe`. Errors inside a helper function also name the calling line.
+
+- **Missing properties.** Reading a property that a map lacks is an error. Use `state.get("key")` for an optional value, which returns `()` when the key is absent, or `"key" in state` to test for it. Assignment creates a new key. Every documented `event.input` field is always present, and `event.physics` is `()` in a scene without physics.
+- **HUD keys.** Each `data-bind` and `data-visible` key must exist in the committed state of its scene. A key that holds `()` displays empty text. Validation, replays and MCP previews report a missing key.
+- **Output.** `print` writes an information record and `debug` a debug record, both with the script and line. One update keeps up to 64 lines of 1,024 bytes and counts the rest. Repeated lines merge into one record with a count. A session keeps its newest 256 records.
+
+`rgine test` prints the records to standard error, returns them as `log` and keeps a readable copy in `.rgine/logs/test.log`. A failure quotes the last records before it.
 
 ### Script limits
 

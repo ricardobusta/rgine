@@ -4,17 +4,17 @@ fn checkpoint(state) {
 }
 
 fn update(state, event) {
+    if !("saves" in state) { state.saves = #{}; }
     if event.phase == "enter" {
         let data = event.data;
-        let saves = if state.saves == () { #{} } else { state.saves };
-        state = #{saves:saves, last:event.calendar, pending:0, credits:0, level:0, claims:0,
+        state = #{saves:state.saves, last:event.calendar, pending:0, credits:0, level:0, claims:0,
                   adClaims:0, adPending:false, status:"Harvest is growing",
                   loaded:false,
                   baseRate:data.baseRate, ratePerLevel:data.ratePerLevel,
                   baseCapacity:data.baseCapacitySeconds,
                   capacityPerLevel:data.capacityPerLevelSeconds,
                   upgradeBaseCost:data.upgradeBaseCost, fakeReward:data.fakeReward};
-        let saved = state.saves.orchard;
+        let saved = state.saves.get("orchard");
         if saved != () {
             if saved.version == 1 {
                 state.last = saved.last;

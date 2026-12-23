@@ -3,7 +3,8 @@ fn fresh(saves, bestScore) {
       active:[true, true, true], generation:[0, 0, 0],
       respawnAt:[0, 0, 0], scheduledGeneration:[0, 0, 0], hidden:#{},
       clock:0, cooldown:0, score:0, bestScore:bestScore, shots:0, reused:0,
-      paused:false, complete:false, status:"Aim and fire at the targets"}
+      paused:false, complete:false, playing:true, cooling:false, available:true,
+      status:"Aim and fire at the targets"}
 }
 
 fn slot_for(id) {
@@ -14,9 +15,10 @@ fn slot_for(id) {
 }
 
 fn update(state, event) {
+    if !("saves" in state) { state.saves = #{}; }
     if event.phase == "enter" {
-        state = fresh(if state.saves == () { #{} } else { state.saves }, 0);
-        let saved = state.saves.target_run;
+        state = fresh(state.saves, 0);
+        let saved = state.saves.get("target_run");
         if saved != () {
             if saved.version != 1 { throw "Unsupported Target Run save version"; }
             state.bestScore = saved.bestScore;

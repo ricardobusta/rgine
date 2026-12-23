@@ -5,7 +5,7 @@ fn update(s,e) {
     if "Escape" in actions { return #{state:s,scene:"menu"}; }
     if "restart" in actions { return #{state:s,scene:s.mode}; }
     if e.phase=="enter" {
-        let completed=if s.completed == () { [] } else { s.completed };
+        let completed=if "completed" in s { s.completed } else { [] };
         s=#{mode:e.data.mode,completed:completed,x:0.0,y:0.0,z:3.0,yaw:0.0,vy:0.0,ground:true,
             tick:0,score:0,lost:false,won:false,hidden:#{},aim:false,reason:"Try again",
             hp:3,foe:2,key:false,ex:0.0,ez:0.0,cooldown:0,hurt:0};
@@ -13,7 +13,6 @@ fn update(s,e) {
         if s.mode=="kart" { s.z=0.0; }
     }
     if e.phase!="step" { s.title=e.data.title; s.goal=e.data.goal; s.help=e.data.help; }
-    if s.completed == () { s.completed = []; }
     s.drive=s.mode=="kart"; s.press=!s.drive;
 
     let dx=e.input.movement[0];

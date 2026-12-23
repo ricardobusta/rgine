@@ -7,6 +7,76 @@ from project import ProjectCase, ROOT
 
 
 class Runtime(ProjectCase):
+    def test_m2_20_script_output_reaches_logs(self):
+        self.script = '''fn helper(n) { debug(#{n:n}); }
+fn update(s,e) {
+    if e.phase == "enter" { print("entered"); }
+    if "begin" in e.input.actions {
+        helper(7);
+        print([1, 2]);
+    }
+    if "retry" in e.input.actions {
+        print("before the failure");
+        throw "broken rule";
+    }
+    if e.phase == "step" { print("tick"); }
+    #{state:s}
+}'''
+        self.steps = [dict(input={"actions":["begin"]}, ticks=12, expect={"/tick":12})]
+        self.write()
+        report = self.invoke("test", "--scenario", "probe")
+        found = [(r["level"], r["source"], r["message"], r["count"]) for r in report["log"]]
+        self.assertEqual(found, [
+            ("info", "stage.rhai:3", "entered", 1),
+            ("debug", "stage.rhai:1", '#{"n": 7}', 1),
+            ("info", "stage.rhai:6", "[1, 2]", 1),
+            ("info", "stage.rhai:12", "tick", 12),
+        ])
+        log = self.root / ".rgine/logs/test.log"
+        self.assertIn("INFO [stage tick 12] stage.rhai:12: tick (x12)", log.read_text())
+        # Packed content loads during a tick, which then runs again. Output stays single.
+        cooked = self.invoke("test", "--scenario", "probe", "--target", "web")
+        self.assertEqual(cooked["log"], report["log"])
+        self.steps.append(dict(input={"actions":["retry"]}, expect={"/tick":13}))
+        self.write()
+        for target in ([], ["--target", "web"]):
+            self.invoke("test", "--scenario", "probe", *target, reject="stage.rhai:10:9: Runtime error: broken rule")
+            self.assertIn("stage.rhai:9: before the failure", log.read_text())
+
+    def test_m2_20_misspelled_keys_stop_the_replay(self):
+        cases = [
+            ("s.score = 1; print(s.scroe);", "stage.rhai:2:39: Property not found: scroe"),
+            ("s.score = 1; s.scroe += 1;", "a property that was never set"),
+            ("if e.input.actoins != () { }", "stage.rhai:2:29: Property not found: actoins"),
+            ("fail(s);", ", in fail called on line 2"),
+            ("fail(s);", "stage.rhai:1:16: Property not found: gone"),
+        ]
+        for body, reason in cases:
+            with self.subTest(body=body):
+                self.script = "fn fail(s) { s.gone }\nfn update(s,e) { " + body + " #{state:s} }"
+                self.write()
+                self.invoke("test", "--scenario", "probe", reject=reason)
+        # An optional read, a new key and every documented input field stay valid.
+        self.script = '''fn update(s,e) {
+            s.fresh = s.get("absent") == () && !("absent" in s) && e.input.saved == ()
+                && e.input.pointer == () && e.input.lifecycle == () && e.physics == () && e.target == ();
+            #{state:s}
+        }'''
+        self.steps = [dict(expect={"/state/fresh": True})]
+        self.replay()
+
+    def test_m2_20_hud_reports_missing_state(self):
+        self.manifest += '\n[assets.ui-stage]\npath = "stage.html"\n'
+        self.scene["required"] = ["ui-stage"]
+        hud = self.root / "stage.html"
+        self.script = 'fn update(s,e) { s.score = 1; s.empty = (); #{state:s} }'
+        hud.write_text('<div data-visible="score"><output data-bind="empty"></output></div>')
+        self.replay()
+        for attribute in ("data-bind", "data-visible"):
+            hud.write_text(f'<div><output {attribute}="scroe"></output></div>')
+            for command in (["validate"], ["test", "--scenario", "probe"]):
+                self.invoke(*command, reject=f'stage.html: {attribute}="scroe" names a key missing')
+
     def test_m2_12_cpu_particles(self):
         self.manifest += '\n[assets.tiles]\npath = "tiles.png"\n'
         (self.root / "tiles.png").write_bytes((ROOT / "samples/arcade/atlas.png").read_bytes())

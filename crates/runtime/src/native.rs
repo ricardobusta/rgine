@@ -1,7 +1,7 @@
 //! Pollable native bundle playback. Only immutable media crosses the worker boundary.
 use crate::{
-    AssetRequest, DecodeRequest, DecodedMedia, Input, Project, ReplayDriver, Scenario, Session,
-    Sources, StreamIndex, run_scenario,
+    AssetRequest, DecodeRequest, DecodedMedia, Input, LoggedError, Project, ReplayDriver, Scenario,
+    Session, Sources, StreamIndex, run_scenario,
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
@@ -322,10 +322,12 @@ impl BundlePlayer {
         name: &str,
         scenario: &Scenario,
         mut progress: impl FnMut(u64, u64) -> Result<()>,
+        observe: impl FnMut(&Session) -> Result<()>,
     ) -> Result<Value> {
         let total = scenario.steps.iter().map(|s| u64::from(s.ticks)).sum();
-        self.wait(|| progress(0, total))?;
-        let mut output = run_scenario(&mut self, name, scenario, progress)?;
+        self.wait(|| progress(0, total))
+            .map_err(|error| LoggedError::attach(error, self.game.log()))?;
+        let mut output = run_scenario(&mut self, name, scenario, progress, observe)?;
         output["bundleStreaming"] = self.report();
         Ok(output)
     }

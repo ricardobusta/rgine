@@ -1,4 +1,5 @@
 fn update(state, event) {
+    if !("saves" in state) { state.saves = #{}; }
     if event.phase == "enter" {
         state = #{saves:state.saves, keys:[], inventory:"0 / 2", gateTicks:0, opening:false,
                   focus:"", status:"Find the pilot key, then the relay key."};
@@ -20,7 +21,7 @@ fn update(state, event) {
 
         let target = event.target;
         state.focus = "";
-        if target != () && target.components.properties.label != () && active[target.id] != false {
+        if target != () && "label" in target.components.properties && active.get(target.id) != false {
             state.focus = target.components.properties.label;
             if "interact" in event.input.actions {
                 switch target.id {

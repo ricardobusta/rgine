@@ -1,6 +1,6 @@
 fn update(state, event) {
     let sim = event.physics;
-    if event.phase == "enter" { state = #{ entries: 0 }; }
+    if event.phase == "enter" { state = #{ entries: 0, restored: () }; }
     let saved = event.input.saved;
     if saved != () {
         if saved.version != 1 || saved.physics == () { throw "Invalid physics fixture save"; }

@@ -2,6 +2,7 @@
 // The menu checks it and passes it to every sample as state.saves. Each sample
 // reads and writes only its own record there.
 fn update(state, event) {
+    if !("saves" in state) { state.saves = #{}; }
     let samples = [
         #{scene:"sunwake-title", save:"sunwake", version:1},
         #{scene:"vault-title"},
@@ -11,7 +12,7 @@ fn update(state, event) {
         #{scene:"field"},
     ];
     // Drop the state of the sample that was open and keep the saved records.
-    let saves = if state.saves == () { #{} } else { state.saves };
+    let saves = state.saves;
     let saved = event.input.saved;
     if saved != () {
         if saved.version != 1 || type_of(saved.games) != "map" {
@@ -19,9 +20,9 @@ fn update(state, event) {
         }
         // Reject the whole checkpoint, so that no sample can overwrite a newer record.
         for sample in samples {
-            if sample.save == () { continue; }
-            let record = saved.games[sample.save];
-            if record != () && (type_of(record.version) != "i64" || record.version > sample.version) {
+            if !("save" in sample) { continue; }
+            let record = saved.games.get(sample.save);
+            if record != () && (type_of(record.get("version")) != "i64" || record.version > sample.version) {
                 throw "Unsupported save version for " + sample.save;
             }
         }

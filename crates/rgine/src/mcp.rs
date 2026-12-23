@@ -86,9 +86,40 @@ fn tools() -> Value {
     ]})
 }
 
+struct Preview {
+    session: Session,
+    log: u64,
+    hud: rgine_render::ui_html::HudStateCheck,
+}
+
+impl Preview {
+    fn step(&mut self, input: &Input) -> Result<()> {
+        self.session.step(input)?;
+        self.hud.check(&self.session)
+    }
+
+    /// Return the snapshot with the messages logged since the last response.
+    /// A failure carries the same messages after its text.
+    fn report(&mut self, result: Result<()>) -> Result<Value> {
+        let records: Vec<_> = self.session.log().follow(&mut self.log).collect();
+        if let Err(error) = result {
+            if records.is_empty() {
+                return Err(error);
+            }
+            let lines: Vec<_> = records.iter().map(ToString::to_string).collect();
+            bail!("{error:#}\nLog before the failure:\n{}", lines.join("\n"));
+        }
+        let mut snapshot = self.session.snapshot();
+        if !records.is_empty() {
+            snapshot["log"] = json!(records);
+        }
+        Ok(snapshot)
+    }
+}
+
 struct Server {
     workspace: Workspace,
-    preview: Option<Session>,
+    preview: Option<Preview>,
     engine_status: Value,
     jobs: jobs::Jobs,
 }
@@ -250,8 +281,14 @@ impl Server {
             "preview_start" => {
                 let opts: Start = serde_json::from_value(args)?;
                 let session = Session::start(workspace.load()?, opts.seed.unwrap_or(0))?;
-                let result = session.snapshot();
-                self.preview = Some(session);
+                let mut preview = Preview {
+                    session,
+                    log: 0,
+                    hud: Default::default(),
+                };
+                let checked = preview.hud.check(&preview.session);
+                let result = preview.report(checked)?;
+                self.preview = Some(preview);
                 Ok(result)
             }
             "preview_stop" => {
@@ -259,39 +296,48 @@ impl Server {
                 Ok(json!({"stopped":self.preview.take().is_some()}))
             }
             _ => {
-                let preview = self.preview.as_mut().context("start a preview first")?;
+                let current = self.preview.as_mut().context("start a preview first")?;
                 match name {
-                    "preview_input" => preview.step(&serde_json::from_value(args)?)?,
+                    "preview_input" => {
+                        let input = serde_json::from_value(args)?;
+                        let result = current.step(&input);
+                        return current.report(result);
+                    }
                     "preview_step" => {
                         let step: Step = serde_json::from_value(args)?;
                         ensure!((1..=3600).contains(&step.ticks), "ticks outside [1,3600]");
-                        for _ in 0..step.ticks {
-                            preview.step(&Input::default())?;
-                        }
+                        let result =
+                            (0..step.ticks).try_for_each(|_| current.step(&Input::default()));
+                        return current.report(result);
                     }
                     "preview_reload" => {
                         serde_json::from_value::<Empty>(args)?;
                         let next = workspace
-                            .snapshot(|| workspace.read_project(Some(&preview.project)))?;
-                        preview.reload(next)?;
+                            .snapshot(|| workspace.read_project(Some(&current.session.project)))?;
+                        let result = current
+                            .session
+                            .reload(next)
+                            .and_then(|()| current.hud.check(&current.session));
+                        return current.report(result);
                     }
                     "preview_snapshot" => {
                         let options: Snapshot = serde_json::from_value(args)?;
                         if options.capture == Some(true) {
+                            let preview = &current.session;
                             let image = rgine_render::capture(preview)?;
                             let path = workspace.artifacts()?.join("captures").join(format!(
                                 "{}-{}.png",
                                 preview.project.revision, preview.frame.tick
                             ));
                             crate::workspace::atomic_write(&path, &image.png)?;
-                            let mut snapshot = preview.snapshot();
+                            let mut snapshot = current.report(Ok(()))?;
                             snapshot["capture"] = json!({"path":path,"backend":image.backend,"adapter":image.adapter});
                             return Ok(snapshot);
                         }
                     }
                     _ => bail!("unknown tool {name}"),
                 }
-                Ok(preview.snapshot())
+                current.report(Ok(()))
             }
         }
     }

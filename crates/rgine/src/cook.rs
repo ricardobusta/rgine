@@ -335,6 +335,7 @@ pub fn test(
     )
 }
 
+/// Replay a scenario and keep its readable log under `.rgine/logs`.
 pub fn test_project(
     workspace: &Workspace,
     project: Project,
@@ -343,7 +344,51 @@ pub fn test_project(
     target: Option<CookTarget>,
     progress: &Progress,
 ) -> Result<Value> {
+    let result = run_test(workspace, project, scenario, seed, target, progress);
+    let text = match &result {
+        Ok(report) => log_lines(&report["log"]),
+        Err(error) => format!("ERROR {error:#}\n"),
+    };
+    let logs = workspace.artifacts()?.join("logs");
+    atomic_write(
+        &logs.join("test.log"),
+        format!("{scenario}\n{text}").as_bytes(),
+    )?;
+    result
+}
+
+/// Render the records of a replay report one per line.
+pub fn log_lines(records: &Value) -> String {
+    let mut text = String::new();
+    for record in records.as_array().into_iter().flatten() {
+        let field = |name: &str| record[name].as_str().unwrap_or_default();
+        text += &format!(
+            "{} [{} tick {}] {}: {}",
+            field("level").to_uppercase(),
+            field("scene"),
+            record["tick"],
+            field("source"),
+            field("message")
+        );
+        if record["count"] != 1 {
+            text += &format!(" (x{})", record["count"]);
+        }
+        text.push('\n');
+    }
+    text
+}
+
+fn run_test(
+    workspace: &Workspace,
+    project: Project,
+    scenario: &str,
+    seed: Option<u32>,
+    target: Option<CookTarget>,
+    progress: &Progress,
+) -> Result<Value> {
     use std::sync::Mutex;
+    let mut hud = rgine_render::ui_html::HudStateCheck::default();
+    let observe = move |game: &rgine_runtime::Session| hud.check(game);
     let tick = |done, total| progress.step("replay", done, total);
     let route = project
         .tests
@@ -351,7 +396,7 @@ pub fn test_project(
         .with_context(|| format!("unknown scenario {scenario}"))?
         .clone();
     let Some(target) = target else {
-        return rgine_runtime::replay_with_progress(project, scenario, &route, seed, tick);
+        return rgine_runtime::replay_with_progress(project, scenario, &route, seed, tick, observe);
     };
     let report = run_with_progress(workspace, &project, target, progress)?.report;
     drop(project);
@@ -378,7 +423,7 @@ pub fn test_project(
             totals.1 += data.len() as u64;
             Ok(data.into())
         })?;
-    let mut output = player.replay(scenario, &route, tick)?;
+    let mut output = player.replay(scenario, &route, tick, observe)?;
     output["cook"] = report;
     let (count, bytes) = *reads.lock().unwrap();
     output["bundleReads"] = json!({"count":count,"bytes":bytes});

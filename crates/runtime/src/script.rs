@@ -1,14 +1,19 @@
+use crate::log::{Level, shorten};
 use anyhow::{Result, anyhow, ensure};
 use rhai::{
-    AST, Dynamic, Engine, Map, Scope,
+    AST, Array, Dynamic, Engine, EvalAltResult, ImmutableString, Map, NativeCallContext, Position,
+    Scope,
     serde::{from_dynamic, to_dynamic},
 };
 use serde::Deserialize;
 use serde_json::Value;
+use std::{cell::RefCell, fmt, rc::Rc};
 
 pub struct Script {
+    path: String,
     engine: Engine,
     ast: AST,
+    output: SharedOutput,
 }
 
 #[derive(Deserialize)]
@@ -50,6 +55,101 @@ pub struct Changes {
     pub(crate) present: Vec<crate::presentation_pool::PresentationCue>,
 }
 
+/// A script failure at its source location.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScriptError {
+    pub path: String,
+    /// One-based line and column when the interpreter knows them.
+    pub position: Option<(usize, usize)>,
+    pub message: String,
+    /// Enclosing calls from the innermost function out, with the calling line.
+    pub calls: Vec<(String, Option<usize>)>,
+}
+
+impl fmt::Display for ScriptError {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str(&self.path)?;
+        if let Some((line, column)) = self.position {
+            write!(out, ":{line}:{column}")?;
+        }
+        write!(out, ": {}", self.message)?;
+        for (name, line) in &self.calls {
+            write!(out, ", in {name}")?;
+            if let Some(line) = line {
+                write!(out, " called on line {line}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for ScriptError {}
+
+impl ScriptError {
+    fn runtime(path: &str, mut error: &EvalAltResult) -> Self {
+        let mut calls = Vec::new();
+        while let EvalAltResult::ErrorInFunctionCall(name, _, inner, position) = error {
+            calls.push((name.clone(), position.line()));
+            error = inner;
+        }
+        calls.reverse();
+        let position = error.position();
+        // The position is printed next to the path instead of at the end.
+        let shown = error.to_string();
+        let suffix = format!(" ({position})");
+        let mut message = shown.strip_suffix(&suffix).unwrap_or(&shown).to_owned();
+        if let EvalAltResult::ErrorPropertyNotFound(name, _) = error {
+            message = format!(
+                "Property not found: {name}. Read an optional property with .get(\"{name}\")"
+            );
+        } else if let EvalAltResult::ErrorFunctionNotFound(signature, _) = error
+            && signature.contains("()")
+        {
+            message += ". The () value can be a property that was never set";
+        }
+        Self {
+            path: path.to_owned(),
+            position: position
+                .line()
+                .map(|line| (line, position.position().unwrap_or(1))),
+            message,
+            calls,
+        }
+    }
+}
+
+/// Text written by `print` or `debug` with the line that wrote it.
+pub(crate) struct Output {
+    pub level: Level,
+    pub line: Option<usize>,
+    pub text: String,
+}
+
+/// Output kept from one update. A loop that prints cannot grow it further.
+const MAX_OUTPUT: usize = 64;
+
+#[derive(Default)]
+struct OutputBuffer {
+    lines: Vec<Output>,
+    omitted: usize,
+}
+
+impl OutputBuffer {
+    fn push(&mut self, level: Level, position: Position, text: &str) {
+        if self.lines.len() < MAX_OUTPUT {
+            self.lines.push(Output {
+                level,
+                line: position.line(),
+                text: shorten(text).to_owned(),
+            });
+        } else {
+            self.omitted += 1;
+        }
+    }
+}
+
+type SharedOutput = Rc<RefCell<OutputBuffer>>;
+
 impl Script {
     fn engine() -> Engine {
         let mut engine = Engine::new();
@@ -60,41 +160,121 @@ impl Script {
             .set_max_string_size(65_536)
             .set_max_array_size(4096)
             .set_max_map_size(2048)
+            // A misspelled key is an error. `map.get("key")` reads an optional one.
+            .set_fail_on_invalid_map_property(true)
             .disable_symbol("eval")
             .on_print(|_| {})
             .on_debug(|_, _, _| {});
         engine
     }
 
-    pub fn compile(source: &str) -> Result<Self> {
-        let engine = Self::engine();
-        let ast = engine.compile(source).map_err(|e| anyhow!("{e}"))?;
+    fn capture(engine: &mut Engine, output: &SharedOutput) {
+        let buffer = output.clone();
+        engine.on_debug(move |text, _, position| {
+            buffer.borrow_mut().push(Level::Debug, position, text);
+        });
+        // Rhai passes no position to its print callback. These overloads take
+        // it from the call and leave an empty string for the callback, which
+        // still records any other type without a line.
+        fn print<T: Clone + 'static>(
+            engine: &mut Engine,
+            output: &SharedOutput,
+            text: impl Fn(T) -> String + 'static,
+        ) {
+            let buffer = output.clone();
+            engine.register_fn("print", move |context: NativeCallContext, value: T| {
+                let position = context.call_position();
+                buffer
+                    .borrow_mut()
+                    .push(Level::Info, position, &text(value));
+                ImmutableString::new()
+            });
+        }
+        print(engine, output, |value: ImmutableString| value.to_string());
+        print(engine, output, |value: i64| value.to_string());
+        print(engine, output, |value: f64| {
+            Dynamic::from(value).to_string()
+        });
+        print(engine, output, |value: bool| value.to_string());
+        print(engine, output, |value: char| value.to_string());
+        print(engine, output, |value: Map| {
+            Dynamic::from(value).to_string()
+        });
+        print(engine, output, |value: Array| {
+            Dynamic::from(value).to_string()
+        });
+        print(engine, output, |value: Dynamic| value.to_string());
+        let buffer = output.clone();
+        engine.on_print(move |text| {
+            if !text.is_empty() {
+                buffer.borrow_mut().push(Level::Info, Position::NONE, text);
+            }
+        });
+    }
+
+    pub fn compile(path: &str, source: &str) -> Result<Self> {
+        let mut engine = Self::engine();
+        let output = SharedOutput::default();
+        Self::capture(&mut engine, &output);
+        let ast = engine.compile(source).map_err(|error| ScriptError {
+            path: path.to_owned(),
+            position: error
+                .position()
+                .line()
+                .map(|line| (line, error.position().position().unwrap_or(1))),
+            message: error.err_type().to_string(),
+            calls: Vec::new(),
+        })?;
         ensure!(
             ast.iter_functions()
                 .any(|f| f.name == "update" && f.params.len() == 2),
-            "expected a Rhai update function with state and event parameters"
+            "{path}: expected a Rhai update function with state and event parameters"
         );
-        Ok(Self { engine, ast })
+        Ok(Self {
+            path: path.to_owned(),
+            engine,
+            ast,
+            output,
+        })
     }
 
     // Only JSON state crosses the boundary. A failed call cannot partially mutate a live session.
     pub fn update(&self, state: &Value, event: &Value) -> Result<Changes> {
-        let state = to_dynamic(state).map_err(|e| anyhow!("{e}"))?;
-        let event = to_dynamic(event).map_err(|e| anyhow!("{e}"))?;
+        let invalid = |error: Box<EvalAltResult>| anyhow!("{}: {error}", self.path);
+        let state = to_dynamic(state).map_err(invalid)?;
+        let event = to_dynamic(event).map_err(invalid)?;
         let output = self
             .engine
             .call_fn::<Map>(&mut Scope::new(), &self.ast, "update", (state, event))
-            .map_err(|e| anyhow!("{e}"))?;
-        let result: Changes = from_dynamic(&Dynamic::from(output)).map_err(|e| anyhow!("{e}"))?;
+            .map_err(|error| ScriptError::runtime(&self.path, &error))?;
+        let result: Changes = from_dynamic(&Dynamic::from(output))
+            .map_err(|error| anyhow!("{}: invalid update result: {error}", self.path))?;
         ensure!(
             result.state.is_object(),
-            "update must return an object in state"
+            "{}: update must return an object in state",
+            self.path
         );
         ensure!(
             serde_json::to_vec(&result.state)?.len() <= 262144,
-            "state exceeds 256 KiB"
+            "{}: state exceeds 256 KiB",
+            self.path
         );
         Ok(result)
+    }
+
+    /// Take what the last update printed, including an update that failed.
+    pub(crate) fn take_output(&self) -> Vec<Output> {
+        let mut output = self.output.borrow_mut();
+        if output.omitted > 0 {
+            let text = format!("{} more lines in the same update", output.omitted);
+            output.omitted = 0;
+            output.lines.push(Output {
+                level: Level::Warning,
+                line: None,
+                text,
+            });
+        }
+        std::mem::take(&mut output.lines)
     }
 }
 

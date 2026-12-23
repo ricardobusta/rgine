@@ -251,7 +251,9 @@ fn main() -> Result<()> {
     let result = match args.command {
         Command::AndroidDevice(_) => unreachable!(),
         Command::Validate => {
-            let project = rgine_runtime::Session::start(workspace.load()?, 0)?.project;
+            let game = rgine_runtime::Session::start(workspace.load()?, 0)?;
+            rgine_render::ui_html::HudStateCheck::default().check(&game)?;
+            let project = game.project;
             json!({"name":project.manifest.name,"revision":project.revision,
                 "scenes":project.scenes.len(),"scenarios":project.tests.keys().collect::<Vec<_>>(),
                 "engine":engine_status.clone()})
@@ -368,6 +370,7 @@ fn main() -> Result<()> {
             target,
         } => {
             let mut result = cook::test(&workspace, &scenario, seed, target)?;
+            eprint!("{}", cook::log_lines(&result["log"]));
             if let Some(object) = result.as_object_mut() {
                 object.insert("engine".into(), engine_status.clone());
             }

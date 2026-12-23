@@ -1,6 +1,6 @@
 fn update(state,event) {
     let choices = ["jump","push","aim","command","drive","quest","leap","kart","grove"];
-    if state.completed == () { state.completed = []; }
+    if !("completed" in state) { state.completed = []; }
     let checkpoint = ();
     let saved = event.input.saved;
     if saved != () {

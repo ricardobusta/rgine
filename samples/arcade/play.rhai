@@ -9,9 +9,9 @@ fn update(s,e) {
     if "Escape" in input.actions { return #{state:s, scene:"menu"}; }
     if "restart" in input.actions { return #{state:s, scene:s.mode}; }
     if e.phase=="enter" {
-        let completed=if s.completed == () { [] } else { s.completed };
+        let completed=if "completed" in s { s.completed } else { [] };
         s=#{mode:e.data.mode, completed:completed, tick:0, clock:0, won:false, lost:false, hidden:#{}, score:0, counter:"",
-            x:24, y:162, vy:0.0, ground:true, wait:0, boxes:[[3,2],[3,4]], undo:[],
+            x:24, y:162, vy:0.0, ground:true, wait:0, boxes:[[3,2],[3,4]], undo:[], lastMove:[0,0],
             lanes:[0,0], lane:0, heading:8, cooldown:0, hp:3, foe:2, enemy:100, key:false};
         if s.mode=="push" { s.x=2; s.y=2; }
         if s.mode=="drive" { s.x=128.0; s.y=172.0; }
@@ -20,7 +20,6 @@ fn update(s,e) {
     if e.phase!="step" {
         s.title=e.data.title; s.goal=e.data.goal; s.help=e.data.help;
     }
-    if s.completed == () { s.completed = []; }
     s.aim=s.mode=="aim";
     s.drive=s.mode=="drive";
     s.press=!s.drive;

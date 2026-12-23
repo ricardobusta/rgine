@@ -192,7 +192,17 @@ def exercise(server, root):
     script.write_text("fn invalid(")
     tool("preview_reload", error="board.rhai")
     assert tool("preview_snapshot") == after
+    # Printed lines arrive once with the next preview result, also when a tick fails.
+    script.write_text(script_before.replace("{", "{ print(event.phase);", 1).replace(
+        'if "bank" in', 'if "p" in input.actions { throw "stop here"; }\n    if "bank" in', 1))
+    printed = tool("preview_reload")["log"]
+    assert [(r["source"], r["message"]) for r in printed] == [("board.rhai:2", "reload")], printed
+    assert tool("preview_step", dict(ticks=2))["log"][0]["count"] == 2
+    assert "log" not in tool("preview_snapshot")
+    tool("preview_input", dict(actions=["p"]), error="Runtime error: stop here")
     script.write_bytes(backup)
+    after = tool("preview_reload")
+    assert after["tick"] == 5
     if "--capture" in sys.argv:
         capture = tool("preview_snapshot", dict(capture=True))["capture"]
         assert Path(capture["path"]).read_bytes().startswith(b"\x89PNG")
@@ -241,7 +251,7 @@ def exercise(server, root):
     tool("project_apply_batch", dict(commit, nextRevision="wrong"), error="already used")
     assert tool("preview_snapshot")["appliedRevision"] == plan["revision"]
     active = tool("preview_reload")
-    assert active["tick"] == 3 and active["state"]["board"]["columns"] == 6
+    assert active["tick"] == 5 and active["state"]["board"]["columns"] == 6
     assert active["appliedRevision"] == plan["nextRevision"]
     assert tool("preview_step", dict(ticks=1))["target"] is None
     local = tool("project_inspect", dict(view="source-scenes/board"))["content"]
