@@ -760,7 +760,7 @@ Canvas HUDs can use project media and scale with the viewport:
 | `font-family:"ID"` | Draws text with a TTF asset. |
 | `text-shadow:Xpx Ypx 0 #color` | Adds one hard shadow. |
 | `--text-end-color:#color` | Fades `color` to this one at the bottom of the text. |
-| `white-space:normal` | Wraps text at the node's width. |
+| `white-space:normal` | Wraps text at the node's width. Without it, canvas text stays on one line and can extend past its box, so check the longest translation. |
 | `data-reference="WxH"` | Measures the node's `px` lengths against a W by H screen that fits the viewport. `xH` follows the height alone. It replaces the display scale. |
 | `data-opacity="key"` | Multiplies the opacity of the node and its descendants by a state number from 0 to 1. |
 | `data-shift="key"` | Moves the node by a state list `[x, y]` in authored pixels. |
@@ -912,7 +912,7 @@ Rgine uses the MIT license. Runtime, toolchain and platform dependencies must us
 
 ### Memory rules
 
-Status **Accepted, not implemented** · Today an omitted `asset_budget_bytes` means no limit, a retained asset lasts until its tag is released, and the script host permits closures that capture shared values. A closure stored in the object it captures can form a reference cycle that is never freed.
+Status **Accepted, not implemented** · Today an omitted `asset_budget_bytes` means no limit, a retained asset lasts until its tag is released, and the script host permits closures that capture shared values. A closure stored in the object it captures can form a reference cycle that is never freed. In a 10,000-call test of the vendored Rhai on macOS, a minimal cycle leaked 592 bytes per call, about 2 MB per minute at 60 ticks per second. A plain script and a closure without a cycle leaked nothing. Larger captured objects leak more.
 
 - Give every target profile an asset budget, with an engine default when a project omits it. Account for CPU, GPU and audio memory separately.
 - Require an end condition for each retained asset: a release tag, a number of scene changes, or `evictable`. Under budget pressure, drop the least recently used evictable assets first.

@@ -107,7 +107,9 @@ python3 tools/test-suite.py all
 `all` runs the four required lanes. It attempts each lane even when an earlier
 one fails. A lane stops at the first failed command. The runner prints the
 command and writes timings and results under `target/test-results/`. Keep the
-terminal log with the report when handing off failures. Pending cases are
+terminal log with the report when handing off failures. Lanes in one checkout
+share `target/debug/rgine` and `target/web-host`, so another build can replace
+them during a run. Use a separate worktree for each concurrent run. Pending cases are
 deliberately separate so ongoing feature work can coexist with required CI.
 
 Run `python3 tools/test-next.py --lane gpu` on a host with a native offscreen

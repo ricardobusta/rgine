@@ -163,7 +163,8 @@ Canvas selection rejects right-to-left, missing-font, combining or overlong
 catalog text. The `m1_4_live_localized_hud` preview case first kept stale DOM
 text after a catalog edit. It now checks canvas and DOM updates, both
 transitions, and removal of the selected locale and of the catalog on WebGPU
-and WebGL2 at 2×. Shaping, font fallback and canvas locale buttons remain open.
+and WebGL2 at 2×. For this change the iOS Simulator, Android and macOS players
+were built but not run. Shaping, font fallback and canvas locale buttons remain open.
 
 The iOS surface now converts screen-positioned window geometry through the
 same bounded content-rectangle rule as Android. Synthetic portrait and
