@@ -1,12 +1,13 @@
 use super::*;
-use crate::{ui_html::HudDocument, ui_layout::HudPointerRouter, ui_overlay::UiOverlay};
+use crate::{
+    pixel_presenter::PixelPresenter, ui_html::HudDocument, ui_layout::HudPointerRouter,
+    ui_overlay::UiOverlay,
+};
 use rgine_runtime::{Input, Pointer, Project, Viewport};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 mod decode;
-mod pixel_presenter;
 mod timing;
-use pixel_presenter::PixelPresenter;
 use timing::GpuTimer;
 
 #[wasm_bindgen]

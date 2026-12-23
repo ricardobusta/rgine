@@ -1,5 +1,5 @@
 use super::*;
-use crate::{ui_html::HudDocument, ui_overlay::UiOverlay};
+use crate::{pixel_presenter::PixelPresenter, ui_html::HudDocument, ui_overlay::UiOverlay};
 use anyhow::Context;
 use std::sync::mpsc;
 
@@ -10,8 +10,9 @@ pub struct Capture {
 }
 
 pub fn capture(game: &Session) -> Result<Capture> {
-    let width = game.frame.viewport.width;
-    let height = game.frame.viewport.height;
+    let surface = game.surface_viewport();
+    let width = surface.width;
+    let height = surface.height;
     anyhow::ensure!(
         width <= 4096 && height <= 4096,
         "capture size limited to 4096 on each axis"
@@ -19,16 +20,22 @@ pub fn capture(game: &Session) -> Result<Capture> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default()))?;
     let info = adapter.get_info();
-    let size = wgpu::Extent3d {
+    let capture_size = wgpu::Extent3d {
         width,
         height,
         depth_or_array_layers: 1,
     };
+    let presentation = game.project.manifest.pixel.map(|grid| grid.layout(surface));
+    let world_size = presentation.map_or(capture_size, |layout| wgpu::Extent3d {
+        width: layout.viewport.width,
+        height: layout.viewport.height,
+        depth_or_array_layers: 1,
+    });
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    let mut render = pollster::block_on(Renderer::new(&adapter, format, size, false))?;
+    let mut render = pollster::block_on(Renderer::new(&adapter, format, world_size, false))?;
     let target = render.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("capture"),
-        size,
+        size: capture_size,
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -44,15 +51,27 @@ pub fn capture(game: &Session) -> Result<Capture> {
         mapped_at_creation: false,
     });
     let view = target.create_view(&Default::default());
-    let mut encoder = render.draw(game, &view, None);
+    let mut pixel_presenter = presentation.map(|_| PixelPresenter::new(&render.device, format));
+    let mut encoder = if let Some(presenter) = &mut pixel_presenter {
+        let world = presenter.target(
+            &render.device,
+            format,
+            [world_size.width, world_size.height],
+        );
+        render.draw(game, world, None)
+    } else {
+        render.draw(game, &view, None)
+    };
+    if let (Some(presenter), Some(layout)) = (&pixel_presenter, presentation) {
+        presenter.composite(&mut encoder, &view, layout);
+    }
     let hud_id = format!("ui-{}", game.frame.scene);
     if game.project.manifest.assets.contains_key(&hud_id) {
         let bytes = game
             .assets
             .payload(&hud_id)
             .with_context(|| format!("HUD asset {hud_id} is not resident for capture"))?;
-        let hud = HudDocument::parse(bytes, &game.project.manifest.actions)?
-            .layout(game.frame.viewport)?;
+        let hud = HudDocument::parse(bytes, &game.project.manifest.actions)?.layout(surface)?;
         UiOverlay::new(&render.device, format)?.draw(
             &render.device,
             &render.queue,
@@ -72,7 +91,7 @@ pub fn capture(game: &Session) -> Result<Capture> {
                 rows_per_image: Some(height),
             },
         },
-        size,
+        capture_size,
     );
     render.queue.submit([encoder.finish()]);
     let (send, recv) = mpsc::channel();

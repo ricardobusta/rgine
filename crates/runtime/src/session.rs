@@ -169,6 +169,10 @@ impl Session {
         Ok(session)
     }
 
+    pub fn surface_viewport(&self) -> Viewport {
+        self.surface
+    }
+
     pub(crate) fn initial(project: Project, seed: u32) -> Self {
         let scene = &project.scenes[&project.manifest.entry];
         let mut frame = Snapshot {

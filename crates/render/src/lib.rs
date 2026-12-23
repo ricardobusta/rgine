@@ -34,6 +34,7 @@ pub mod native_audio;
 pub mod native_checkpoint;
 #[cfg(feature = "desktop-player")]
 pub mod native_input;
+mod pixel_presenter;
 mod reflection;
 #[cfg(any(
     test,

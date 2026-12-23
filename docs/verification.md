@@ -122,6 +122,14 @@ letterbox, and a button-triggered scene change. The required `web` lane and
 `tools/check` passed. Native pixel-grid presentation and richer CSS remain
 outside this parity check.
 
+The `m1_4_pixel_capture_hud` GPU case first returned a `320×180` PNG for a
+`1280×720` surface. Capture now nearest-presents the pixel-grid world into the
+physical viewport before drawing the supported HUD. The Metal case passes with
+the full PNG dimensions, a red HUD pixel and a cyan world pixel on the same
+scanline. A GPU adapter remains required for this capture path.
+The `gpu` and `web` lanes, `tools/build-web` and `tools/check` passed after the
+shared presenter move.
+
 The iOS surface now converts screen-positioned window geometry through the
 same bounded content-rectangle rule as Android. Synthetic portrait and
 landscape cases cover offsets, negative origins and oversized content. The

@@ -129,6 +129,9 @@ For pixel-grid browser exports with a supported canvas HUD, present the
 low-resolution world as a nearest-sampled texture inside the full drawing
 buffer, then draw UI at display resolution on the same canvas. Keep richer
 HTML on the existing DOM path until the shared compositor supports it.
+Use the same world presentation in offscreen captures. The capture dimensions
+come from the session's physical surface viewport; HUD geometry uses that
+viewport while the world renderer keeps the pixel-grid simulation dimensions.
 
 **Native checkpoints.** Use the existing `save_id` as the stable storage
 identity. The native player writes complete version-one checkpoints to SQLite

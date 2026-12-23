@@ -7,6 +7,7 @@ web m1_4_canvas_hud
 web m1_4_pixel_canvas_hud
 gpu m1_4_native_capture_hud
 gpu m1_4_native_capture_hud_text
+gpu m1_4_pixel_capture_hud
 native-ios-sim m1_4_ios_safe_area_viewport
 quick m1_4_skeletal_sampling
 web m1_5_rejected_payload_survives_restart

@@ -49,6 +49,41 @@ class Workloads(ProjectCase):
         self.assertNotEqual(hashlib.sha256(with_text.read_bytes()).hexdigest(),
                             hashlib.sha256(without_text.read_bytes()).hexdigest())
 
+    def test_m1_4_pixel_capture_hud(self):
+        self.manifest += ('\n[assets.ui-stage]\npath = "hud.html"\n'
+                          '[pixel]\nwidth = 320\nheight = 180\nlock = "fit"\n')
+        self.scene["required"] = ["ui-stage"]
+        self.scene["sky"] = [[0, 1, 1], [0, 1, 1]]
+        self.write()
+        (self.root / "hud.html").write_text(
+            '<button style="position:absolute;left:0;top:0;width:80px;height:48px;'
+            'background:#ff0000"></button>', encoding="utf8")
+        output = self.root / ".rgine/captures/pixel-hud.png"
+        self.invoke("capture", "--output", output)
+        data = output.read_bytes()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(struct.unpack_from(">II", data, 16), (1280, 720))
+        self.assertEqual(data[24:26], bytes((8, 6)))
+        offset = 8
+        compressed = bytearray()
+        while offset < len(data):
+            length = struct.unpack_from(">I", data, offset)[0]
+            if data[offset + 4:offset + 8] == b"IDAT":
+                compressed.extend(data[offset + 8:offset + 8 + length])
+            offset += length + 12
+        scanline = zlib.decompress(compressed)[:1 + 1280 * 4]
+        filtered = scanline[0]
+        self.assertIn(filtered, range(5))
+        row = bytearray(scanline[1:])
+        for index in range(len(row)):
+            left = row[index - 4] if index >= 4 else 0
+            predictor = {0: 0, 1: left, 2: 0, 3: left // 2, 4: left}[filtered]
+            row[index] = (row[index] + predictor) % 256
+        self.assertEqual(row[:4], bytes((255, 0, 0, 255)))
+        sky = row[100 * 4:101 * 4]
+        self.assertGreater(sky[1], 100)
+        self.assertGreater(sky[2], 100)
+
     def protect_save(self, failure):
         self.copy_project("samples/target-run")
         out = self.root / ".rgine/builds/recovery"
