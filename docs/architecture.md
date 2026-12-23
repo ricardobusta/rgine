@@ -210,7 +210,7 @@ These choices can wait for the first online game:
 - The script host discards Rhai `print` and `debug` output.
 - Reading a missing property of a script map returns an empty value. A misspelled state key therefore passes unnoticed. The host does not enable Rhai's check for this.
 - A HUD `data-bind` key missing from scene state displays empty text in the browser.
-- Native players ignore undeclared actions and drop pointer events when their queue is full.
+- Native players ignore undeclared actions. When their pointer queue is full they drop new presses and moves, and always keep releases.
 - Full particle and presentation pools drop entries. Profiles count them, but play does not report them.
 - Native audio failures print one line to standard error and play continues. Browser save failures show a small notice and a console warning.
 - Native players have no log file, panic hook or error window. A fatal error prints to standard error and closes the game.
@@ -468,6 +468,15 @@ The save file name is a stable digest of the game-owned ID. Writes replace the
 complete payload transactionally; an unsupported or invalid record prevents
 startup without overwriting it. Native HUD compositing, installed save upgrade
 validation, retro output scaling, and hardware audio acceptance are pending.
+
+Desktop, iOS and Android players share one simulation loop in
+`crates/render/src/native_host.rs`. It keeps 60 simulation ticks per second
+when the display is slower by running up to four ticks before a frame, and
+drops any time beyond that. Losing focus, moving to the background or closing
+the game steps a `suspend` event immediately and stores the checkpoint the
+script returns. If content is still loading, the event waits for the next tick.
+`resume` is sent only after a `suspend`. Installed-device
+checks of this behavior on iOS and Android remain open.
 
 Set `max_uncompressed_bytes` under the desktop target budget to cap the
 staged package size. Release export requires a clean pinned checkout and a matching player

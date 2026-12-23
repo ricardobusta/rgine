@@ -1,21 +1,22 @@
 use anyhow::{Context, Result, ensure};
 use rgine_render::{
-    DesktopSurface, native_checkpoint::NativeCheckpoint, native_input::NativeBindings,
-    ui_html::HudDocument, ui_layout::HudPointerRouter,
+    DesktopSurface,
+    native_checkpoint::NativeCheckpoint,
+    native_host::{Display, NativeHost},
+    native_input::NativeBindings,
 };
 use rgine_runtime::{
-    AudioMixer, AudioOutput, BundlePlayer, Input, Lifecycle, Pointer, PointerPhase, StreamIndex,
-    Viewport,
+    AudioMixer, AudioOutput, BundlePlayer, Input, Pointer, PointerPhase, StreamIndex, Viewport,
 };
 use serde::Deserialize;
 use serde_json::json;
 use std::{
-    collections::{BTreeMap, BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::PathBuf,
     sync::Arc,
     task::Poll,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 use winit::{
     application::ApplicationHandler,
@@ -25,8 +26,6 @@ use winit::{
     keyboard::{Key, KeyCode, PhysicalKey},
     window::{CursorGrabMode, Window, WindowId},
 };
-
-const TICK: Duration = Duration::from_nanos(1_000_000_000 / rgine_runtime::TICK_RATE as u64);
 
 fn default_data_dir() -> Result<PathBuf> {
     if cfg!(target_os = "windows") {
@@ -135,33 +134,17 @@ pub fn run() -> Result<()> {
     let event_loop = EventLoop::new()?;
     let mut app = Player {
         package,
-        game,
-        data_dir,
-        checkpoint: None,
-        checkpoint_opened: false,
-        saved: None,
-        restoring: false,
+        host: NativeHost::new(game, data_dir),
         surface: None,
         audio: None,
-        next: Instant::now(),
-        pending: false,
         bindings: None,
-        hud_scene: None,
-        hud: None,
-        hud_router: HudPointerRouter::default(),
         hud_tap,
         legacy_actions: false,
         keys: BTreeSet::new(),
         actions: Vec::new(),
-        pointers: VecDeque::new(),
-        #[cfg(target_os = "ios")]
-        touches: BTreeMap::new(),
-        #[cfg(target_os = "ios")]
-        next_touch: 2,
         cursor: PhysicalPosition::new(0., 0.),
         look: [0., 0.],
         captured: false,
-        lifecycle: VecDeque::new(),
         frame_limit: count,
         presented: 0,
         failure: None,
@@ -265,41 +248,37 @@ fn probe(
 
 struct Player {
     package: Package,
-    game: BundlePlayer,
-    data_dir: PathBuf,
-    checkpoint: Option<NativeCheckpoint>,
-    checkpoint_opened: bool,
-    saved: Option<serde_json::Value>,
-    restoring: bool,
+    host: NativeHost,
     surface: Option<DesktopSurface>,
     audio: Option<AudioOutput>,
-    next: Instant,
-    pending: bool,
     bindings: Option<NativeBindings>,
-    hud_scene: Option<String>,
-    hud: Option<HudDocument>,
-    hud_router: HudPointerRouter,
     hud_tap: bool,
     legacy_actions: bool,
     keys: BTreeSet<String>,
     actions: Vec<String>,
-    pointers: VecDeque<Pointer>,
-    #[cfg(target_os = "ios")]
-    touches: BTreeMap<u64, u32>,
-    #[cfg(target_os = "ios")]
-    next_touch: u32,
     cursor: PhysicalPosition<f64>,
     look: [f32; 2],
     captured: bool,
-    lifecycle: VecDeque<Lifecycle>,
     frame_limit: u32,
     presented: u32,
     failure: Option<anyhow::Error>,
 }
 
+fn display(surface: &DesktopSurface) -> Display {
+    let size = surface.size();
+    Display {
+        viewport: Viewport {
+            width: size.width.max(1),
+            height: size.height.max(1),
+            insets: surface.safe_insets(),
+        },
+        hud_scale: surface.hud_scale_factor(),
+    }
+}
+
 impl Player {
     fn queue_pointer(&mut self, phase: PointerPhase) {
-        self.queue_positioned_pointer(Pointer {
+        self.host.queue_pointer(Pointer {
             id: 1,
             phase,
             x: self.cursor.x as f32,
@@ -307,44 +286,8 @@ impl Player {
         });
     }
 
-    fn queue_positioned_pointer(&mut self, pointer: Pointer) {
-        if matches!(pointer.phase, PointerPhase::Move)
-            && let Some(last) = self.pointers.back_mut()
-            && last.id == pointer.id
-            && matches!(last.phase, PointerPhase::Move)
-        {
-            *last = pointer;
-        } else if self.pointers.len() < 64 {
-            self.pointers.push_back(pointer);
-        }
-    }
-
-    #[cfg(target_os = "ios")]
-    fn touch(&mut self, touch: winit::event::Touch) {
-        use winit::event::TouchPhase;
-        let (id, phase) = match touch.phase {
-            TouchPhase::Started => {
-                let id = self.next_touch;
-                self.next_touch = self.next_touch.checked_add(1).unwrap_or(2);
-                self.touches.insert(touch.id, id);
-                (Some(id), PointerPhase::Down)
-            }
-            TouchPhase::Moved => (self.touches.get(&touch.id).copied(), PointerPhase::Move),
-            TouchPhase::Ended => (self.touches.remove(&touch.id), PointerPhase::Up),
-            TouchPhase::Cancelled => (self.touches.remove(&touch.id), PointerPhase::Cancel),
-        };
-        if let Some(id) = id {
-            self.queue_positioned_pointer(Pointer {
-                id,
-                phase,
-                x: touch.location.x as f32,
-                y: touch.location.y as f32,
-            });
-        }
-    }
-
     fn action(&mut self, action: &str) {
-        if self.game.session().is_some_and(|game| {
+        if self.host.session().is_some_and(|game| {
             game.project
                 .manifest
                 .actions
@@ -372,179 +315,52 @@ impl Player {
         }
     }
 
-    fn focus(&mut self, on: bool) {
-        if !on {
-            self.keys.clear();
-            self.actions.clear();
-            self.pointers.clear();
-            self.queue_pointer(PointerPhase::Cancel);
-            #[cfg(target_os = "ios")]
-            for (_, id) in std::mem::take(&mut self.touches) {
-                self.queue_positioned_pointer(Pointer {
-                    id,
-                    phase: PointerPhase::Cancel,
-                    x: 0.,
-                    y: 0.,
-                });
-            }
-            self.look = [0.; 2];
-            self.hud_router.clear();
-            self.capture(false);
+    fn focus(&mut self, on: bool) -> Result<()> {
+        if on {
+            self.host.resume();
+            return Ok(());
         }
-        if self.lifecycle.len() < 32 {
-            self.lifecycle.push_back(if on {
-                Lifecycle::Resume
-            } else {
-                Lifecycle::Suspend
-            });
-        }
-    }
-
-    fn input(&mut self) -> Result<Input> {
-        let surface = self.surface.as_ref().unwrap();
-        let size = surface.size();
-        let viewport = Viewport {
-            width: size.width.max(1),
-            height: size.height.max(1),
-            insets: surface.safe_insets(),
-        };
-        let pointer = if let Some(pointer) = self.pointers.pop_front() {
-            let layout = self
-                .hud
-                .as_ref()
-                .map(|hud| {
-                    if let Some(game) = self.game.session() {
-                        hud.layout_localized(
-                            viewport,
-                            surface.hud_scale_factor(),
-                            &game.frame.state,
-                            game.project.manifest.localization.as_ref(),
-                            None,
-                        )
-                    } else {
-                        hud.layout_scaled(viewport, surface.hud_scale_factor())
-                    }
-                })
-                .transpose()?;
-            let routed = self.hud_router.route(layout.as_ref(), pointer);
-            if let Some(action) = routed.action {
-                self.action(&action);
-            }
-            routed.pointer
-        } else {
-            None
-        };
-        Ok(Input {
-            saved: self.saved.take(),
-            actions: std::mem::take(&mut self.actions),
-            movement: self
-                .bindings
-                .as_ref()
-                .map(|bindings| bindings.movement(&self.keys))
-                .unwrap_or([0., 0.]),
-            look: std::mem::take(&mut self.look),
-            pointer,
-            viewport: Some(viewport),
-            calendar: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .ok()
-                .map(|elapsed| elapsed.as_secs() as i64),
-            lifecycle: self.lifecycle.pop_front(),
-            ..Default::default()
-        })
+        self.keys.clear();
+        self.actions.clear();
+        self.look = [0.; 2];
+        self.capture(false);
+        self.host.suspend(self.audio.as_mut())
     }
 
     fn frame(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
-        let now = Instant::now();
-        if now < self.next {
+        let surface = self.surface.as_mut().context("missing window surface")?;
+        let display = display(surface);
+        let ready = self.host.advance(
+            Instant::now(),
+            display,
+            self.audio.as_mut(),
+            |game, input| {
+                if self.bindings.is_none() {
+                    self.bindings = Some(NativeBindings::new(
+                        game.project.manifest.input.as_ref(),
+                        &game.project.manifest.actions,
+                    )?);
+                    self.legacy_actions = game.project.manifest.input.is_none();
+                }
+                input.actions = std::mem::take(&mut self.actions);
+                input.movement = self
+                    .bindings
+                    .as_ref()
+                    .map_or([0.; 2], |bindings| bindings.movement(&self.keys));
+                input.look = std::mem::take(&mut self.look);
+                Ok(())
+            },
+        )?;
+        if !ready {
             return Ok(());
         }
-        self.next += TICK;
-        if now.saturating_duration_since(self.next) > TICK * 4 {
-            self.next = now + TICK;
-        }
-        let advanced = if self.pending || self.game.session().is_none() {
-            let result = self.game.poll()?;
-            self.pending = result.is_pending();
-            result.is_ready()
-        } else {
-            let input = self.input()?;
-            self.pending = self.game.step(&input)?.is_pending();
-            !self.pending
-        };
-        let Some(game) = self.game.session() else {
-            return Ok(());
-        };
-        if self.hud_scene.as_deref() != Some(game.frame.scene.as_str()) {
-            self.hud_router.clear();
-            let id = format!("ui-{}", game.frame.scene);
-            self.hud = game
-                .assets
-                .payload(&id)
-                .map(|bytes| HudDocument::parse(bytes, &game.project.manifest.actions))
-                .transpose()?;
-            self.hud_scene = Some(game.frame.scene.clone());
-        }
-        if self.bindings.is_none() {
-            self.bindings = Some(NativeBindings::new(
-                game.project.manifest.input.as_ref(),
-                &game.project.manifest.actions,
-            )?);
-            self.legacy_actions = game.project.manifest.input.is_none();
-        }
-        if !self.checkpoint_opened {
-            self.checkpoint =
-                NativeCheckpoint::open(&self.data_dir, game.project.manifest.save_id.as_deref())?;
-            self.saved = self
-                .checkpoint
-                .as_mut()
-                .and_then(NativeCheckpoint::take_loaded);
-            self.restoring = self.saved.is_some();
-            self.checkpoint_opened = true;
-        }
-        if advanced && self.restoring && self.saved.is_none() {
-            self.restoring = false;
-        }
-        if self.restoring {
-            return Ok(());
-        }
-        if advanced
-            && self.saved.is_none()
-            && let Some(payload) = &game.frame.checkpoint
-            && let Some(checkpoint) = &mut self.checkpoint
-        {
-            checkpoint.save(payload)?;
-        }
-        if advanced
-            && let Some(audio) = &mut self.audio
-            && let Err(error) = rgine_render::native_audio::submit(audio, game)
-        {
-            eprintln!("Audio cue unavailable: {error}");
-        }
-        let placed = self
-            .hud
-            .as_ref()
-            .map(|hud| {
-                let surface = self.surface.as_ref().unwrap();
-                let size = surface.size();
-                hud.layout_localized(
-                    Viewport {
-                        width: size.width.max(1),
-                        height: size.height.max(1),
-                        insets: surface.safe_insets(),
-                    },
-                    surface.hud_scale_factor(),
-                    &game.frame.state,
-                    game.project.manifest.localization.as_ref(),
-                    None,
-                )
-            })
-            .transpose()?;
-        let surface = self.surface.as_mut().unwrap();
+        let placed = self.host.hud_layout(display)?;
+        let game = self.host.session().context("missing packaged session")?;
         if surface.draw_with_hud(game, placed.as_ref())? {
             self.presented = self.presented.saturating_add(1);
         }
         if self.hud_tap && self.presented == 1 {
+            self.hud_tap = false;
             let button = placed
                 .as_ref()
                 .and_then(|layout| layout.nodes.iter().find(|node| node.action.is_some()))
@@ -552,8 +368,9 @@ impl Player {
             let x = button.rect.x + button.rect.width / 2.;
             let y = button.rect.y + button.rect.height / 2.;
             for phase in [PointerPhase::Down, PointerPhase::Up] {
-                self.pointers.push_back(Pointer { id: 2, phase, x, y });
+                self.host.queue_pointer(Pointer { id: 2, phase, x, y });
             }
+            return Ok(());
         }
         if self.frame_limit != 0 && self.presented == self.frame_limit {
             let hud_pixels = placed
@@ -599,6 +416,7 @@ impl Player {
 
 impl ApplicationHandler for Player {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        self.host.resume();
         if self.surface.is_none() {
             let attributes = Window::default_attributes().with_title(&self.package.name);
             let attributes = if cfg!(target_os = "ios") {
@@ -629,6 +447,24 @@ impl ApplicationHandler for Player {
         }
     }
 
+    // iOS stops scheduling frames once the app leaves the foreground.
+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        if let Err(error) = self.focus(false) {
+            self.fail(event_loop, error);
+        }
+    }
+
+    // The game's last chance to save, whether the window or the system closes it.
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        if self.frame_limit == 0
+            && self.failure.is_none()
+            && let Err(error) = self.focus(false)
+        {
+            eprintln!("Could not save on exit: {error:#}");
+            self.failure = Some(error);
+        }
+    }
+
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         if self
             .surface
@@ -639,9 +475,13 @@ impl ApplicationHandler for Player {
         }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Focused(on) => self.focus(on),
+            WindowEvent::Focused(on) => {
+                if let Err(error) = self.focus(on) {
+                    self.fail(event_loop, error);
+                }
+            }
             #[cfg(target_os = "ios")]
-            WindowEvent::Touch(touch) => self.touch(touch),
+            WindowEvent::Touch(touch) => self.host.queue_touch(touch),
             WindowEvent::RedrawRequested => {
                 if let Err(error) = self.frame(event_loop) {
                     self.fail(event_loop, error);
@@ -724,13 +564,13 @@ impl ApplicationHandler for Player {
             return;
         }
         let now = Instant::now();
-        if now >= self.next
+        if now >= self.host.next_tick()
             && let Some(surface) = &self.surface
         {
             surface.window().request_redraw();
         }
         event_loop.set_control_flow(ControlFlow::WaitUntil(
-            self.next.max(now + Duration::from_millis(1)),
+            self.host.next_tick().max(now + Duration::from_millis(1)),
         ));
     }
 }

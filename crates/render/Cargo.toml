@@ -53,4 +53,5 @@ web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
 serde_json.workspace = true
 
 [dev-dependencies]
+tempfile = "3"
 toml = "0.9"

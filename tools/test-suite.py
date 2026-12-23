@@ -49,6 +49,9 @@ def native():
     if sys.platform == "darwin":
         run("tools/cargo", "test", "--locked", "-p", "rgine-runtime",
             "--features", "audio-device", "audio::tests")
+    # The player modules are optional, so the workspace tests skip them.
+    run("tools/cargo", "test", "--locked", "-p", "rgine-render",
+        "--features", "desktop-player", "--lib", "native_")
     desktop = {"darwin": "macos", "linux": "linux", "win32": "windows"}.get(sys.platform)
     if desktop:
         run("tools/cargo", "clippy", "--locked", "-p", "rgine-render",

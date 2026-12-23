@@ -32,6 +32,8 @@ mod mips;
 pub mod native_audio;
 #[cfg(any(feature = "desktop-player", feature = "android-player"))]
 pub mod native_checkpoint;
+#[cfg(any(feature = "desktop-player", feature = "android-player"))]
+pub mod native_host;
 #[cfg(feature = "desktop-player")]
 pub mod native_input;
 mod pixel_presenter;
