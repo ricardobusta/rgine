@@ -492,6 +492,24 @@ Status **Accepted, not implemented** · Global illumination is precomputed on we
 
 Request device limits from the selected tier. A project declares its minimum tier, and the exporter rejects targets that cannot meet it. Games can add WGSL material shaders with declared inputs and a fallback per tier. The engine keeps ownership of render passes.
 
+### View styles
+
+Status **Accepted, not implemented** · One game must be able to mix pixel-perfect and realistic scenes, which is a developer [requirement](design.md#requirements). Setting the style on each camera is our design decision and can change.
+
+Today `[pixel]` in `game.toml` applies one pixel grid to the whole project. A frame has one optional camera pose and the renderer draws one world view, so neither several cameras in a scene nor different styles per scene are possible yet.
+
+| Style | Rendering |
+| --- | --- |
+| Pixel-perfect | Draws to its own low-resolution target, snaps to the pixel grid and scales by whole numbers with nearest sampling. Skips tone mapping, temporal anti-aliasing and other passes that alter pixels |
+| Realistic | Uses the lighting, global illumination and post-processing configured by its scene |
+
+- **Selection.** A scene contains its cameras, and each camera has a view style. A scene can set a default that its cameras inherit. Giving every camera the same style makes the choice per scene.
+- **Why the camera.** It owns what the style changes: projection, target resolution, grid snapping, scaling and the list of passes. A scene-only setting could not show a pixel-art minimap or a 3D backdrop behind pixel art. A per-material setting is too fine, because snapping and global illumination apply to a whole view.
+- **Composition.** Views are composited in an explicit order, with UI last. Adding a view does not change the pixels rendered by another view.
+- **Resources.** Passes, targets, pipelines and global illumination data are allocated only when an active or preloading view needs them. When no view does, they are released under the [memory rules](#memory-rules), which allow optional retention for faster loading. Lighting and global illumination data belong to the scene and load only if one of its views uses them.
+- **Packaging.** The cook step includes the union of styles used by the shipped scenes. A game with only pixel-perfect views ships no realistic shaders or data.
+- **Tiers.** A [rendering tier](#rendering-tiers) describes what a device or build can do. The view style describes what the author wants. On a weaker target a realistic view uses fallbacks within its own style and never becomes pixel art. A pixel-perfect view looks the same on every tier.
+
 ### Sprite contract
 
 Status **Accepted, not implemented** · A sprite is currently six integers: source position, size and destination. It has no transform or tint, and a scene uses one atlas.
@@ -499,7 +517,7 @@ Status **Accepted, not implemented** · A sprite is currently six integers: sour
 - Each sprite can set rotation around a pivot, scale on both axes, horizontal and vertical flip, tint and opacity. Omitted values keep the current appearance.
 - A sprite names its atlas from the scene's declared assets. Draw order is preserved across atlases, and the renderer batches neighboring sprites that share one.
 - Existing six-integer sprites remain valid.
-- In pixel-grid projects, camera scrolling moves in whole logical pixels. Rotated and scaled sprites are drawn on the logical grid, before enlargement to the display.
+- In [pixel-perfect views](#view-styles), camera scrolling moves in whole logical pixels. Rotated and scaled sprites are drawn on the logical grid, before enlargement to the display.
 - Atlases choose nearest or linear filtering. Nearest stays the default.
 
 ### Realistic materials
@@ -978,6 +996,8 @@ lock = "expand"
 ```
 
 Omit this section for the standard resolution. Both dimensions are configurable positive integers. The browser chooses the largest whole number of device pixels per logical pixel that fits the constrained axes. It centres any remainder. If even 1× cannot fit, the canvas shrinks fractionally with nearest sampling. HUD text and controls use independent CSS coordinates.
+
+This section currently applies to every scene in the project. [View styles](#view-styles) describe the accepted per-camera replacement.
 
 | Lock | Result |
 | --- | --- |

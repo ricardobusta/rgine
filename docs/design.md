@@ -18,6 +18,7 @@ Status **Draft for interview** · A requirement comes from the project brief. A 
 - **itch.io first on web.** Treat itch.io as the foremost web publishing destination.
 - **Consoles.** Support game consoles in addition to desktop, mobile and web. No console target exists yet. [Approach](architecture.md#closed-platforms).
 - **2D and 3D range.** Support games from 2D pixel art with a pixel-perfect camera to realistic 3D with global illumination and sophisticated shaders. [Tiers](architecture.md#rendering-tiers).
+- **Mixed visual styles.** One game can contain both pixel-perfect and realistic scenes. The choice does not belong to the whole game. [Contract](architecture.md#view-styles).
 - **Local play.** Support local games played with mouse, keyboard and controllers.
 - **Global and per-player input.** Let a game read input from all players together, for example to control menus, and read each player separately, so each controller drives its own elements in a local multiplayer game.
 - **Virtual controller.** Let each game define what each input does and map those inputs to real devices such as a joystick or keyboard. Support at least two remapping styles. The "PC" style can map any input to any key or button. The "console" style supports one or more specific controllers and lets the player swap inputs between positions. [Contract](architecture.md#virtual-controller-and-remapping).
@@ -35,6 +36,7 @@ Status **Draft for interview** · A requirement comes from the project brief. A 
 
 - **Consoles.** Define the platform interfaces now. Port to each console after an agreement with its vendor, with platform SDK code in private repositories. [Contract](architecture.md#closed-platforms).
 - **Global illumination.** Use precomputed lighting on web and mobile, and dynamic global illumination on desktop and consoles. [Tiers](architecture.md#rendering-tiers).
+- **View style per camera.** Set pixel-perfect or realistic on each camera, with an optional scene default. The developer required mixing both in one game and left the granularity open. The per-camera choice is an engine design decision and can change. [Contract](architecture.md#view-styles).
 - **Material shaders.** Games can supply their own material shaders. The engine still owns render passes, and user-scriptable render pipelines stay out of scope.
 - **Native game modules.** Games can use Rust modules in addition to scripts. [Contract](architecture.md#native-game-modules).
 - **Players and match state.** Key input by player and separate shared match state from what belongs to each screen. [Contract](architecture.md#players-and-online-readiness).

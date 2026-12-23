@@ -56,6 +56,11 @@ and mobile, and make it dynamic on desktop and consoles. Allow game-supplied
 material shaders within engine-owned passes. Allow Rust game modules alongside
 scripts. Key input by player and separate match state from each screen.
 
+**View style decision.** One game can mix pixel-perfect and realistic scenes.
+This replaces the earlier choice of one visual style per game. The developer
+left the granularity open, and we chose to set the style on each camera with an
+optional scene default. [Contract](architecture.md#view-styles).
+
 **Failure decision.** Show failures in a dismissible error window with
 copyable text on every platform. Dismissing it resumes play, and a persistent
 failure brings it back. Keep release logs on the device unless sending is
