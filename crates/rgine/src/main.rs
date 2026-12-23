@@ -12,6 +12,7 @@ mod package_media;
 mod preview;
 mod profile;
 mod scaffold;
+mod soak;
 mod symbols;
 mod toolchain;
 mod workspace;
@@ -186,6 +187,22 @@ enum Command {
         check: bool,
         #[arg(long)]
         output: Option<PathBuf>,
+    },
+    /// Repeat a scenario for a long time and fail when memory grows.
+    Soak {
+        #[arg(long)]
+        scenario: String,
+        #[arg(long, default_value_t = 30.)]
+        minutes: f64,
+        /// Draw every tick with the native offscreen renderer.
+        #[arg(long)]
+        render: bool,
+        /// Growth above the level after warmup that fails, in percent.
+        #[arg(long, default_value_t = 5.)]
+        limit: f64,
+        /// An action that the script has to reject. It is pressed once per round.
+        #[arg(long)]
+        fault: Option<String>,
     },
 }
 
@@ -423,6 +440,24 @@ fn main() -> Result<()> {
             if let Some(object) = result.as_object_mut() {
                 object.insert("engine".into(), engine_status.clone());
             }
+            result
+        }
+        Command::Soak {
+            scenario,
+            minutes,
+            render,
+            limit,
+            fault,
+        } => {
+            let options = soak::Options {
+                scenario,
+                minutes,
+                render,
+                limit,
+                fault,
+            };
+            let mut result = soak::soak(workspace.load()?, &options, &jobs::Progress::default())?;
+            result["engine"] = engine_status.clone();
             result
         }
         Command::Profile {

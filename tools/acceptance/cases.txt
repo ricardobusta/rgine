@@ -94,3 +94,6 @@ migration m2_35_unity_refresh_after_move
 migration m2_35_unreal_refresh_after_move
 web m2_35_hud_images
 native-linux m2_35_linux_layout_export
+quick m2_31_reference_cycles_name_the_line
+quick m2_31_targets_have_their_own_limits
+quick m2_32_soak_changes_scenes_and_survives_cyclic_scripts

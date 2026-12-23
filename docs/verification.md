@@ -788,6 +788,38 @@ under the project's ignored `.rgine/visual` directory.
 
 On 2026-12-23 these checks passed on Linux with the lavapipe software adapter, through Vulkan and through Chrome's WebGPU and WebGL2. They also passed at `353e96c` on macOS 27.2.1 with an Apple M3 Max, on Metal and in Chrome 159 on WebGPU and WebGL2. Windows and mobile have not been run.
 
+## Memory soak
+
+The [memory fixture](../fixtures/memory/room.rhai) changes scenes every half second without input. Its three rooms preload each other's assets, retain a banner for one scene change and keep a map until its space is needed. The [asset budget](architecture.md#memory-rules) is tight enough that every round evicts something.
+
+```sh
+target/release/rgine --project fixtures/memory soak --scenario cycle --minutes 30 --render --fault knot
+target/release/rgine --project fixtures/memory export --development --output /tmp/memory
+node tools/soak-web.mjs /tmp/memory --minutes 30 --backend BrowserWebGpu
+```
+
+`rgine soak` plays the scenario in one session as fast as it can. With `--render` it also draws every tick. `--fault` presses an action after each round that the script has to reject. In this fixture `knot` builds a reference cycle that holds 64 KiB.
+
+Both tools take 200 samples or more. They skip the first tenth of the run, take the highest value of the second tenth as the warm level and fail when a later sample is more than 5% above it. `gpuPayload` counts the assets that the renderer holds or that a submitted frame still uses. `gpuAllocated` counts the memory behind all buffers and textures, which only Vulkan and Direct3D 12 report. The browser total covers all Chrome processes without shared program files and needs Linux.
+
+On 2026-12-24 three runs of 30 minutes passed at the same time on x86-64 Linux with the lavapipe software adapter. The two browser runs used Chrome 159:
+
+| Run | Scene changes | Rejected cyclic scripts | Measure | Warm level | Highest later | Growth |
+| --- | ---: | ---: | --- | ---: | ---: | ---: |
+| Native release, Vulkan | 5,699 | 1,899 | Process | 131,051,520 B | 131,158,016 B | 0.08% |
+| | | | GPU payload | 90,380 B | 90,380 B | 0% |
+| | | | GPU allocated | 9,051,008 B | 9,051,008 B | 0% |
+| Chrome, WebGPU | 3,068 | not run | All processes | 251,715,584 B | 259,835,904 B | 3.23% |
+| | | | Script heap | 2,353,652 B | 2,409,780 B | 2.38% |
+| Chrome, WebGL2 | 3,264 | not run | All processes | 234,274,816 B | 242,018,304 B | 3.31% |
+| | | | Script heap | 2,530,180 B | 2,590,832 B | 2.40% |
+
+An earlier pair of browser runs failed, with 9.99% growth on WebGPU and 16.13% on WebGL2. The probe then used Playwright, whose network recording grows Chrome's page process with every request. The current probe speaks to Chrome directly and leaves that recording off. With it on again, the same page grew; with it off, the page process stayed level from 500 to 1,007 rooms.
+
+The software adapter keeps GPU memory in ordinary process memory. No run on a physical GPU, macOS, Windows or a phone has been recorded.
+
+`node tools/test-preload.mjs PACKAGE` slows the same fixture down and checks that a preloaded room starts without a wait, and that a failed preload only writes a warning. `node tools/test-sounds.mjs` checks the browser's sound cache against its budget.
+
 ## Native background loading
 
 `BundlePlayer` reads cook-indexed documents on the caller and moves the digest reader to a bounded native worker. It verifies source hashes, decodes PNG and RGM there, then imports results only after the simulation's full transition budget passes. The `Poll` API lets a native host keep presenting the last committed session while startup or a tick waits. Cancellation drops pending scene changes and staging. A single queue bounds work, and per-batch channels prevent a canceled reply from leaking into a later request. `bundleStreaming` reports source and decoded bytes, worker time, and peak or remaining staging. Existing `bundleReads` totals remain available.

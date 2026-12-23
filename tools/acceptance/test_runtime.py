@@ -438,6 +438,35 @@ fn update(s,e) {
                             r"wayland|alsa|coreaudio|raw-window-handle|rgine-render|.*-sys$)")
         self.assertEqual(sorted(filter(system.match, names)), [])
 
+    def test_m2_31_reference_cycles_name_the_line(self):
+        self.script = """fn update(s,e) {
+    let node = #{};
+    node.next = || node;
+    #{state:s}
+}"""
+        self.write()
+        self.invoke("test", "--scenario", "probe", reject="stage.rhai:3")
+
+    def test_m2_31_targets_have_their_own_limits(self):
+        self.copy_project("fixtures/memory")
+        manifest = self.root / "game.toml"
+        text = manifest.read_text(encoding="utf8")
+        manifest.write_text(text + "\n[budgets.web]\ngpu_budget_bytes = 60000\n", encoding="utf8")
+        limits = self.invoke("cook", "--target", "web")["memoryLimits"]
+        self.assertEqual(limits, dict(cpu=104000, gpu=60000, audio=128 * 1024 * 1024))
+        limits = self.invoke("cook", "--target", "linux")["memoryLimits"]
+        self.assertEqual(limits["gpu"], 1024 * 1024 * 1024)
+
+    def test_m2_32_soak_changes_scenes_and_survives_cyclic_scripts(self):
+        self.copy_project("fixtures/memory")
+        # A run this short only shows that the measurement works.
+        report = self.invoke("soak", "--scenario", "cycle", "--minutes", "0.05",
+                             "--limit", "100", "--fault", "knot")
+        self.assertGreater(report["sceneChanges"], 10)
+        self.assertEqual(report["scriptFaults"], report["rounds"])
+        self.invoke("soak", "--scenario", "cycle", "--minutes", "0.05",
+                    "--fault", "wave", reject="undeclared action")
+
     def test_harness(self):
         # Positive control so a missing CLI or malformed common fixture is visible.
         self.assertEqual(self.replay()["scene"], "stage")
