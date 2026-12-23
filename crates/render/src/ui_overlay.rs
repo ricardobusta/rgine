@@ -66,7 +66,8 @@ impl UiOverlay {
         })
     }
 
-    /// Boxes are painted first, then images, then text.
+    /// Boxes are painted first, then images, then text. Without a game only
+    /// layouts that use no project assets can be drawn, as in the error window.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw(
         &mut self,
@@ -76,7 +77,7 @@ impl UiOverlay {
         view: &wgpu::TextureView,
         layout: &HudLayout,
         extent: [u32; 2],
-        game: &Session,
+        game: Option<&Session>,
     ) -> Result<()> {
         let mut vertices = Vec::new();
         let [width, height] = extent.map(|axis| axis as f32);

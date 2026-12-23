@@ -93,9 +93,11 @@ impl ImageOverlay {
         view: &wgpu::TextureView,
         layout: &HudLayout,
         extent: [u32; 2],
-        game: &Session,
+        game: Option<&Session>,
     ) -> Result<()> {
-        if self.owner.0 != game.project.revision || self.owner.1 != game.frame.scene {
+        if let Some(game) = game
+            && (self.owner.0 != game.project.revision || self.owner.1 != game.frame.scene)
+        {
             self.owner = (game.project.revision.clone(), game.frame.scene.clone());
             self.images.clear();
         }
@@ -108,6 +110,7 @@ impl ImageOverlay {
             }
             let key = (id.clone(), node.pixelated);
             if !self.images.contains_key(&key) {
+                let game = game.context("HUD images need a running game")?;
                 let group = self.load(device, queue, game, id, node.pixelated)?;
                 self.images.insert(key.clone(), group);
             }

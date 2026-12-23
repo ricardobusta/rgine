@@ -199,9 +199,11 @@ impl TextOverlay {
         view: &wgpu::TextureView,
         layout: &HudLayout,
         extent: [u32; 2],
-        game: &Session,
+        game: Option<&Session>,
     ) -> Result<()> {
-        if self.revision != game.project.revision {
+        if let Some(game) = game
+            && self.revision != game.project.revision
+        {
             self.revision.clone_from(&game.project.revision);
             self.fonts.clear();
             self.cached = None;
@@ -451,9 +453,10 @@ impl TextOverlay {
         }
     }
 
-    fn load_font(&mut self, game: &Session, id: Option<&str>) -> Result<()> {
+    fn load_font(&mut self, game: Option<&Session>, id: Option<&str>) -> Result<()> {
         let Some(id) = id else { return Ok(()) };
         if let Entry::Vacant(slot) = self.fonts.entry(id.to_owned()) {
+            let game = game.context("HUD fonts need a running game")?;
             let bytes = game.assets.payload(id).with_context(|| {
                 format!("HUD font {id} is not a loaded TTF asset. List it in the scene's required")
             })?;

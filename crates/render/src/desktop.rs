@@ -153,6 +153,7 @@ impl DesktopSurface {
             &view,
             hud,
             [self.config.width, self.config.height],
+            None,
         )?;
         self.renderer.queue.submit([commands.finish()]);
         image.present();
@@ -335,7 +336,7 @@ impl DesktopSurface {
                 view,
                 hud,
                 [surface.width, surface.height],
-                game,
+                Some(game),
             )?;
         }
         Ok(commands)

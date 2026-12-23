@@ -628,7 +628,7 @@ impl Player {
                 &view,
                 &hud,
                 [width, height],
-                &self.game,
+                Some(&self.game),
             )?;
         }
         if let (Some(timer), Some(index)) = (&mut self.timer, slot) {
