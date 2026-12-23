@@ -125,6 +125,10 @@ testing in physical pixels; safe insets are already physical. This keeps the
 same visible offsets at 1× and 2× browser density and follows the native
 window scale. Offscreen capture uses scale 1 unless a target-specific capture
 scale is supplied in a future interface.
+For pixel-grid browser exports with a supported canvas HUD, present the
+low-resolution world as a nearest-sampled texture inside the full drawing
+buffer, then draw UI at display resolution on the same canvas. Keep richer
+HTML on the existing DOM path until the shared compositor supports it.
 
 **Native checkpoints.** Use the existing `save_id` as the stable storage
 identity. The native player writes complete version-one checkpoints to SQLite

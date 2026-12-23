@@ -112,6 +112,16 @@ rejecting unsupported selectors and declarations. The case passes on WebGPU
 and WebGL2 at 1× and 2× density with only the engine canvas visible. The
 required `web` lane and `tools/check` passed after this change.
 
+The `m1_4_pixel_canvas_hud` packaged case initially failed because the HUD
+used visible DOM children. The browser now renders the low-resolution world to
+an intermediate texture, presents it in the full-size canvas with nearest
+sampling, and draws the shared HUD above it at display resolution. Packaged
+WebGPU and WebGL2 cases at 1× and 2× check a visible world color outside the
+safe panel, the panel and button pixels, the physical canvas size, a resized
+letterbox, and a button-triggered scene change. The required `web` lane and
+`tools/check` passed. Native pixel-grid presentation and richer CSS remain
+outside this parity check.
+
 The iOS surface now converts screen-positioned window geometry through the
 same bounded content-rectangle rule as Android. Synthetic portrait and
 landscape cases cover offsets, negative origins and oversized content. The

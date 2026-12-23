@@ -4,7 +4,9 @@ use rgine_runtime::{Input, Pointer, Project, Viewport};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 mod decode;
+mod pixel_presenter;
 mod timing;
+use pixel_presenter::PixelPresenter;
 use timing::GpuTimer;
 
 #[wasm_bindgen]
@@ -22,6 +24,7 @@ pub struct Player {
     hud_scale: f32,
     hud_router: HudPointerRouter,
     canvas_ui: bool,
+    pixel_presenter: Option<PixelPresenter>,
 }
 
 fn scene_hud(game: &Session) -> Result<Option<HudDocument>> {
@@ -152,8 +155,7 @@ impl Player {
         .map_err(js_error)?;
         let ui = UiOverlay::new(&renderer.device, config.format).map_err(js_error)?;
         let hud = scene_hud(&game).map_err(js_error)?;
-        let canvas_ui = game.project.manifest.pixel.is_none()
-            && hud.as_ref().is_some_and(HudDocument::canvas_ready);
+        let canvas_ui = hud.as_ref().is_some_and(HudDocument::canvas_ready);
         let hud_scene = game.frame.scene.clone();
         surface.configure(&renderer.device, &config);
         Ok(Self {
@@ -170,6 +172,7 @@ impl Player {
             hud_scale: 1.,
             hud_router: HudPointerRouter::default(),
             canvas_ui,
+            pixel_presenter: None,
         })
     }
 
@@ -438,19 +441,50 @@ impl Player {
             self.config.width = width;
             self.config.height = height;
             self.surface.configure(&self.renderer.device, &self.config);
+        }
+        self.sync_hud().map_err(js_error)?;
+        let presentation = if self.canvas_ui {
+            self.game.project.manifest.pixel.map(|grid| {
+                grid.layout(Viewport {
+                    width,
+                    height,
+                    insets: self.hud_insets,
+                })
+            })
+        } else {
+            None
+        };
+        let render_size = presentation.map_or([width, height], |layout| {
+            [layout.viewport.width, layout.viewport.height]
+        });
+        if self.renderer.size.width != render_size[0] || self.renderer.size.height != render_size[1]
+        {
             let size = wgpu::Extent3d {
-                width,
-                height,
+                width: render_size[0],
+                height: render_size[1],
                 depth_or_array_layers: 1,
             };
             self.renderer.size = size;
             self.renderer.depth = Renderer::make_depth(&self.renderer.device, size);
         }
-        self.sync_hud().map_err(js_error)?;
         let image = self.surface.get_current_texture()?;
         let slot = self.timer.as_mut().and_then(GpuTimer::reserve);
         let view = image.texture.create_view(&Default::default());
-        let mut encoder = self.renderer.draw(&self.game, &view, slot.map(|_| 0..2));
+        let mut encoder = if presentation.is_some() {
+            let presenter = self.pixel_presenter.get_or_insert_with(|| {
+                PixelPresenter::new(&self.renderer.device, self.config.format)
+            });
+            let target = presenter.target(&self.renderer.device, self.config.format, render_size);
+            self.renderer.draw(&self.game, target, slot.map(|_| 0..2))
+        } else {
+            self.renderer.draw(&self.game, &view, slot.map(|_| 0..2))
+        };
+        if let Some(layout) = presentation {
+            self.pixel_presenter
+                .as_ref()
+                .unwrap()
+                .composite(&mut encoder, &view, layout);
+        }
         if self.canvas_ui {
             let hud = self
                 .hud
@@ -493,8 +527,7 @@ impl Player {
         }
         self.hud_router.clear();
         self.hud = scene_hud(&self.game)?;
-        self.canvas_ui = self.game.project.manifest.pixel.is_none()
-            && self.hud.as_ref().is_some_and(HudDocument::canvas_ready);
+        self.canvas_ui = self.hud.as_ref().is_some_and(HudDocument::canvas_ready);
         self.hud_scene.clone_from(&self.game.frame.scene);
         Ok(())
     }

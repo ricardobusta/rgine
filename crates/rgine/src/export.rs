@@ -383,8 +383,8 @@ fn inspector_player(player: &str) -> Result<String> {
             "    status.hidden = true;\n    const inspector = createInspector(game, () => !!pending || reloading, clearInput);\n\n    const keys",
         ),
         (
-            "Math.round(innerWidth * ratio)",
-            "Math.round(inspector.width() * ratio)",
+            "Math.round(innerWidth * surfaceScale)",
+            "Math.round(inspector.width() * surfaceScale)",
         ),
         (
             "            game.draw(canvas.width, canvas.height);",

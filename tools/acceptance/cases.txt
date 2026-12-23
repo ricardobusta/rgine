@@ -4,6 +4,7 @@ web m1_3_gpu_sprite_package
 web m1_3_live_sprite_selection
 web m1_4_safe_area_container
 web m1_4_canvas_hud
+web m1_4_pixel_canvas_hud
 gpu m1_4_native_capture_hud
 gpu m1_4_native_capture_hud_text
 native-ios-sim m1_4_ios_safe_area_viewport

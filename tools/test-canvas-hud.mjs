@@ -5,6 +5,7 @@ import {hostBuild} from "./browser-host.mjs";
 
 const directory = process.argv[2];
 assert(directory, "usage: node tools/test-canvas-hud.mjs PACKAGE_DIRECTORY");
+const pixelGrid = process.argv.includes("--pixel-grid");
 const {base, server} = await hostBuild(directory);
 let browser;
 
@@ -40,10 +41,28 @@ try {
             });
             await page.waitForTimeout(100);
             assert.equal(await page.locator("main").evaluate(node => node.childElementCount), 0);
-            assert.deepEqual(await pixel(page, 0, 0), [0, 0, 255, 255]);
+            if (pixelGrid) {
+                assert.deepEqual(await page.locator("canvas").evaluate(node => [node.width,node.height]),
+                    [400 * density, 800 * density]);
+                const sky = await pixel(page, 0, 0);
+                assert(sky[1] > 100 && sky[2] > 100, "pixel-grid world missing under canvas HUD: " + sky);
+            } else {
+                assert.deepEqual(await pixel(page, 0, 0), [0, 0, 255, 255]);
+            }
             assert.deepEqual(await pixel(page, 25, 45), [0, 255, 0, 255]);
             assert.deepEqual(await pixel(page, 270, 705), [255, 0, 0, 255]);
-            await page.mouse.click(300, 720);
+            if (pixelGrid) {
+                await page.setViewportSize({width:430,height:800});
+                await page.waitForTimeout(100);
+                assert.deepEqual(await page.locator("canvas").evaluate(node => [node.width,node.height]),
+                    [430 * density, 800 * density]);
+                assert.deepEqual(await pixel(page, 0, 0), [0, 0, 0, 255]);
+                const sky = await pixel(page, 16, 0);
+                assert(sky[1] > 100 && sky[2] > 100, "pixel-grid world offset is wrong: " + sky);
+                assert.deepEqual(await pixel(page, 25, 45), [0, 255, 0, 255]);
+                assert.deepEqual(await pixel(page, 320, 705), [255, 0, 0, 255]);
+            }
+            await page.mouse.click(pixelGrid ? 330 : 300, 720);
             let changed = false;
             for (let attempt = 0; attempt < 30; attempt++) {
                 await page.waitForTimeout(50);

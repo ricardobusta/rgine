@@ -212,7 +212,7 @@ async function start() {
     let audio;
     let lastSoundEvent;
     let scene;
-    let canvasHud = false;
+    let canvasHud = game.canvas_hud();
     let lastTime = performance.now();
     let accumulated = 0;
     let inputMenu;
@@ -224,19 +224,21 @@ async function start() {
     let pointerScale = 1;
     function resize() {
         const ratio = devicePixelRatio || 1;
-        const width = Math.max(1, Math.round(innerWidth * ratio));
-        const height = Math.max(1, Math.round(innerHeight * ratio));
+        const displayScale = Math.min(ratio,2);
+        const surfaceScale = canvasHud ? displayScale : ratio;
+        const width = Math.max(1, Math.round(innerWidth * surfaceScale));
+        const height = Math.max(1, Math.round(innerHeight * surfaceScale));
         const style = getComputedStyle(safeProbe);
         const safe = [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft]
             .map(value => Math.max(0, Math.round(parseFloat(value) || 0)));
         if (safe[0] + safe[2] >= innerHeight) safe[0] = safe[2] = 0;
         if (safe[1] + safe[3] >= innerWidth) safe[1] = safe[3] = 0;
-        const physical = safe.map(value => Math.round(value * ratio));
+        const physical = safe.map(value => Math.round(value * surfaceScale));
         const layout = JSON.parse(game.presentation_with_insets(width, height, ...physical));
         controls.clear();
         canvas.removeAttribute("style");
-        pointerScale = layout ? ratio : 1;
-        if (layout) {
+        pointerScale = layout ? surfaceScale : 1;
+        if (layout && !canvasHud) {
             viewport = {width,height,insets:physical};
             canvas.width = layout.viewport.width;
             canvas.height = layout.viewport.height;
@@ -247,10 +249,11 @@ async function start() {
                 imageRendering:"pixelated"
             });
         } else {
-            const scale = Math.min(ratio,2);
-            canvas.width = Math.max(1, Math.round(canvas.clientWidth * scale));
-            canvas.height = Math.max(1, Math.round(canvas.clientHeight * scale));
-            viewport = {width: canvas.clientWidth, height: canvas.clientHeight, insets:safe};
+            canvas.width = Math.max(1, Math.round(canvas.clientWidth * displayScale));
+            canvas.height = Math.max(1, Math.round(canvas.clientHeight * displayScale));
+            viewport = layout
+                ? {width:canvas.width, height:canvas.height, insets:safe.map(value => Math.round(value * displayScale))}
+                : {width:canvas.clientWidth, height:canvas.clientHeight, insets:safe};
         }
         const hudScale = canvas.width / Math.max(1, canvas.clientWidth);
         game.set_hud_insets(...safe.map(value => Math.round(value * hudScale)), hudScale);
@@ -510,7 +513,9 @@ async function start() {
             held.clear();
             drags.clear();
             scene = frame.scene;
+            const changedPresentation = canvasHud !== engineHud;
             canvasHud = engineHud;
+            if (changedPresentation) resize();
             const layout = game.payload("ui-" + scene);
             hud.replaceChildren();
             if (layout && !canvasHud) hud.append(parseHud(layout, project.actions, project.localization));
