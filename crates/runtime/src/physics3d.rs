@@ -561,6 +561,19 @@ impl PhysicsWorld3D {
     }
 }
 
+#[cfg(feature = "scene-inspector")]
+crate::physics_inspector::world_methods!(
+    PhysicsWorld3D,
+    PhysicsBodyHandle3D,
+    PhysicsPose3D,
+    |pose| rp::Pose::from_parts(
+        rp::Vector::from_array(pose.position),
+        rp::Rotation::from_array(pose.rotation),
+    ),
+    |body| body.angvel().to_array(),
+    rp::Vector::ZERO
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;

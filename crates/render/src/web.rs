@@ -410,6 +410,31 @@ impl Player {
         Ok(())
     }
 
+    #[cfg(all(
+        feature = "scene-inspector",
+        any(feature = "physics-2d", feature = "physics-3d")
+    ))]
+    pub fn inspector_body(&self, scene: &str, id: &str) -> Result<String, JsError> {
+        let body = self.game.inspector_body(scene, id).map_err(js_error)?;
+        Ok(body.to_string())
+    }
+
+    #[cfg(all(
+        feature = "scene-inspector",
+        any(feature = "physics-2d", feature = "physics-3d")
+    ))]
+    pub fn inspector_edit_body(
+        &mut self,
+        scene: &str,
+        id: &str,
+        edit: &str,
+    ) -> Result<(), JsError> {
+        let edit = serde_json::from_str(edit)?;
+        self.game
+            .inspector_edit_body(scene, id, edit)
+            .map_err(js_error)
+    }
+
     pub fn render_stats(&self) -> String {
         let assets = self.renderer.gpu_assets();
         let (tiles, sprite_upload) = self

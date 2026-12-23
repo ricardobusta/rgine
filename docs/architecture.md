@@ -139,10 +139,22 @@ resolved data. Edit world-space coordinates or toggle **Enabled** to
 change the running scene. Moving a parent carries its descendants unless
 a descendant has its own world-position edit. **Reset edits** resets the
 selected object's position and activation overrides. Rendering, targeting
-and the built-in scene bounds use the adjusted state. Rapier bodies are
-separate objects and require their own inspector controls.
+and the built-in scene bounds use the adjusted state.
 
-Edits are held in the live scene and clear on scene replacement or reload.
+In a scene with Rapier physics, **Physics bodies** lists every body by its ID.
+The selected body shows its authored description beside live solver data:
+position, rotation, velocities, mass, sleep state and the bodies touching it.
+**Move** teleports the body, and a dynamic body starts from rest there.
+Clear **Enabled** to take the body out of the simulation. **Reset edits**
+enables it again at its authored pose. Each edit wakes the dynamic bodies.
+Coordinates are limited to one million units.
+
+Scene objects and bodies are edited separately, as in game scripts. Body
+edits change the live world, so they also survive a script reload and last
+until a reset or a scene change. A physics checkpoint replays script commands
+and does not contain them.
+
+Object edits are held in the live scene and clear on scene replacement or reload.
 The inspector build skips browser save storage. Ordinary packages omit the
 sidebar and its WebAssembly bindings, and export rejects an inspector host
 when packaging an ordinary build. Release profiles cannot request the inspector.

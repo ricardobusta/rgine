@@ -12,6 +12,8 @@ tools/cargo test --locked -p rgine-runtime --no-default-features
 tools/cargo clippy --locked -p rgine-host --no-default-features --all-targets -- -D warnings
 tools/cargo test --locked -p rgine-host --no-default-features
 tools/cargo test --locked -p rgine-runtime --features scene-inspector inspector::tests
+tools/cargo clippy --locked -p rgine-runtime --features scene-inspector,physics-2d,physics-3d --all-targets -- -D warnings
+tools/cargo test --locked -p rgine-runtime --features scene-inspector,physics-2d,physics-3d --lib inspector
 tools/cargo test --locked -p rgine-runtime --features physics-2d physics2d --lib
 tools/cargo test --locked -p rgine-runtime --features physics-3d physics3d --lib
 # The workspace build leaves out the native player and its audio device.

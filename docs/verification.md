@@ -514,7 +514,15 @@ The local WebKit probe opened a standalone development package on WebGL2 and
 WebGPU. In both backends, moving the parent shifted the child's inspected
 world X from 0 to 4. Disabling and resetting the child changed the main mesh
 draw count from one to zero and back to one. This verifies the render
-submission path. Rapier body controls and pixel-level comparison remain open.
+submission path. Pixel-level comparison remains open.
+
+Runtime tests edit Rapier bodies in 2D and 3D scenes. A ball rests on a floor
+and falls after the floor is disabled or lowered. A moved ball starts from
+rest and lands again. A character moved into a trigger raises one event and
+keeps its script commands. Reset restores the authored pose, and invalid
+coordinates are rejected. The [packaged inspector probe](../tools/test-inspector.mjs)
+repeats these edits through the sidebar on Chrome WebGPU and WebGL2. The local
+run used SwiftShader on Linux.
 
 ## Android device inspection
 

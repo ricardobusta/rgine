@@ -105,6 +105,11 @@ def web():
             run(PYTHON, "tools/test-parity.py", project, "--package", folder)
             for test in WEB.get(project, []):
                 run("node", f"tools/test-{test}.mjs", folder, timeout=240)
+        run("tools/build-web", "--inspector", "physics-2d,physics-3d")
+        inspected = root / "inspected"
+        run(CLI, "--project", "fixtures/physics", "export", "--development", "--inspector",
+            "--output", inspected, capture=True)
+        run("node", "tools/test-inspector.mjs", inspected, timeout=240)
     run("node", "tools/test-preview.mjs", timeout=240)
     run("node", "tools/test-errors.mjs", timeout=240)
     run("node", "tools/test-instance-grid.mjs", "samples/gallery", timeout=240)

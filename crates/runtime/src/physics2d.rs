@@ -465,6 +465,16 @@ impl PhysicsWorld2D {
     }
 }
 
+#[cfg(feature = "scene-inspector")]
+crate::physics_inspector::world_methods!(
+    PhysicsWorld2D,
+    PhysicsBodyHandle2D,
+    PhysicsPose2D,
+    |pose| rp::Pose::new(rp::Vector::from_array(pose.position), pose.rotation),
+    |body| body.angvel(),
+    0.
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;

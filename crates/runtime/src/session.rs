@@ -421,7 +421,47 @@ impl Session {
         let scene = &self.project.scenes[&self.frame.scene];
         json!({"scene":scene.id, "entities":scene.entities.iter().map(|entity| {
             json!({"id":entity.id, "parent":entity.parent})
-        }).collect::<Vec<_>>()})
+        }).collect::<Vec<_>>(), "bodies":self.inspector_bodies()})
+    }
+
+    #[cfg(feature = "scene-inspector")]
+    fn inspector_bodies(&self) -> Vec<&String> {
+        #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
+        if let Some(physics) = &self.project.scenes[&self.frame.scene].physics {
+            return physics.body_ids();
+        }
+        Vec::new()
+    }
+
+    #[cfg(all(
+        feature = "scene-inspector",
+        any(feature = "physics-2d", feature = "physics-3d")
+    ))]
+    pub fn inspector_body(&self, scene: &str, id: &str) -> Result<Value> {
+        ensure!(scene == self.frame.scene, "active scene changed");
+        let world = self.simulation.world.as_ref();
+        let mut body = world.context("scene has no physics")?.inspect(id)?;
+        let physics = self.project.scenes[scene].physics.as_ref();
+        body["body"] = physics.context("scene has no physics")?.authored_body(id)?;
+        body["tick"] = json!(self.frame.tick);
+        Ok(body)
+    }
+
+    /// Edit the live Rapier world. The edit lasts until a reset or a scene
+    /// change. A physics checkpoint replays commands and does not contain it.
+    #[cfg(all(
+        feature = "scene-inspector",
+        any(feature = "physics-2d", feature = "physics-3d")
+    ))]
+    pub fn inspector_edit_body(
+        &mut self,
+        scene: &str,
+        id: &str,
+        edit: crate::InspectorBodyEdit,
+    ) -> Result<()> {
+        ensure!(scene == self.frame.scene, "active scene changed");
+        let world = self.simulation.world.as_mut();
+        world.context("scene has no physics")?.edit(id, edit)
     }
 
     #[cfg(feature = "scene-inspector")]

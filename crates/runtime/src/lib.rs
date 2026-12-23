@@ -28,6 +28,11 @@ mod physics3d;
 mod physics_event_tests;
 #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
 mod physics_events;
+#[cfg(all(
+    feature = "scene-inspector",
+    any(feature = "physics-2d", feature = "physics-3d")
+))]
+mod physics_inspector;
 #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
 pub mod physics_scene;
 mod presentation_pool;
@@ -71,6 +76,11 @@ pub use native::*;
 pub use particles::{ContinuousEmission, Emitter, ParticleBurst, ParticleDraw, Particles};
 #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
 pub use physics_events::{PhysicsEvent, PhysicsEventKind};
+#[cfg(all(
+    feature = "scene-inspector",
+    any(feature = "physics-2d", feature = "physics-3d")
+))]
+pub use physics_inspector::InspectorBodyEdit;
 #[cfg(feature = "physics-2d")]
 pub use physics2d::*;
 #[cfg(feature = "physics-3d")]

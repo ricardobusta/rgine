@@ -10,6 +10,7 @@ export function createInspector(game, blocked, clearInput) {
             font:14px system-ui,sans-serif;color-scheme:dark;
         }
         #scene-inspector h1 {margin:0 0 7px;font-size:1.2rem}
+        #scene-inspector section + section {margin-top:18px;border-top:1px solid #355067;padding-top:6px}
         #scene-inspector label {display:block;margin:9px 0 4px}
         #scene-inspector select {box-sizing:border-box;width:100%;font:inherit}
         #scene-inspector input,#scene-inspector select,#scene-inspector button {
@@ -26,38 +27,116 @@ export function createInspector(game, blocked, clearInput) {
     const panel = document.createElement("aside");
     panel.id = "scene-inspector";
     panel.setAttribute("aria-label", "Scene inspector");
-    panel.innerHTML = `
-        <h1>Scene inspector</h1>
-        <div data-scene></div>
-        <label for="inspector-hierarchy">Scene hierarchy</label>
-        <select id="inspector-hierarchy" size="8"></select>
-        <form>
-            <label for="inspector-x">World position</label>
-            <div class="position">
-                <input id="inspector-x" aria-label="World X" type="number" step="any" required>
-                <input aria-label="World Y" type="number" step="any" required>
-                <input aria-label="World Z" type="number" step="any" required>
-            </div>
-            <label><input type="checkbox" data-active> Enabled</label>
-            <button type="submit">Move</button><button type="button" data-reset>Reset edits</button>
-            <output aria-live="polite"></output>
-        </form>
-        <details open><summary>Object data</summary><pre></pre></details>
-    `;
+    panel.innerHTML = `<h1>Scene inspector</h1><div data-scene></div>`;
     document.body.append(panel);
     for (const type of ["keydown", "keyup", "pointerdown", "pointerup"]) {
         panel.addEventListener(type, event => event.stopPropagation());
     }
     panel.addEventListener("focusin", clearInput);
-    const hierarchy = panel.querySelector("select");
-    const form = panel.querySelector("form");
-    const positions = [...panel.querySelectorAll('input[type="number"]')];
-    const active = form.querySelector("[data-active]");
-    const move = form.querySelector('[type="submit"]');
-    const reset = form.querySelector("[data-reset]");
-    const output = form.querySelector("output");
-    const detail = panel.querySelector("pre");
-    let scene, lastUpdate = -Infinity, editing = false;
+    let scene, lastUpdate = -Infinity;
+
+    // One list with its live position and activation controls.
+    function createSection({key, title, position, details, read, write, describe}) {
+        const section = document.createElement("section");
+        section.innerHTML = `
+            <label for="inspector-${key}">${title}</label>
+            <select id="inspector-${key}" size="8"></select>
+            <form>
+                <label>${position}</label>
+                <div class="position">
+                    <input aria-label="${position} X" type="number" step="any" required>
+                    <input aria-label="${position} Y" type="number" step="any" required>
+                    <input aria-label="${position} Z" type="number" step="any" required>
+                </div>
+                <label><input type="checkbox" data-active> Enabled</label>
+                <button type="submit">Move</button><button type="button" data-reset>Reset edits</button>
+                <output aria-live="polite"></output>
+            </form>
+            <details open><summary>${details}</summary><pre></pre></details>
+        `;
+        panel.append(section);
+        const list = section.querySelector("select");
+        const form = section.querySelector("form");
+        const positions = [...section.querySelectorAll('input[type="number"]')];
+        const active = form.querySelector("[data-active]");
+        const move = form.querySelector('[type="submit"]');
+        const reset = form.querySelector("[data-reset]");
+        const output = form.querySelector("output");
+        const detail = section.querySelector("pre");
+        let editing = false;
+
+        function select() {
+            editing = false;
+            output.textContent = "";
+        }
+
+        function refresh() {
+            const selection = list.value;
+            const pending = blocked();
+            form.hidden = !selection;
+            move.disabled = pending;
+            active.disabled = pending;
+            if (!selection) {
+                detail.textContent = "";
+                return;
+            }
+            const data = JSON.parse(read(selection));
+            positions.forEach((input, index) => {
+                // Flat scenes have no third coordinate.
+                input.hidden = input.disabled = index >= data.worldPosition.length;
+                if (!editing) input.value = data.worldPosition[index] ?? "";
+            });
+            active.checked = data.active;
+            reset.disabled = pending || !data.edited;
+            detail.textContent = JSON.stringify(describe(data), null, 2);
+        }
+
+        function apply(edit) {
+            try {
+                if (blocked()) throw Error("Wait for the scene transfer to finish.");
+                write(list.value, JSON.stringify(edit));
+                select();
+            } catch (error) {
+                output.textContent = error.message;
+            }
+            refresh();
+        }
+
+        list.addEventListener("change", () => {
+            select();
+            refresh();
+        });
+        positions.forEach(input => input.addEventListener("input", () => editing = true));
+        form.addEventListener("submit", event => {
+            event.preventDefault();
+            const position = positions.filter(input => !input.disabled).map(input => input.valueAsNumber);
+            if (position.every(Number.isFinite)) apply({op:"move", position});
+        });
+        active.addEventListener("change", () => apply({op:"setActive", active:active.checked}));
+        reset.addEventListener("click", () => apply({op:"reset"}));
+        return {
+            refresh,
+            fill(options) {
+                list.replaceChildren(options);
+                if (list.options.length) list.selectedIndex = 0;
+                select();
+            },
+            show(visible) { section.hidden = !visible; }
+        };
+    }
+
+    const objects = createSection({
+        key:"hierarchy", title:"Scene hierarchy", position:"World position", details:"Object data",
+        read:id => game.inspector_entity(scene, id),
+        write:(id, edit) => game.inspector_edit(scene, id, edit),
+        describe:data => data.entity
+    });
+    const bodies = createSection({
+        key:"bodies", title:"Physics bodies", position:"Body position", details:"Body data",
+        read:id => game.inspector_body(scene, id),
+        write:(id, edit) => game.inspector_edit_body(scene, id, edit),
+        describe:data => ({...data.live, ...data.body})
+    });
 
     function listObjects() {
         const snapshot = JSON.parse(game.inspector_hierarchy());
@@ -78,63 +157,28 @@ export function createInspector(game, blocked, clearInput) {
                 pending.push([child, depth + 1]);
             }
         }
-        hierarchy.replaceChildren(options);
-        if (hierarchy.options.length) hierarchy.selectedIndex = 0;
-        editing = false;
-        output.textContent = "";
+        objects.fill(options);
+        objects.show(snapshot.entities.length);
+        const names = document.createDocumentFragment();
+        for (const id of snapshot.bodies) names.append(new Option(id, id));
+        bodies.fill(names);
+        bodies.show(snapshot.bodies.length);
     }
 
-    function refreshObject() {
-        const selection = hierarchy.value;
-        const pending = blocked();
-        form.hidden = !selection;
-        move.disabled = pending;
-        active.disabled = pending;
-        if (!selection) {
-            detail.textContent = "";
-            return;
-        }
-        const data = JSON.parse(game.inspector_entity(scene, selection));
-        if (!editing) positions.forEach((input, index) => input.value = data.worldPosition[index]);
-        active.checked = data.active;
-        reset.disabled = pending || !data.edited;
-        detail.textContent = JSON.stringify(data.entity, null, 2);
+    function refreshAll() {
+        objects.refresh();
+        bodies.refresh();
     }
 
-    function apply(edit) {
-        try {
-            if (blocked()) throw Error("Wait for the scene transfer to finish.");
-            game.inspector_edit(scene, hierarchy.value, JSON.stringify(edit));
-            editing = false;
-            output.textContent = "";
-        } catch (error) {
-            output.textContent = error.message;
-        }
-        refreshObject();
-    }
-
-    hierarchy.addEventListener("change", () => {
-        editing = false;
-        output.textContent = "";
-        refreshObject();
-    });
-    positions.forEach(input => input.addEventListener("input", () => editing = true));
-    form.addEventListener("submit", event => {
-        event.preventDefault();
-        const position = positions.map(input => input.valueAsNumber);
-        if (position.every(Number.isFinite)) apply({op:"move", position});
-    });
-    active.addEventListener("change", () => apply({op:"setActive", active:active.checked}));
-    reset.addEventListener("click", () => apply({op:"reset"}));
     listObjects();
-    refreshObject();
+    refreshAll();
     return {
         width: () => window.innerWidth - panel.offsetWidth,
         refresh(currentScene, now) {
             if (currentScene && currentScene !== scene) listObjects();
             else if (now - lastUpdate < 200) return;
             lastUpdate = now;
-            refreshObject();
+            refreshAll();
         }
     };
 }

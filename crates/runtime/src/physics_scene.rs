@@ -64,6 +64,10 @@ trait Simulation {
     fn tick(&self) -> u64;
     fn snapshot(&self, include_events: bool) -> Value;
     fn step(&mut self, commands: &Commands) -> Result<()>;
+    #[cfg(feature = "scene-inspector")]
+    fn inspect(&self, id: &str) -> Result<Value>;
+    #[cfg(feature = "scene-inspector")]
+    fn edit(&mut self, id: &str, edit: crate::InspectorBodyEdit) -> Result<()>;
     #[cfg(feature = "physics-3d")]
     fn foot_ground(&self, _origin: [f32; 3], _distance: f32) -> Option<f32> {
         None
@@ -110,6 +114,16 @@ impl SceneWorld {
     }
     pub(crate) fn tick(&self) -> u64 {
         self.simulation.tick()
+    }
+
+    #[cfg(feature = "scene-inspector")]
+    pub(crate) fn inspect(&self, id: &str) -> Result<Value> {
+        self.simulation.inspect(id)
+    }
+
+    #[cfg(feature = "scene-inspector")]
+    pub(crate) fn edit(&mut self, id: &str, edit: crate::InspectorBodyEdit) -> Result<()> {
+        self.simulation.edit(id, edit)
     }
 
     pub(crate) fn snapshot(&self, include_events: bool) -> Value {
@@ -183,11 +197,15 @@ impl SceneWorld {
     }
 }
 
-struct World<W, H> {
+struct World<W, H, P> {
     inner: W,
     handles: BTreeMap<String, (H, Mode)>,
     names: HashMap<H, String>,
     movements: BTreeMap<String, Value>,
+    #[cfg(feature = "scene-inspector")]
+    edits: crate::physics_inspector::Edits<P>,
+    #[cfg(not(feature = "scene-inspector"))]
+    pose: std::marker::PhantomData<P>,
 }
 
 #[derive(Clone, Copy)]
@@ -211,6 +229,49 @@ impl PhysicsScene {
                 (v + vertices.len(), t + triangles.len())
             } else {
                 (v, t)
+            }
+        })
+    }
+
+    /// Body IDs in the order the inspector lists them.
+    #[cfg(feature = "scene-inspector")]
+    pub(crate) fn body_ids(&self) -> Vec<&String> {
+        match self {
+            #[cfg(feature = "physics-2d")]
+            Self::Two { bodies, .. } => bodies.keys().collect(),
+            #[cfg(feature = "physics-3d")]
+            Self::Three { bodies, .. } => bodies.keys().collect(),
+        }
+    }
+
+    /// Authored body data. A triangle mesh reports its size instead of its
+    /// geometry, because the inspector reads the body several times a second.
+    #[cfg(feature = "scene-inspector")]
+    pub(crate) fn authored_body(&self, id: &str) -> Result<Value> {
+        let missing = || format!("unknown physics body {id}");
+        Ok(match self {
+            #[cfg(feature = "physics-2d")]
+            Self::Two { bodies, .. } => {
+                serde_json::to_value(bodies.get(id).with_context(missing)?)?
+            }
+            #[cfg(feature = "physics-3d")]
+            Self::Three { bodies, .. } => {
+                let body = bodies.get(id).with_context(missing)?;
+                let crate::PhysicsShape3D::Trimesh {
+                    vertices,
+                    triangles,
+                } = &body.desc.shape
+                else {
+                    return Ok(serde_json::to_value(body)?);
+                };
+                let desc = &body.desc;
+                json!({"sensor":body.sensor, "desc":{
+                    "body_type":desc.body_type, "position":desc.position,
+                    "rotation":desc.rotation, "density":desc.density,
+                    "friction":desc.friction, "restitution":desc.restitution,
+                    "shape":{"kind":"trimesh", "vertices":vertices.len(),
+                        "triangles":triangles.len()},
+                }})
             }
         })
     }
@@ -331,7 +392,7 @@ impl PhysicsScene {
 }
 
 macro_rules! backend {
-    ($build:ident, $n:literal, $world:ident, $handle:ident, $desc:ident, $kind:ident $(, $foot_ground:ident)?) => {
+    ($build:ident, $n:literal, $world:ident, $handle:ident, $desc:ident, $kind:ident, $pose:ident $(, $foot_ground:ident)?) => {
         fn $build(gravity: [f32; $n], bodies: &BTreeMap<String, Body<crate::$desc>>) -> Result<Box<dyn Simulation>> {
             use crate::$kind as Kind;
             let mut world = World {
@@ -339,6 +400,10 @@ macro_rules! backend {
                 handles: BTreeMap::new(),
                 names: HashMap::new(),
                 movements: BTreeMap::new(),
+                #[cfg(feature = "scene-inspector")]
+                edits: Default::default(),
+                #[cfg(not(feature = "scene-inspector"))]
+                pose: std::marker::PhantomData,
             };
             for (id, body) in bodies {
                 let mode = match body.desc.body_type {
@@ -352,12 +417,14 @@ macro_rules! backend {
                     .with_context(|| format!("body {id}"))?;
                 world.handles.insert(id.clone(), (handle, mode));
                 world.names.insert(handle, id.clone());
+                #[cfg(feature = "scene-inspector")]
+                world.edits.authored.insert(id.clone(), world.inner.pose(handle).expect("new body"));
             }
             world.inner.initialize_queries();
             Ok(Box::new(world))
         }
 
-        impl Simulation for World<crate::$world, crate::$handle> {
+        impl Simulation for World<crate::$world, crate::$handle, crate::$pose> {
             $(
                 fn foot_ground(&self, origin: [f32; 3], distance: f32) -> Option<f32> {
                     self.inner.$foot_ground(origin, distance)
@@ -413,6 +480,43 @@ macro_rules! backend {
                 self.inner.step();
                 Ok(())
             }
+
+            #[cfg(feature = "scene-inspector")]
+            fn inspect(&self, id: &str) -> Result<Value> {
+                let &(handle, _) = self.handles.get(id).with_context(|| format!("unknown physics body {id}"))?;
+                let (mut live, touching) = self.inner.inspect(handle).expect("scene owns all bodies");
+                let pose = self.inner.pose(handle).expect("scene owns all bodies");
+                live["rotation"] = json!(pose.rotation);
+                let touching: std::collections::BTreeSet<_> = touching.iter().map(|body| &self.names[body]).collect();
+                live["touching"] = json!(touching);
+                Ok(json!({"worldPosition":pose.position, "active":self.inner.enabled(handle),
+                    "edited":self.edits.edited.contains(id), "live":live}))
+            }
+
+            #[cfg(feature = "scene-inspector")]
+            fn edit(&mut self, id: &str, edit: crate::InspectorBodyEdit) -> Result<()> {
+                use crate::InspectorBodyEdit as Edit;
+                let &(handle, _) = self.handles.get(id).with_context(|| format!("unknown physics body {id}"))?;
+                match edit {
+                    Edit::Move { position } => {
+                        let limit = crate::physics_inspector::MAX_COORDINATE;
+                        let position: [f32; $n] = position.try_into().ok()
+                            .filter(|position: &[f32; $n]| position.iter().all(|axis| axis.abs() <= limit))
+                            .with_context(|| format!("body {id} needs {} coordinates within {limit}", $n))?;
+                        let pose = self.inner.pose(handle).expect("scene owns all bodies");
+                        self.inner.place(handle, crate::$pose { position, ..pose });
+                    }
+                    Edit::SetActive { active } => self.inner.set_enabled(handle, active),
+                    Edit::Reset => {
+                        self.inner.set_enabled(handle, true);
+                        self.inner.place(handle, self.edits.authored[id]);
+                        self.edits.edited.remove(id);
+                        return Ok(());
+                    }
+                }
+                self.edits.edited.insert(id.to_owned());
+                Ok(())
+            }
         }
     };
 }
@@ -424,7 +528,8 @@ backend!(
     PhysicsWorld2D,
     PhysicsBodyHandle2D,
     PhysicsBodyDesc2D,
-    PhysicsBodyType2D
+    PhysicsBodyType2D,
+    PhysicsPose2D
 );
 #[cfg(feature = "physics-3d")]
 backend!(
@@ -434,6 +539,7 @@ backend!(
     PhysicsBodyHandle3D,
     PhysicsBodyDesc3D,
     PhysicsBodyType3D,
+    PhysicsPose3D,
     foot_ground
 );
 
