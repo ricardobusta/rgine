@@ -499,6 +499,80 @@ Engine GPU execution times and native surface frame pacing require separate
 instrumentation. Use a physical device for release performance budgets.
 [ADB](https://developer.android.com/tools/adb) · [Logcat](https://developer.android.com/tools/logcat) · [dumpsys](https://developer.android.com/tools/dumpsys).
 
+## Failure handling and logs
+
+Milestones M2.20 and M2.25 are complete. The code for M2.21 to M2.24 is written, and those items stay open only for the runs listed below. The contract is in [Failure handling](architecture.md#failure-handling).
+
+### Where the code is
+
+| Part | Files |
+| --- | --- |
+| Error codes, reports, panic hook and stack addresses | `crates/runtime/src/failure.rs` |
+| Script errors, `print` output and line maps | `crates/runtime/src/script.rs`, `crates/runtime/src/log.rs` |
+| Browser window | `web/errors.js`, `web/player.js` |
+| Native window, log file, crash notice and system dialog | `crates/render/src/native_failure.rs`, `crates/render/src/native_host.rs` |
+| Symbol archives and `rgine explain-error` | `crates/rgine/src/symbols.rs`, `tools/strip-wasm.py` and the `tools/build-*` scripts |
+| Logging cost | `rgine profile --logs` in `crates/rgine/src/profile.rs`, `crates/runtime/tests/logging.rs` |
+| Failure probes | `fixtures/failures` |
+
+### What has run
+
+| Check | Browser | Linux | macOS | Windows, iOS, Android |
+| --- | --- | --- | --- | --- |
+| Script error opens the window, copies and logs | Yes | Yes | Yes | No |
+| Play resumes and repeats are counted | Yes | Yes | Yes | No |
+| Failure on every tick, missing asset and full pool | Yes | Yes | No | No |
+| Restart loads the last save | Yes | Yes | No | No |
+| Panic opens the window | Yes | Yes | Yes | No |
+| Restart after a panic | Yes | Yes | No | No |
+| Notice after a killed process | Not applicable | Yes | Yes | No |
+| System dialog when the renderer fails | Not applicable | Yes | Yes | No |
+| Release error lookup | Yes | Yes | By hand | No |
+
+On 2026-12-23 the web and Linux tests passed on commit `48ecb12`. The macOS keyboard run used a development and a release profile on macOS 27.2 (arm64), built from `b3c7032` plus two fixes that `48ecb12` also contains. The window of a later macOS build has not been opened. The Windows, iOS and Android players only pass Clippy for their targets.
+
+### Run it again
+
+```sh
+tools/build-web && node tools/test-errors.mjs
+tools/build-linux
+python3 tools/test-next.py m2_21_linux_development_errors
+python3 tools/test-next.py m2_22_linux_release_errors
+python3 tools/test-next.py m2_24_linux_error_lookup
+```
+
+The Linux cases need `Xvfb` and `xdotool`. Run them without other heavy work, because the player can miss the first key on a busy host and the case then stops at "no checkpoint".
+
+macOS blocks scripted keys and screen captures without a permission, so its window needs a person. Give the player its own home folder to keep test saves and logs apart:
+
+```sh
+tools/build-macos
+target/debug/rgine --project fixtures/failures export --development --target macos \
+    --symbols target/kept --output target/probes.app
+HOME="$PWD/target/probe-home" target/probes.app/Contents/MacOS/rgine-player
+```
+
+| Key in the game | Effect |
+| --- | --- |
+| 1 | Script error once |
+| 2 | Script error on every tick |
+| 3 | Missing property |
+| 4 | Play `tone.wav`. Delete its file from the package first to test a missing asset |
+| 5 | Full particle pool |
+| 6 | Save a checkpoint |
+| 7 | Print a line |
+
+In the window Enter continues, R restarts, C copies and Q quits. `RGINE_PANIC_TICK=30` makes the player panic at tick 30. Quitting after an error returns 1 in development and 0 in release.
+
+### What is left
+
+1. On macOS, press 2 and dismiss the window several times, save with 6 and restart with R, then restart after a panic. Also run keys 3, 4 and 5 and start the app from Finder. The export's code signature is reported as incomplete, so Finder can refuse it. These close the macOS part of M2.21 to M2.23.
+2. Run the same steps on Windows, and on an iOS and an Android device.
+3. Check that `explain-error` resolves iOS and Android panics. A Windows stack needs a debugger with the archived `.pdb` file.
+4. Add an automatic macOS case for the error lookup.
+
+Release exports need the player symbols, so rebuild the players with the `tools/build-*` scripts after updating the engine. Keep each release's `symbols/<build ID>/` folder outside version control and do not publish it.
+
 ## Native macOS package
 
 The macOS acceptance case inspects the app's property list and resources.
