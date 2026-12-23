@@ -61,7 +61,7 @@ open questions and assumptions in [the interview](docs/interview.md).
   for lean builds. Support small 2D games through demanding 3D workloads.
   Measure CPU, GPU, memory and package costs before claiming improvements.
 - Default to full drawing-buffer resolution. Retro rendering is opt-in per
-  game with configurable base dimensions, aspect policy and integer scaling.
+  scene or camera with configurable base dimensions, aspect policy and integer scaling.
   Preserve keyboard, mouse, multi-touch, virtual sticks and buttons, responsive
   layout and safe areas. Keep genre samples small and the showcase full resolution.
 - Add reusable UI controls and layout primitives to the engine when a game
