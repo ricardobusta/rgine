@@ -1,5 +1,6 @@
 use super::*;
-use rgine_runtime::{Input, Project};
+use crate::{ui_html::HudDocument, ui_layout::HudPointerRouter, ui_overlay::UiOverlay};
+use rgine_runtime::{Input, Pointer, Project, Viewport};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 mod decode;
@@ -14,6 +15,20 @@ pub struct Player {
     config: wgpu::SurfaceConfiguration,
     backend: String,
     timer: Option<GpuTimer>,
+    ui: UiOverlay,
+    hud: Option<HudDocument>,
+    hud_scene: String,
+    hud_insets: [u32; 4],
+    hud_router: HudPointerRouter,
+    canvas_ui: bool,
+}
+
+fn scene_hud(game: &Session) -> Result<Option<HudDocument>> {
+    let id = format!("ui-{}", game.frame.scene);
+    game.assets
+        .payload(&id)
+        .map(|bytes| HudDocument::parse(bytes, &game.project.manifest.actions))
+        .transpose()
 }
 
 fn supply(project: &mut Project, files: &js_sys::Map) -> Result<()> {
@@ -134,6 +149,11 @@ impl Player {
         )
         .await
         .map_err(js_error)?;
+        let ui = UiOverlay::new(&renderer.device, config.format).map_err(js_error)?;
+        let hud = scene_hud(&game).map_err(js_error)?;
+        let canvas_ui = game.project.manifest.pixel.is_none()
+            && hud.as_ref().is_some_and(HudDocument::canvas_ready);
+        let hud_scene = game.frame.scene.clone();
         surface.configure(&renderer.device, &config);
         Ok(Self {
             game,
@@ -142,11 +162,50 @@ impl Player {
             config,
             backend: format!("{backend:?}"),
             timer: None,
+            ui,
+            hud,
+            hud_scene,
+            hud_insets: [0; 4],
+            hud_router: HudPointerRouter::default(),
+            canvas_ui,
         })
     }
 
     pub fn backend(&self) -> String {
         self.backend.clone()
+    }
+
+    pub fn canvas_hud(&mut self) -> Result<bool, JsError> {
+        self.sync_hud().map_err(js_error)?;
+        Ok(self.canvas_ui)
+    }
+
+    pub fn set_hud_insets(&mut self, top: u32, right: u32, bottom: u32, left: u32) {
+        self.hud_insets = [top, right, bottom, left];
+    }
+
+    pub fn hud_pointer(&mut self, serialized: &str) -> Result<String, JsError> {
+        self.sync_hud().map_err(js_error)?;
+        if !self.canvas_ui {
+            return Ok(r#"{"consumed":false,"action":null}"#.into());
+        }
+        let pointer: Pointer = serde_json::from_str(serialized)?;
+        let viewport = Viewport {
+            width: self.config.width,
+            height: self.config.height,
+            insets: self.hud_insets,
+        };
+        let layout = self
+            .hud
+            .as_ref()
+            .unwrap()
+            .layout(viewport)
+            .map_err(js_error)?;
+        let route = self.hud_router.route(Some(&layout), pointer);
+        Ok(
+            serde_json::json!({"consumed":route.pointer.is_none(),"action":route.action})
+                .to_string(),
+        )
     }
 
     /// Start a fresh window, dropping any outstanding reads from the prior scene.
@@ -355,6 +414,8 @@ impl Player {
     ) -> Result<(), JsValue> {
         let candidate = read_project(&changed, Some(&self.game.project), index, decoded)?;
         self.game.reload(candidate).map_err(load_error)?;
+        self.hud_scene.clear();
+        self.hud_router.clear();
         if self.renderer.compressed_sprite.take().is_some() {
             self.renderer.sprites = None;
         }
@@ -382,19 +443,53 @@ impl Player {
             self.renderer.size = size;
             self.renderer.depth = Renderer::make_depth(&self.renderer.device, size);
         }
+        self.sync_hud().map_err(js_error)?;
         let image = self.surface.get_current_texture()?;
         let slot = self.timer.as_mut().and_then(GpuTimer::reserve);
-        let encoder = self.renderer.draw(
-            &self.game,
-            &image.texture.create_view(&Default::default()),
-            slot.map(|_| 0..2),
-        );
+        let view = image.texture.create_view(&Default::default());
+        let mut encoder = self.renderer.draw(&self.game, &view, slot.map(|_| 0..2));
+        if self.canvas_ui {
+            let hud = self
+                .hud
+                .as_ref()
+                .unwrap()
+                .layout(Viewport {
+                    width,
+                    height,
+                    insets: self.hud_insets,
+                })
+                .map_err(js_error)?;
+            self.ui
+                .draw(
+                    &self.renderer.device,
+                    &self.renderer.queue,
+                    &mut encoder,
+                    &view,
+                    &hud,
+                    [width, height],
+                )
+                .map_err(js_error)?;
+        }
         if let (Some(timer), Some(index)) = (&mut self.timer, slot) {
             timer.submit(index, &self.renderer, encoder);
         } else {
             self.renderer.queue.submit([encoder.finish()]);
         }
         image.present();
+        Ok(())
+    }
+}
+
+impl Player {
+    fn sync_hud(&mut self) -> Result<()> {
+        if self.hud_scene == self.game.frame.scene {
+            return Ok(());
+        }
+        self.hud_router.clear();
+        self.hud = scene_hud(&self.game)?;
+        self.canvas_ui = self.game.project.manifest.pixel.is_none()
+            && self.hud.as_ref().is_some_and(HudDocument::canvas_ready);
+        self.hud_scene.clone_from(&self.game.frame.scene);
         Ok(())
     }
 }

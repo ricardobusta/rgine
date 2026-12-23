@@ -212,6 +212,7 @@ async function start() {
     let audio;
     let lastSoundEvent;
     let scene;
+    let canvasHud = false;
     let lastTime = performance.now();
     let accumulated = 0;
     let inputMenu;
@@ -251,6 +252,8 @@ async function start() {
             canvas.height = Math.max(1, Math.round(canvas.clientHeight * scale));
             viewport = {width: canvas.clientWidth, height: canvas.clientHeight, insets:safe};
         }
+        const hudScale = canvas.width / Math.max(1, canvas.clientWidth);
+        game.set_hud_insets(...safe.map(value => Math.round(value * hudScale)));
     }
     resize();
     window.addEventListener("resize", resize);
@@ -444,6 +447,21 @@ async function start() {
     canvas.addEventListener("contextmenu", event => event.preventDefault());
     for (const phase of ["down", "move", "up", "cancel"]) {
         canvas.addEventListener("pointer" + phase, event => {
+            if (canvasHud) {
+                const rect = canvas.getBoundingClientRect();
+                const pointer = {phase, id:event.pointerId,
+                    x:(event.clientX - rect.left) * canvas.width / rect.width,
+                    y:(event.clientY - rect.top) * canvas.height / rect.height};
+                const route = JSON.parse(game.hud_pointer(JSON.stringify(pointer)));
+                if (route.consumed) {
+                    if (phase === "down") {
+                        activateAudio();
+                        canvas.setPointerCapture(event.pointerId);
+                    }
+                    if (route.action) action(route.action);
+                    return;
+                }
+            }
             const aim = hud.querySelector("[data-look]:not([hidden])");
             if (event.pointerType === "touch" && (hud.querySelector("[data-move]") || aim)) {
                 const id = event.pointerId;
@@ -486,14 +504,16 @@ async function start() {
 
     function show(frame) {
         pendingReward = frame.services?.rewardedAds;
-        if (scene !== frame.scene) {
+        const engineHud = game.canvas_hud();
+        if (scene !== frame.scene || canvasHud !== engineHud) {
             controls.clear();
             held.clear();
             drags.clear();
             scene = frame.scene;
+            canvasHud = engineHud;
             const layout = game.payload("ui-" + scene);
             hud.replaceChildren();
-            if (layout) hud.append(parseHud(layout, project.actions, project.localization));
+            if (layout && !canvasHud) hud.append(parseHud(layout, project.actions, project.localization));
             localizeHud(hud, project.localization, selectedLocale);
             if (hud.querySelector("[data-capture],[data-release]") && document.pointerLockElement === canvas) {
                 document.exitPointerLock();

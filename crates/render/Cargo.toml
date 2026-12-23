@@ -27,11 +27,11 @@ bytemuck = { version = "1", features = ["derive"] }
 glam.workspace = true
 serde.workspace = true
 blake3 = "1"
+fontdue = "0.9.5"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 pollster = "0.4"
 png = "0.18"
-fontdue = "0.9.5"
 
 [target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "windows"))'.dependencies]
 winit = { version = "0.30", default-features = false, features = ["rwh_06"], optional = true }

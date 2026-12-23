@@ -445,6 +445,34 @@ harden = true
         subprocess.run(["node", "tools/test-safe-area.mjs", output, "--pixel"], cwd=ROOT,
                        check=True, timeout=90)
 
+    def test_m1_4_canvas_hud(self):
+        self.manifest = self.manifest.replace(
+            'stage = "stage.json"', 'stage = "stage.json"\ndone = "done.json"')
+        self.manifest += ('\n[assets.ui-stage]\npath = "hud.html"\n'
+                          '[assets.ui-done]\npath = "done.html"\n')
+        self.scene["required"] = ["ui-stage"]
+        self.script = '''fn update(state, event) {
+    if "begin" in event.input.actions { return #{state:state, scene:"done"}; }
+    #{state:state}
+}'''
+        self.write()
+        (self.root / "hud.html").write_text(
+            '<div style="position:absolute;inset:0;background:#0000ff"></div>'
+            '<section data-safe-area style="background:#00ff00">'
+            '<button data-action="begin" style="position:absolute;right:24px;bottom:24px;'
+            'width:80px;height:48px;background:#ff0000;color:#ffffff">Go</button>'
+            '</section>', encoding="utf8")
+        (self.root / "done.json").write_text(json.dumps({
+            "version": 1, "id": "done", "script": "done.rhai", "required": ["ui-done"]}))
+        (self.root / "done.rhai").write_text("fn update(s,e) { #{state:s} }")
+        (self.root / "done.html").write_text(
+            '<div style="position:absolute;inset:0;background:#ff00ff"></div>',
+            encoding="utf8")
+        output = self.root / ".rgine/builds/canvas-hud-probe"
+        self.invoke("export", "--development", "--output", output)
+        subprocess.run(["node", "tools/test-canvas-hud.mjs", output], cwd=ROOT,
+                       check=True, timeout=90)
+
     def test_m1_3_gpu_texture_and_portable_fallback(self):
         # The same PNG must remain playable on a host without compressed texture support.
         self.copy_project("samples/arcade")

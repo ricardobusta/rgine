@@ -113,9 +113,11 @@ The browser export should present the engine viewport through its canvas and
 draw UI through the engine's shared layout and compositor. HTML and CSS are
 authoring inputs, not a separately displayed browser overlay. Offscreen CLI
 and MCP captures should include that same HUD. The current capture milestone
-uses the native box and direct-text subset; the browser still uses DOM UI and further
-layout, image and interaction work is needed before the target views can
-be considered equivalent.
+uses the native box and direct-text subset. The web player now selects that
+same Rust renderer for HUDs limited to positioned boxes, direct text, simple
+inline styles, safe areas and actions. Richer HTML remains on the browser DOM
+until layout, state binding, image drawing and controls move into the engine;
+the target views are not yet equivalent for those HUDs.
 
 **Native checkpoints.** Use the existing `save_id` as the stable storage
 identity. The native player writes complete version-one checkpoints to SQLite

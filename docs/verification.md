@@ -88,6 +88,17 @@ taken outside glyph coverage. `tools/build-ios` and `tools/build-android`
 compile the font path, and their package notices include the font's OFL text.
 Wrapping, clipping, nested styled text, international font fallback and
 browser-canvas UI remain open.
+
+The `m1_4_canvas_hud` packaged web case first failed because the HUD still
+populated the visible DOM. A HUD limited to the implemented inline subset now
+uses the Rust layout, overlay and pointer router inside the WebAssembly player.
+Chrome WebGPU and WebGL2 screenshots showed the blue full viewport, green inset
+panel and red button on the canvas with an empty DOM HUD; clicking the canvas
+button entered the next scene. The full packaged `web` suite passed afterward,
+including the existing rich HUDs, localization, streaming, save recovery and
+live preview checks. Browser CSS grid/flex, media queries, bindings, images,
+virtual controls and pixel-grid HUDs still use the DOM path and are not covered
+by the canvas parity claim.
 The iOS surface now converts screen-positioned window geometry through the
 same bounded content-rectangle rule as Android. Synthetic portrait and
 landscape cases cover offsets, negative origins and oversized content. The
