@@ -114,8 +114,12 @@ impl<'a> Selection<'a> {
             .symbols
             .clone()
             .or_else(|| release.then(|| workspace.0.join("symbols")));
+        let warnings = |output: &Path| Vec::from_iter(workspace.export_warning(output));
         let Some(folder) = folder else {
-            return self.package(workspace, project, engine, host_override, output, progress);
+            let mut report =
+                self.package(workspace, project, engine, host_override, output, progress)?;
+            report["warnings"] = json!(warnings(output));
+            return Ok(report);
         };
         ensure!(
             !folder.starts_with(output),
@@ -133,6 +137,9 @@ impl<'a> Selection<'a> {
         );
         let mut report =
             self.package(workspace, project, engine, host_override, output, progress)?;
+        if self.symbols.is_none() {
+            workspace.ignore_symbols(project)?;
+        }
         let symbols = crate::symbols::write(
             project,
             &folder,
@@ -141,6 +148,7 @@ impl<'a> Selection<'a> {
             file.is_file().then_some(file.as_path()),
         )?;
         report["symbols"] = json!(symbols);
+        report["warnings"] = json!(warnings(output));
         Ok(report)
     }
 

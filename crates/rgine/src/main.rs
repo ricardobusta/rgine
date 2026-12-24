@@ -302,6 +302,7 @@ fn main() -> Result<()> {
             rgine_render::ui_html::check_project(&project)?;
             json!({"name":project.manifest.name,"revision":project.revision,
                 "scenes":project.scenes.len(),"scenarios":project.tests.keys().collect::<Vec<_>>(),
+                "warnings":workspace.version_control_warnings(&project),
                 "engine":engine_status.clone()})
         }
         Command::Plan { file } => {

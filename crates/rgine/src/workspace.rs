@@ -1,4 +1,5 @@
 mod batch;
+pub(crate) mod ignore;
 mod transaction;
 use anyhow::{Context, Result, ensure};
 pub use batch::{Batch, BatchCommit, Change, uses_layout, validate_import_scene_id};
@@ -122,23 +123,7 @@ impl Workspace {
                 "invalid .rgine/{name} directory"
             );
         }
-        let ignore = self.0.join(".gitignore");
-        ensure!(
-            !ignore.is_symlink(),
-            "project .gitignore must not be a symlink"
-        );
-        let mut content = match fs::read_to_string(&ignore) {
-            Ok(content) => content,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(error) => return Err(error.into()),
-        };
-        if !content.lines().any(|line| line.trim() == "/.rgine/") {
-            if !content.is_empty() && !content.ends_with('\n') {
-                content.push('\n');
-            }
-            content.push_str("/.rgine/\n");
-            atomic_write(&ignore, content.as_bytes())?;
-        }
+        ignore::add_workspace_rule(&self.0)?;
         Ok(path)
     }
 

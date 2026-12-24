@@ -1,5 +1,5 @@
 //! Commands that start a project and add or move its files.
-use crate::workspace::{Batch, Change, Workspace};
+use crate::workspace::{Batch, Change, Workspace, ignore::add_new_project_rules};
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand};
 use rgine_runtime::{Components, Project};
@@ -108,6 +108,7 @@ start = "game/tests/start.json"
             folder.join(path).display()
         );
     }
+    add_new_project_rules(&folder)?;
     for (path, content) in files {
         let path = folder.join(path);
         fs::create_dir_all(path.parent().expect("file inside the project"))?;
@@ -115,7 +116,6 @@ start = "game/tests/start.json"
             .and_then(|mut file| file.write_all(content.as_bytes()))
             .with_context(|| path.display().to_string())?;
     }
-    // Also adds the generated folder to .gitignore.
     Workspace::open(&folder)?.artifacts()?;
     Ok(json!({
         "project":folder, "name":name, "revision":project.revision,

@@ -7,7 +7,7 @@ use std::{
     process::{Command, Output},
 };
 
-use crate::workspace::atomic_write;
+use crate::workspace::{atomic_write, ignore::add_rules};
 
 const LOCK_FORMAT: u32 = 1;
 
@@ -402,35 +402,11 @@ fn link_checkout(
     ensure!(cli_path.is_file(), "rgine executable does not exist");
     let (codex_content, codex_changed) = codex_config(&codex_path, &server, &cli_path, &args)?;
 
-    let ignore_path = project.join(".gitignore");
-    ensure!(
-        !ignore_path.is_symlink(),
-        "project .gitignore must not be a symlink"
-    );
-    let mut ignore_content = match fs::read_to_string(&ignore_path) {
-        Ok(content) => content,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error.into()),
-    };
-    let mut ignore_changed = false;
-    for rule in ["/.rgine/", "/.codex/config.toml"] {
-        if !ignore_content.lines().any(|line| line.trim() == rule) {
-            if !ignore_content.is_empty() && !ignore_content.ends_with('\n') {
-                ignore_content.push('\n');
-            }
-            ignore_content.push_str(rule);
-            ignore_content.push('\n');
-            ignore_changed = true;
-        }
-    }
-
+    add_rules(&project, &[("", &["/.rgine/", "/.codex/config.toml"])])?;
     atomic_write(&lock_path, toml::to_string(&lock)?.as_bytes())?;
     atomic_write(&local_path, local_config.as_bytes())?;
     if codex_changed {
         atomic_write(&codex_path, codex_content.as_bytes())?;
-    }
-    if ignore_changed {
-        atomic_write(&ignore_path, ignore_content.as_bytes())?;
     }
 
     Ok(json!({
