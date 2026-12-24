@@ -134,68 +134,72 @@ mod int_functions {
 #[cfg(not(feature = "no_float"))]
 #[export_module(manifest)]
 mod trig_functions {
+    use crate::func::float_math;
+
     /// Return the sine of the floating-point number in radians.
     pub fn sin(x: FLOAT) -> FLOAT {
-        x.sin()
+        float_math::sin(x)
     }
     /// Return the cosine of the floating-point number in radians.
     pub fn cos(x: FLOAT) -> FLOAT {
-        x.cos()
+        float_math::cos(x)
     }
     /// Return the tangent of the floating-point number in radians.
     pub fn tan(x: FLOAT) -> FLOAT {
-        x.tan()
+        float_math::tan(x)
     }
     /// Return the hyperbolic sine of the floating-point number in radians.
     pub fn sinh(x: FLOAT) -> FLOAT {
-        x.sinh()
+        float_math::sinh(x)
     }
     /// Return the hyperbolic cosine of the floating-point number in radians.
     pub fn cosh(x: FLOAT) -> FLOAT {
-        x.cosh()
+        float_math::cosh(x)
     }
     /// Return the hyperbolic tangent of the floating-point number in radians.
     pub fn tanh(x: FLOAT) -> FLOAT {
-        x.tanh()
+        float_math::tanh(x)
     }
     /// Return the arc-sine of the floating-point number, in radians.
     pub fn asin(x: FLOAT) -> FLOAT {
-        x.asin()
+        float_math::asin(x)
     }
     /// Return the arc-cosine of the floating-point number, in radians.
     pub fn acos(x: FLOAT) -> FLOAT {
-        x.acos()
+        float_math::acos(x)
     }
     /// Return the arc-tangent of the floating-point number, in radians.
     pub fn atan(x: FLOAT) -> FLOAT {
-        x.atan()
+        float_math::atan(x)
     }
     /// Return the arc-tangent of the floating-point numbers `x` and `y`, in radians.
     #[rhai_fn(name = "atan")]
     pub fn atan2(x: FLOAT, y: FLOAT) -> FLOAT {
-        x.atan2(y)
+        float_math::atan2(x, y)
     }
     /// Return the arc-hyperbolic-sine of the floating-point number, in radians.
     pub fn asinh(x: FLOAT) -> FLOAT {
-        x.asinh()
+        float_math::asinh(x)
     }
     /// Return the arc-hyperbolic-cosine of the floating-point number, in radians.
     pub fn acosh(x: FLOAT) -> FLOAT {
-        x.acosh()
+        float_math::acosh(x)
     }
     /// Return the arc-hyperbolic-tangent of the floating-point number, in radians.
     pub fn atanh(x: FLOAT) -> FLOAT {
-        x.atanh()
+        float_math::atanh(x)
     }
     /// Return the hypotenuse of a triangle with sides `x` and `y`.
     pub fn hypot(x: FLOAT, y: FLOAT) -> FLOAT {
-        x.hypot(y)
+        float_math::hypot(x, y)
     }
 }
 
 #[cfg(not(feature = "no_float"))]
 #[export_module(manifest)]
 mod float_functions {
+    use crate::func::float_math;
+
     /// Return the natural number _e_.
     #[rhai_fn(name = "E")]
     pub const fn e() -> FLOAT {
@@ -226,20 +230,20 @@ mod float_functions {
     }
     /// Return the exponential of the floating-point number.
     pub fn exp(x: FLOAT) -> FLOAT {
-        x.exp()
+        float_math::exp(x)
     }
     /// Return the natural log of the floating-point number.
     pub fn ln(x: FLOAT) -> FLOAT {
-        x.ln()
+        float_math::ln(x)
     }
     /// Return the log of the floating-point number with `base`.
     pub fn log(x: FLOAT, base: FLOAT) -> FLOAT {
-        x.log(base)
+        float_math::log(x, base)
     }
     /// Return the log of the floating-point number with base 10.
     #[rhai_fn(name = "log")]
     pub fn log10(x: FLOAT) -> FLOAT {
-        x.log10()
+        float_math::log10(x)
     }
     /// Return the largest whole number less than or equals to the floating-point number.
     #[rhai_fn(name = "floor", get = "floor")]

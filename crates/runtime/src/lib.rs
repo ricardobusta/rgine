@@ -18,6 +18,7 @@ mod inspector;
 mod lights;
 mod log;
 mod material;
+mod math;
 mod memory;
 mod modules;
 #[cfg(not(target_arch = "wasm32"))]

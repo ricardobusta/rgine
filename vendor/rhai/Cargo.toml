@@ -112,6 +112,8 @@ no_std = [
     "no_time",
 ]
 no_time = []
+# Math functions with the same result on every platform.
+portable-math = ["libm"]
 only_i32 = []
 only_i64 = []
 serde = [

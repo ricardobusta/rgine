@@ -30,7 +30,7 @@ impl Gamepad {
 
 /// Remove the dead zone of a stick and flip it, so that up is positive.
 pub fn stick(x: f32, y: f32) -> [f32; 2] {
-    let length = x.hypot(y);
+    let length = crate::math::hypot(x, y);
     if !length.is_finite() || length < DEAD_ZONE {
         return [0.; 2];
     }

@@ -378,6 +378,14 @@ The current script host allows 60,000 operations, 32 call levels, strings of 65,
 
 A closure can capture variables while the call runs, for example `list.filter(|item| item.level >= level)`. A closure stored in a variable that it captures would keep that memory forever. The engine frees it after the call, rejects the update and names the variable and line. Pass such a value to the closure as an argument.
 
+### Portable math
+
+Script functions such as `sin`, `atan`, `exp` and the power operator, and the
+aim and movement of the engine, use the `libm` crate on every target. System math
+libraries round the last bits differently, and a replay would slowly drift
+apart. Physics uses the deterministic mode of Rapier. Skeletal animation still
+uses the system library, and scripts cannot read its joints.
+
 ### Native game modules
 
 Status **Implemented** · Games can write performance-critical systems as Rust modules compiled into the player. Scripts remain the default for game rules. Modules live in the game repository, run inside the fixed tick and follow the same replay, save and failure contracts as scripts. `rgine modules build` compiles them into the test runner and the players of one game. [Native game modules](native-game-modules.md) explains how to add one, the interface, saves, failures and limits.

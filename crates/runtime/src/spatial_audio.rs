@@ -99,7 +99,7 @@ impl SpatialAudio {
 
     pub(crate) fn update(&mut self, tick: u64, listener: Vec3, yaw: f32) {
         self.voices.retain(|voice| voice.expires_tick > tick);
-        let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
+        let (sin, cos) = libm::sincos(f64::from(yaw).to_radians());
         let right = DVec3::new(cos, 0., sin);
         for voice in &mut self.voices {
             let delta = Vec3::from_array(voice.position).as_dvec3() - listener.as_dvec3();

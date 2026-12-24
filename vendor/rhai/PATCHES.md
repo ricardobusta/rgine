@@ -5,3 +5,5 @@ Rhai 1.27.0 is licensed under MIT OR Apache-2.0. The upstream package lists `sma
 Rgine selects the `internals` feature to read token positions for release line maps. One internal method is unused in that configuration, so it carries `#[allow(dead_code)]`.
 
 A closure stored in a value that it captures forms a reference cycle, which Rhai never frees. `src/types/captures.rs` is an addition that remembers each captured variable during a call. `release_captures` clears those that are still alive afterward and names the first one, so the engine can reject the script. The capture statement in `src/eval/stmt.rs` calls it. The bytecode interpreter in `src/grain` does not, and Rgine does not use it.
+
+The standard library takes functions such as `sin` and `pow` from each platform, and their last bits differ between macOS, Linux and Wasm. `src/func/float_math.rs` is an addition. With the new `portable-math` feature, which Rgine selects, script math comes from the `libm` crate on every platform. `src/packages/math_basic.rs` and the power operator in `src/func/builtin.rs` call it.

@@ -33,22 +33,26 @@ try{
             const note=()=>page.locator("[data-bind=notice]").textContent();
             const click=async()=>{await page.mouse.down();await step(1);await page.mouse.up();};
             const captured=()=>page.evaluate(()=>!!document.pointerLockElement);
+            // Returns the place of the mouse. Any move from there turns the view.
             const opened=async()=>{
+                const card=await page.locator('.grid [data-action="2"]').boundingBox();
+                let mouse=[card.x+card.width/2,card.y+card.height/2];
                 await openSample(page,2,step);
                 // The loading panel can release the mouse. Then the first click takes it back.
                 if(!await captured()){
-                    await page.mouse.click(480,300);
+                    mouse=[480,300];
+                    await page.mouse.click(...mouse);
                     await page.waitForFunction(()=>document.pointerLockElement,null,{polling:50});
                     await step(1);
                 }
                 assert.equal(await panel(0),"Score\n0");
+                return mouse;
             };
-            await opened();
+            const [x,y]=await opened();
             await click();
             assert.match(await note(),/^(Miss|Blocked)$/,"a mouse click must fire");
             // Aim lower and wait for a monster to walk into the line of fire.
-            await page.mouse.move(480,300);
-            await page.mouse.move(480,333);
+            await page.mouse.move(x,y+33);
             for(let shot=0;shot<60&&await panel(0)==="Score\n0";shot++){
                 await click();
                 await step(17);

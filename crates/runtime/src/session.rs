@@ -2,6 +2,7 @@ use crate::{
     ActionSource, AxisValue, Manifest, PlayerInput, PlayerStatus, Project, Residency, Scene,
     SpatialSound,
     controls::{Controls, Values, validate_sources},
+    math::sin_cos,
     modules::Modules,
     script::{Changes, LOCAL_EVENT, LOCAL_INPUT},
     spatial_audio::SpatialAudio,
@@ -1663,7 +1664,7 @@ fn advance(scene: &Scene, frame: &mut Snapshot, movement: [f32; 2], look: [f32; 
     }
     frame.yaw = (frame.yaw + look[0]).rem_euclid(360.);
     frame.pitch = (frame.pitch + look[1]).clamp(-89., 89.);
-    let (sin, cos) = frame.yaw.to_radians().sin_cos();
+    let (sin, cos) = sin_cos(frame.yaw.to_radians());
     let [x, z] = movement;
     let velocity = Vec3::new(x * cos + z * sin, 0., x * sin - z * cos).clamp_length_max(1.);
     let mut pos = Vec3::from_array(frame.position);
@@ -1697,8 +1698,8 @@ fn advance(scene: &Scene, frame: &mut Snapshot, movement: [f32; 2], look: [f32; 
 }
 
 pub fn view_direction(yaw: f32, pitch: f32) -> Vec3 {
-    let (sin, cos) = yaw.to_radians().sin_cos();
-    let (up, flat) = pitch.to_radians().sin_cos();
+    let (sin, cos) = sin_cos(yaw.to_radians());
+    let (up, flat) = sin_cos(pitch.to_radians());
     Vec3::new(sin * flat, up, -cos * flat)
 }
 

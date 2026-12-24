@@ -975,6 +975,7 @@ presentation and can fail on request, and `idle` is never declared. The check
 builds the fixture in `target/test-modules` and never changes the source copy:
 
 ```sh
+tools/cargo build --locked -p rgine            # the checks use this command line tool
 python3 tools/test-modules.py                  # the program behind rgine test, part of tools/check
 python3 tools/test-modules.py --web --desktop  # also the browser player and this system's player
 ```
@@ -1000,8 +1001,8 @@ What passed on 2026-12-24:
   then rejects the newer save and leaves it unchanged.
 - An error and a panic in a module discard the whole tick. A live session
   continues from the last good tick. The Linux player ends with an error that
-  names the module, and the browser opens its error window. Before this work, a panic
-  during a tick in a development browser build did not open that window.
+  names the module, and the browser opens its error window. Before this work,
+  a panic during a tick in a development browser build did not open that window.
 - Games without modules keep their player. The browser player is less than 1%
   larger than before this work in each of its four physics variants.
 - Builds stop on a capability that the target lacks, for all six targets, and
@@ -1013,17 +1014,28 @@ What passed on 2026-12-24:
 - The live preview asks for a new build when the Rust source changes, and
   accepts changes to scripts and scenes without one.
 
-Fourteen other browser tests cannot pass in that container: its WebGPU
-screenshots are blank, and software rendering exceeds several time limits,
-including the one of the gallery's browser replay. All of them fail at
-`ed57d23` without this change too, so they need a run on a computer with a GPU.
-They were not repeated after the change moved onto `eb7ffaf`. The fixture and
-`tools/check` were.
+The same day `python3 tools/test-modules.py --web --desktop` also passed at
+`a69f8e9` on a MacBook Pro with an Apple M3 Max, macOS 27.2.1 and Chrome 159,
+which drew with the GPU on WebGPU and WebGL2. The 242 comparisons matched, and
+the macOS app passed the checks listed above for the Linux player. The packages
+held 11,279,193 bytes for the web and 18,097,729 bytes for the app.
 
-These runs do not cover macOS, Windows, the iOS Simulator, Android, any
-physical GPU, a release export from a committed game, or a real game's
-bottleneck. They measure no performance gain: the counter is too small for
-that.
+Fourteen other browser tests cannot pass in the container: its WebGPU
+screenshots are blank, and software rendering exceeds several time limits. They
+also fail there at `ed57d23` without this change. On the Mac, twelve of them
+passed and two failed, in the same way at `eb7ffaf` without this change. Both
+causes are fixed since, and both tests pass on the Mac:
+
+- `tools/test-parity.py samples/gallery` differed in 4 of 28 replays, because
+  [math functions](architecture.md#portable-math) rounded differently in the
+  Mac's system library and in Wasm.
+- `tools/test-target-run.mjs` missed all of its shots. When the game opened
+  without a loading panel, the test's own mouse movement turned the view 36
+  degrees away from the range.
+
+These runs do not cover Windows, the iOS Simulator, Android, a release export
+from a committed game, or a real game's bottleneck. They measure no performance
+gain: the counter is too small for that.
 
 ## Profiling interface
 

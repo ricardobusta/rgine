@@ -543,6 +543,22 @@ mod tests {
     }
 
     #[test]
+    fn math_gives_the_same_bits_on_every_platform() -> Result<()> {
+        // The libraries of Linux, macOS or Wasm round some of these otherwise.
+        let changes = run("let power = 0.16; power **= 1.7;
+            #{state: #{sin: sin(0.48), cos: cos(0.24), atan: atan(0.05, 3.0),
+                power: 0.12 ** 1.7, assigned: power}}")?;
+        assert_eq!(
+            changes.state,
+            json!({"sin":0.46177917554148284, "cos":0.9713379748520296,
+                "atan":0.016665123713940747, "power":0.027202456111493405,
+                "assigned":0.04436126996192938})
+        );
+        assert_eq!(crate::math::sin_cos(0.029722959).0, 0.029718582);
+        Ok(())
+    }
+
+    #[test]
     fn closures_that_end_with_the_call_may_capture_variables() -> Result<()> {
         let changes = run("let limit = state.n;
             let kept = [1, 2, 3].filter(|v| v >= limit);

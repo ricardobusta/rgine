@@ -2,6 +2,7 @@
 
 pub mod builtin;
 pub mod call;
+pub mod float_math;
 pub mod func_args;
 pub mod func_call;
 #[allow(clippy::module_inception)]

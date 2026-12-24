@@ -434,7 +434,7 @@ fn white() -> [f32; 3] {
 impl ViewVolume {
     pub fn contains(&self, point: [f32; 3]) -> bool {
         let [x, y, z] = std::array::from_fn(|i| point[i] - self.center[i]);
-        let (sin, cos) = self.yaw.to_radians().sin_cos();
+        let (sin, cos) = crate::math::sin_cos(self.yaw.to_radians());
         let local = [x * cos + z * sin, y, z * cos - x * sin];
         local
             .iter()

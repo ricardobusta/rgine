@@ -1,7 +1,6 @@
 """Compare each authored MCP checkpoint with the actual packaged Wasm player."""
 import argparse
 import json
-import math
 from pathlib import Path
 import subprocess
 import tempfile
@@ -76,10 +75,6 @@ def compare(expected, actual, location, path=""):
         for index, (left, right) in enumerate(zip(expected, actual)):
             compare(left, right, location, f"{path}/{index}")
     elif expected != actual:
-        # Scripted presentation poses can differ in the last bits of sin() across libms.
-        if isinstance(expected, float) and path.startswith("/poses/"):
-            if abs(expected - actual) <= 4 * math.ulp(expected):
-                return
         raise AssertionError(f"{label}: expected {expected!r}, got {actual!r}")
 
 

@@ -106,7 +106,7 @@ impl Route {
         let direction = |index: usize| {
             let [a, b] = [path.points[index % count], path.points[(index + 1) % count]];
             let [x, z] = [b[0] - a[0], b[2] - a[2]];
-            let length = x.hypot(z);
+            let length = crate::math::hypot(x, z);
             (length > 1e-3).then(|| [x / length, z / length])
         };
         let mut ends = Vec::with_capacity(count);
@@ -217,7 +217,7 @@ impl Crowd {
         // Looking ahead turns the figure gradually around corners.
         let ahead = route.at(walked + 0.4, lane);
         let [x, z] = [ahead[0] - position[0], ahead[2] - position[2]];
-        let length = x.hypot(z).max(1e-6);
+        let length = crate::math::hypot(x, z).max(1e-6);
         CrowdPose {
             // Every group mixes the members.
             member: (index / self.groups.map_or(1, |groups| groups.count)) as usize
