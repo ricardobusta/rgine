@@ -798,6 +798,25 @@ under the project's ignored `.rgine/visual` directory.
 
 On 2026-12-23 these checks passed on Linux with the lavapipe software adapter, through Vulkan and through Chrome's WebGPU and WebGL2. They also passed at `353e96c` on macOS 27.2.1 with an Apple M3 Max, on Metal and in Chrome 159 on WebGPU and WebGL2. Windows and mobile have not been run.
 
+## Game material shaders
+
+The [materials fixture](../fixtures/materials/shaders/water.wgsl) draws two water surfaces with a shader that belongs to the project. It tints and turns the hue of the image behind each surface. The left surface repeats the `view_volumes` box of the second scene, so both scenes must show the same colours there.
+
+- The ignored `materials::` tests of `rgine-render` compare the surface with the view volume, check that the copy changes no pixel, that only a visible reading surface allocates it, that alpha surfaces blend without it, and that a rejected shader is reported once and recovers after a reload.
+- `tools/test-materials.mjs PACKAGE` repeats the colour and memory checks in Chrome on WebGPU and WebGL2. It then makes the browser reject the shader and checks the error window and that play continues.
+- The `m3_7` acceptance cases check that a package contains only the shaders that its scenes use, and that validation, cooking and capture name the wrong line.
+
+On 2026-12-24 these checks passed on Linux with the lavapipe software adapter, through Vulkan and through Chrome's WebGPU and WebGL2. The packaged Linux player drew the same colours, and with a rejected shader it reported the file and line and resumed. They also passed on macOS 27.2.1 with an Apple M3 Max, on Metal and in Chrome 159 on WebGPU and WebGL2. The macOS package was built but not opened. Windows and mobile have not been run.
+
+The copy was measured on the same Mac with `rgine profile --render` at 1280 × 720, in three release runs of 600 frames each. The comparison used the same surfaces with a shader that does not read the scene:
+
+| | With the copy | Without it |
+| --- | --- | --- |
+| GPU time of the render passes, median of each run | 0.070, 0.100 and 0.081 ms | 0.049 ms in all three |
+| Render submission on the CPU, median of each run | 64 to 68 µs | 40 to 42 µs |
+
+The colour image adds 3.5 MiB at that size. These times do not predict a phone, where storing and loading the images between passes costs more memory bandwidth. Measure on physical phones before relying on `reads_scene` there.
+
 ## Memory soak
 
 The [memory fixture](../fixtures/memory/room.rhai) changes scenes every half second without input. Its three rooms preload each other's assets, retain a banner for one scene change and keep a map until its space is needed. The [asset budget](architecture.md#memory-rules) is tight enough that every round evicts something.

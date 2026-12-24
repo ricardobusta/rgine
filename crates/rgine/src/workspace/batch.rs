@@ -724,6 +724,7 @@ impl Workspace {
                 .context("edit introduced an unregistered file")
         })?;
         rgine_render::ui_html::check_project(&candidate)?;
+        rgine_render::materials::validate(&candidate)?;
         for (path, content) in &files {
             ensure!(
                 content.is_none() || candidate.sources.contains_key(path),

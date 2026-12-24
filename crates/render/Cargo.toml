@@ -14,7 +14,7 @@ physics-3d = ["rgine-runtime/physics-3d"]
 desktop-player = ["rgine-host/sqlite", "dep:winit", "dep:gilrs", "dep:objc2", "dep:objc2-foundation", "dep:objc2-game-controller", "dep:objc2-ui-kit", "rgine-host/audio-device"]
 android-player = ["rgine-host/sqlite", "dep:winit", "dep:jni", "rgine-host/audio-device"]
 # Tools draw authored projects. Players read their shaders from the package.
-embedded-shaders = []
+embedded-shaders = ["dep:naga"]
 # Count the graphics memory that buffers and textures occupy.
 gpu-counters = ["wgpu/counters"]
 scene-inspector = ["rgine-runtime/scene-inspector"]
@@ -33,6 +33,8 @@ glam.workspace = true
 serde.workspace = true
 blake3 = "1"
 fontdue = "0.9.5"
+# Checks game shaders. The version must match the one in wgpu.
+naga = { version = "26", features = ["wgsl-in", "glsl-out"], optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 pollster = "0.4"
@@ -70,4 +72,5 @@ web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
 serde_json.workspace = true
 
 [dev-dependencies]
+naga = { version = "26", features = ["wgsl-in", "glsl-out"] }
 tempfile = "3"

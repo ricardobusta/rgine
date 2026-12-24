@@ -53,6 +53,7 @@ impl Defect {
     pub const PANIC: &'static str = "RG-PANIC";
     pub const GRAPHICS: &'static str = "RG-GRAPHICS";
     pub const ASSET: &'static str = "RG-ASSET";
+    pub const SHADER: &'static str = "RG-SHADER";
 
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {

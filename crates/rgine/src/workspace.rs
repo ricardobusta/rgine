@@ -133,14 +133,19 @@ impl Workspace {
                 .manifest
                 .assets
                 .iter()
-                .any(|(id, asset)| asset.path == path && id.starts_with("ui-"));
+                .any(|(id, asset)| asset.path == path && id.starts_with("ui-"))
+            || project
+                .manifest
+                .materials
+                .values()
+                .any(|material| material.shader == path);
         ensure!(
             used_by_game,
-            "source path is not an editable script or UI asset"
+            "source path is not an editable script, material shader or UI asset"
         );
         ensure!(
-            path.ends_with(".rhai") || path.ends_with(".html"),
-            "only Rhai scripts and HTML UI assets can be edited through this tool"
+            path.ends_with(".rhai") || path.ends_with(".html") || path.ends_with(".wgsl"),
+            "only Rhai scripts, WGSL shaders and HTML UI assets can be edited through this tool"
         );
         project
             .sources

@@ -1,0 +1,30 @@
+version = 1
+name = "Game materials"
+description = "Water surfaces drawn by the game's own shaders, seen from outside and from inside."
+entry = "outside"
+actions = ["dive", "rise"]
+
+[scenes]
+outside = "outside.json"
+inside = "inside.json"
+
+[assets.sheet]
+path = "sheet.rgm"
+
+[materials.water]
+shader = "shaders/water.wgsl"
+reads_scene = true
+
+[materials.water.params]
+tint = [1.0, 1.0, 1.0]
+hue_shift = 0.0
+center = [0.0, 0.0, 0.0]
+size = [1.0, 1.0, 1.0]
+yaw = 0.0
+
+[materials.glow]
+shader = "shaders/glow.wgsl"
+blend = "alpha"
+
+[tests]
+visit = "visit.json"

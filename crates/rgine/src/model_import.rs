@@ -258,9 +258,11 @@ pub(crate) fn read(
             inputs.insert(path.to_owned(), bytes);
         }
     }
-    Project::read_cached(previous, |name| {
+    let project = Project::read_cached(previous, |name| {
         inputs.get(name).cloned().map_or_else(|| read(name), Ok)
-    })
+    })?;
+    rgine_render::materials::validate(&project)?;
+    Ok(project)
 }
 
 pub(crate) fn report(project: &Project, cache: &Path) -> Result<Option<Value>> {

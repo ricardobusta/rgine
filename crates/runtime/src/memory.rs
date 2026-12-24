@@ -1,5 +1,5 @@
 //! Memory limits of a target and what a scene needs from the GPU and mixer.
-use crate::{CookTarget, Manifest, Project, Residency, Scene};
+use crate::{CookTarget, MAX_MATERIAL_PARAMS, Manifest, Project, Residency, Scene};
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -104,8 +104,8 @@ impl Manifest {
 }
 
 /// Largest GPU payload of a scene with every entity shown: textures, mip
-/// levels, geometry and instances. Sprite vertices, render targets and driver
-/// memory come on top.
+/// levels, geometry, instances and material parameters. Sprite vertices, render
+/// targets and driver memory come on top.
 pub fn scene_gpu_bytes(scene: &Scene, assets: &Residency) -> u64 {
     let pixels = |id: &Option<String>| id.as_deref().and_then(|id| assets.image(id));
     let mut bytes = pixels(&scene.atlas).map_or(0, |image| image.rgba.len() as u64);
@@ -124,6 +124,9 @@ pub fn scene_gpu_bytes(scene: &Scene, assets: &Residency) -> u64 {
     let mut shared = BTreeSet::new();
     for (index, entity) in scene.entities.iter().enumerate() {
         let parts = &entity.components;
+        if parts.custom_material.is_some() {
+            bytes += size_of::<[[f32; 4]; MAX_MATERIAL_PARAMS]>() as u64;
+        }
         if !entity.movable {
             geometry += match &parts.asset {
                 Some(id) => vertices(id),

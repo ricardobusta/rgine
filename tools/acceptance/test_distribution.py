@@ -607,7 +607,7 @@ greeting = "Pret"
     def test_m2_34_pixel_package_has_no_realistic_shaders(self):
         # The longest line found in only one shader identifies it in a package file.
         names = ["solid", "outline", "shadow", "atmosphere", "water", "water_pattern", "sky", "sky_image",
-                 "view_effect"]
+                 "view_effect", "material", "scene_copy"]
         sources = {name: set((ROOT / f"crates/render/src/{name}.wgsl").read_bytes().splitlines())
                    for name in names}
         lines = {name: max(sources[name].difference(*(sources[n] for n in names if n != name)), key=len)
@@ -625,6 +625,26 @@ greeting = "Pret"
         self.scene["cameras"].append(dict(id="world", view_style=dict(kind="realistic")))
         self.assertEqual(found(self.root.parent / "mixed"),
                          {"solid", "outline", "shadow", "atmosphere", "sky"})
+
+    def test_m3_7_game_shaders_ship_with_their_scenes(self):
+        self.copy_project("fixtures/materials")
+        # The fixture also registers a material that no scene uses.
+        self.assertTrue({"material", "scene_copy"} <= self.packed_shaders())
+        report = self.invoke("cook", "--target", "web")
+        files = json.loads(Path(report["index"]).read_text())["files"]
+        self.assertEqual([name for name in files if name.startswith("shaders/")], ["shaders/water.wgsl"])
+
+    def test_m3_7_shader_errors_name_the_line(self):
+        self.copy_project("fixtures/materials")
+        path = self.root / "shaders/water.wgsl"
+        source = path.read_text(encoding="utf8")
+        line = source[:source.index("scene_color(surface.pixel)")].count("\n") + 1
+        path.write_text(source.replace("scene_color(", "missing_color("), encoding="utf8")
+        for command in (["validate"], ["cook", "--target", "web"],
+                        ["capture", "--output", self.root.parent / "image.png"]):
+            self.invoke(*command, reject=f"shaders/water.wgsl:{line}:")
+        path.write_text(source, encoding="utf8")
+        self.invoke("validate")
 
     def test_m1_3_gpu_texture_and_portable_fallback(self):
         # The same PNG must remain playable on a host without compressed texture support.

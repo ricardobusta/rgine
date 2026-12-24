@@ -1,0 +1,30 @@
+{
+  "seed": 7,
+  "steps": [
+    {
+      "expect": {
+        "/scene": "outside"
+      }
+    },
+    {
+      "input": {
+        "actions": [
+          "dive"
+        ]
+      },
+      "expect": {
+        "/scene": "inside"
+      }
+    },
+    {
+      "input": {
+        "actions": [
+          "rise"
+        ]
+      },
+      "expect": {
+        "/scene": "outside"
+      }
+    }
+  ]
+}

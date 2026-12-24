@@ -67,6 +67,8 @@ quick m2_8_suspension_does_not_consume_animation_ticks
 gpu m3_2_distance_lod_reduces_drawn_geometry
 gpu m3_2_screen_space_lod
 quick m3_2_rejects_invalid_lod
+quick m3_7_game_shaders_ship_with_their_scenes
+quick m3_7_shader_errors_name_the_line
 quick harness
 quick m2_12_layered_tilemap
 quick m2_12_local_lights

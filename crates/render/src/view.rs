@@ -14,6 +14,9 @@ pub(super) struct View {
     sky: Option<wgpu::BindGroup>,
     water: Option<wgpu::BindGroup>,
     patterned_water: Option<wgpu::BindGroup>,
+    materials: Option<wgpu::BindGroup>,
+    /// What game shaders see behind a surface, from the first one that asks.
+    behind: Option<materials::Behind>,
     depth: Option<(wgpu::Extent3d, wgpu::TextureView)>,
     /// The image to compose. A camera that fills the output draws straight to it.
     target: Option<Target>,
@@ -120,6 +123,8 @@ impl View {
             material: renderer.solid.as_ref().map(|s| textured(&s.pipeline)),
             water: renderer.water.as_ref().map(textured),
             patterned_water: patterned_water.map(|water| water.bindings(device, &camera)),
+            materials: None,
+            behind: None,
             sky,
             camera,
             depth: None,
@@ -154,6 +159,9 @@ impl View {
                     usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 })
         });
+        let materials = renderer.materials.as_ref();
+        self.materials =
+            materials.and_then(|m| m.bindings(&renderer.device, &self.camera, &renderer.material));
         if renderer.water_count == 0 {
             self.reflection = None;
         }
@@ -168,6 +176,7 @@ impl View {
         // Color and depth texels both take four bytes.
         4 * (self.depth.as_ref().map_or(0, |(size, _)| texels(*size))
             + self.target.as_ref().map_or(0, |target| texels(target.size))
+            + self.behind.as_ref().map_or(0, |behind| texels(behind.size))
             + 2 * self.reflection.as_ref().map_or(0, |r| texels(r.size))
             + 2 * self.effect.as_ref().map_or(0, |e| texels(e.size)))
             + self.outline.as_ref().map_or(0, outline::Mask::bytes)
@@ -552,9 +561,24 @@ impl Renderer {
             submitted += self.geometry(&mut pass, view, &r.geometry).vertices;
         }
 
+        let materials = self.materials.as_ref().filter(|_| camera.world);
+        let materials = materials.zip(view.materials.as_ref());
+        let visible = materials.map_or_else(Default::default, |(materials, _)| {
+            materials.visible(shot.matrix, shot.eye)
+        });
+        // The world draws into its own image first when a surface reads it.
+        let mut behind = None;
+        if let (Some(_), Some((materials, _))) = (visible.copy_at, materials) {
+            if view.behind.as_ref().is_none_or(|old| old.size != size) {
+                view.behind = Some(materials.behind(&self.device, size));
+            }
+            behind = view.behind.as_ref();
+        }
+        let copied = behind.is_some();
         let effect = view.effect.as_ref();
         let outline = view.outline.as_ref().zip(view.highlight.as_ref());
         let world = effect.map_or(image, |effect| &effect.color);
+        let first = behind.map_or(world, |behind| &behind.color);
         let depth = effect.map_or(&view.depth.as_ref().expect("prepared camera").1, |effect| {
             &effect.depth
         });
@@ -577,7 +601,7 @@ impl Renderer {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("sky gradient"),
                 timestamp_writes: clock.pass(false),
-                color_attachments: &[color(world, background)],
+                color_attachments: &[color(first, background)],
                 depth_stencil_attachment: None,
                 ..Default::default()
             });
@@ -593,13 +617,14 @@ impl Renderer {
         }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                timestamp_writes: clock.pass(last && effect.is_none() && outline.is_none()),
-                color_attachments: &[color(world, background)],
+                timestamp_writes: clock
+                    .pass(last && !copied && effect.is_none() && outline.is_none()),
+                color_attachments: &[color(first, background)],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: depth,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.),
-                        store: if effect.is_some() || outline.is_some() {
+                        store: if copied || effect.is_some() || outline.is_some() {
                             wgpu::StoreOp::Store
                         } else {
                             wgpu::StoreOp::Discard
@@ -637,7 +662,37 @@ impl Renderer {
                     water.draw(&mut pass, bindings, shot.eye);
                     submitted += water.count();
                 }
+                if let Some((materials, inputs)) = materials {
+                    let part = 0..visible.copy_at.unwrap_or(visible.len());
+                    submitted += materials.draw(&mut pass, inputs, None, &visible, part);
+                }
             }
+            if let Some(batch) = sprites.filter(|_| !copied) {
+                batch.draw(&mut pass);
+            }
+        }
+        if let (Some(behind), Some((materials, inputs))) = (behind, materials) {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("surfaces over a scene copy"),
+                timestamp_writes: clock.pass(last && effect.is_none() && outline.is_none()),
+                color_attachments: &[color(world, wgpu::LoadOp::Clear(wgpu::Color::BLACK))],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: if effect.is_some() || outline.is_some() {
+                            wgpu::StoreOp::Store
+                        } else {
+                            wgpu::StoreOp::Discard
+                        },
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            materials.restore(&mut pass, behind);
+            let part = visible.copy_at.unwrap_or_default()..visible.len();
+            submitted += materials.draw(&mut pass, inputs, Some(behind), &visible, part);
             if let Some(batch) = sprites {
                 batch.draw(&mut pass);
             }

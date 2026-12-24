@@ -28,6 +28,7 @@ pub use desktop::{DesktopSurface, touch};
 mod android_player;
 mod local_lights;
 mod lod;
+pub mod materials;
 mod mips;
 #[cfg(any(feature = "desktop-player", feature = "android-player"))]
 pub mod native_gamepads;
@@ -322,6 +323,7 @@ struct Renderer {
     sky: Option<wgpu::RenderPipeline>,
     water: Option<wgpu::RenderPipeline>,
     patterned_water: Option<water_pattern::PatternedWater>,
+    materials: Option<materials::Materials>,
     sky_image: Option<sky_image::SkyImage>,
     /// One per camera of the scene, in drawing order.
     views: Vec<View>,
@@ -364,7 +366,8 @@ impl Renderer {
         GpuAssets {
             geometry_bytes: self.vertices.as_ref().map_or(0, wgpu::Buffer::size)
                 + self.water_vertices.as_ref().map_or(0, wgpu::Buffer::size)
-                + self.patterned_water.as_ref().map_or(0, |w| w.bytes()),
+                + self.patterned_water.as_ref().map_or(0, |w| w.bytes())
+                + self.materials.as_ref().map_or(0, |m| m.bytes()),
             pose_bytes: self.views.iter().map(View::pose_bytes).sum(),
             sprite_bytes,
             atlas_bytes: atlas_bytes
@@ -483,6 +486,7 @@ impl Renderer {
             water_vertices: None,
             water_count: 0,
             patterned_water: None,
+            materials: None,
             static_count: 0,
             static_parts: Vec::new(),
             outliner: None,
@@ -628,9 +632,16 @@ impl Renderer {
         if let Some(water) = &mut self.patterned_water {
             water.rebuild(&self.device, &self.queue, game, hidden);
         }
+        if let Some(materials) = &mut self.materials {
+            materials.rebuild(&self.device, &self.queue, game, hidden);
+        }
         self.static_parts.clear();
         for (index, entity) in scene.entities.iter().enumerate() {
-            if entity.movable || entity.components.water.is_some() || hidden.contains(&entity.id) {
+            if entity.movable
+                || entity.components.water.is_some()
+                || entity.components.custom_material.is_some()
+                || hidden.contains(&entity.id)
+            {
                 continue;
             }
             let start = vertices.len() as u32;
@@ -825,6 +836,9 @@ impl Renderer {
         if scene.id != self.scene || self.hidden != hidden || self.revision != game.project.revision
         {
             self.rebuild(game, &hidden)?;
+        }
+        if let Some(materials) = &self.materials {
+            materials.check()?;
         }
         let surface = rgine_runtime::Viewport {
             width,

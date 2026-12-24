@@ -16,6 +16,7 @@ mod input_settings;
 mod inspector;
 mod lights;
 mod log;
+mod material;
 mod memory;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
@@ -72,6 +73,7 @@ pub use input_settings::{
 pub use inspector::InspectorEdit;
 pub use lights::{Light2d, LightSpace2d, Lighting2d, LocalLight, MAX_LOCAL_LIGHTS};
 pub use log::{Level, Log, LoggedError, Record};
+pub use material::{Blend, CustomMaterial, MAX_MATERIAL_PARAMS, MaterialParam, ShaderMaterial};
 pub use memory::{GPU_POSE_BYTES, GPU_VERTEX_BYTES, GpuWork, MemoryLimits, scene_gpu_bytes};
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::*;

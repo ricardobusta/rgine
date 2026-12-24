@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "id": "outside",
+  "script": "water.rhai",
+  "fixed_camera": true,
+  "spawn": [
+    0,
+    0,
+    0
+  ],
+  "lighting": {
+    "ambient": [
+      1,
+      1,
+      1
+    ],
+    "sunlight": [
+      0,
+      0,
+      0
+    ]
+  },
+  "entities": [
+    {"id": "wall0", "position": [-3, 0, -6], "components": {"bounds": [2, 8, 1], "color": [200, 40, 30]}},
+    {"id": "wall1", "position": [-1, 0, -6], "components": {"bounds": [2, 8, 1], "color": [40, 180, 60]}},
+    {"id": "wall2", "position": [1, 0, -6], "components": {"bounds": [2, 8, 1], "color": [230, 200, 60]}},
+    {"id": "wall3", "position": [3, 0, -6], "components": {"bounds": [2, 8, 1], "color": [50, 90, 220]}},
+    {"id": "pool", "position": [-1, 0, -2], "components": {"asset": "sheet", "custom_material": {"id": "water", "params": {"tint": [0.3, 0.8, 0.9], "hue_shift": -24, "center": [-1, 0, -4], "size": [2, 4, 4]}}}},
+    {"id": "tank", "position": [1, 0, -2], "components": {"asset": "sheet", "custom_material": {"id": "water", "params": {"tint": [0.9, 0.5, 0.4], "hue_shift": 60, "center": [2, 0, -3], "size": [2, 4, 2], "yaw": 45}}}}
+  ]
+}

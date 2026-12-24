@@ -189,13 +189,27 @@ impl Player {
             .get_default_config(&adapter, size.width, size.height)
             .ok_or_else(|| JsError::new("no compatible surface format"))?;
         let backend = adapter.get_info().backend;
-        let renderer = Renderer::new(
+        let mut renderer = Renderer::new(
             &adapter,
             config.format,
             profile && backend == wgpu::Backend::BrowserWebGpu,
         )
         .await
         .map_err(js_error)?;
+        // The browser checks shaders in the background, so wait for all of them
+        // here instead of showing scenes without some surfaces. The first frame
+        // reports a rejected one, so that the player can continue without it.
+        let project = &game.project;
+        if !project.manifest.materials.is_empty() {
+            renderer
+                .prepare_materials(project, project.manifest.materials.keys())
+                .map_err(load_error)?;
+            if let Some(materials) = &mut renderer.materials {
+                for pending in materials.take_pending() {
+                    wasm_bindgen_futures::JsFuture::from(pending).await?;
+                }
+            }
+        }
         let ui = UiOverlay::new(&renderer.device, config.format).map_err(js_error)?;
         let hud = scene_hud(&game).map_err(js_error)?;
         let hud_locale = game

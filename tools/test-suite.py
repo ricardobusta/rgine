@@ -19,6 +19,7 @@ WEB = {
     "fixtures/animation": ["animation"],
     "fixtures/lod": ["lod"],
     "fixtures/contracts": ["web", "iframe", "spatial"],
+    "fixtures/materials": ["materials"],
     "fixtures/memory": ["preload"],
     "fixtures/physics": ["physics"],
     "fixtures/outline": ["outline"],

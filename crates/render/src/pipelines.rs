@@ -167,7 +167,30 @@ impl Renderer {
             self.patterned_water =
                 Some(water_pattern::PatternedWater::new(device, format, &shader));
         }
+        if needed.contains(shaders::MATERIAL) {
+            let entities = scene.entities.iter();
+            let used: std::collections::BTreeSet<_> = entities
+                .filter_map(|e| Some(&e.components.custom_material.as_ref()?.id))
+                .collect();
+            self.prepare_materials(project, used)?;
+        }
         Ok(())
+    }
+
+    /// Compile the named game materials.
+    pub(super) fn prepare_materials<'a>(
+        &mut self,
+        project: &Project,
+        names: impl IntoIterator<Item = &'a String>,
+    ) -> Result<()> {
+        let materials = match &mut self.materials {
+            Some(materials) => materials,
+            none => {
+                let copy = shaders::module(&self.device, project, shaders::SCENE_COPY)?;
+                none.insert(materials::Materials::new(&self.device, self.format, &copy))
+            }
+        };
+        materials.compile(&self.device, project, names)
     }
 
     /// Create what highlighted entities need, unless the scene has none to outline.

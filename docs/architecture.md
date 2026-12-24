@@ -906,7 +906,7 @@ fn material(surface: Surface) -> vec4<f32> {
 | `frame.time`, `frame.camera`, `frame.height` | Simulation time in seconds, world position of the camera, and height of its image in pixels |
 | `frame.ambient`, `frame.sunlight`, `frame.sun_direction` | The scene's `lighting`. The direction points toward the light |
 | `frame.sky_top`, `frame.sky_horizon` | The scene's `sky`, or its background colour |
-| `atlas_color(uv)` | The scene's `material_atlas`, filtered, in linear RGB with alpha. White without an atlas |
+| `atlas_color(uv)` | The scene's `material_atlas`, filtered, in linear RGB with alpha. White without an atlas. The mip level is reliable only outside branches that differ between pixels |
 | `with_fog(color, position)` | The colour after the scene's fog |
 | `scene_color(pixel)` | The image behind the surface in linear RGB, at any pixel. Needs `reads_scene`. Positions outside the image use its edge |
 
@@ -916,7 +916,7 @@ fn material(surface: Surface) -> vec4<f32> {
 - **Cost of the copy.** One extra colour image per camera, at the size of that camera, and one full-screen draw per frame. The depth image must also be stored between two passes, which matters on tile-based phone GPUs. Nothing is copied in a scene without a reading material, or while its reading surfaces are outside the camera's view. The image is created by the first visible reading surface, stays until the scene changes and counts in `gpuTargetBytes`.
 - **Limits.** Custom materials work on static RGM meshes, without `material`, `pbr` or `water`. They cast and receive no shadows, stay out of planar reflections and outlines, and take no lights unless the shader computes them. A material has at most 16 parameters of finite numbers. Scripts cannot change parameters yet. Names that start with `rg_`, entry points, bindings and pipeline overrides belong to the engine.
 - **Portability.** Every shader is checked against the portable tier, so one source runs on Metal, Vulkan, Direct3D, WebGPU and WebGL2 and needs no fallback.
-- **Errors.** `rgine` checks shaders whenever it loads a project, so checks, edits, captures, the live preview and exports fail with `shaders/pool.wgsl:12:5` and the reason. The preview keeps the last working revision. A browser or driver can still reject a shader that passed. The player then reports `RG-SHADER` with the same file and line in its error window. After the player resumes, that surface is not drawn.
+- **Errors.** `rgine` checks shaders whenever it loads a project, so checks, edits, captures, the live preview and exports fail with `shaders/pool.wgsl:12:5` and the reason. The preview keeps the last working revision. A browser or driver can still reject a shader that passed. The player then reports `RG-SHADER` with the file in its error window, and the line where the driver names one. After the player resumes, that surface is not drawn.
 - **Packaging.** Exports include the source files of the materials that shipped scenes use. Players compile them when a scene first needs them. The web player compiles them all while it loads.
 
 Scene `vertical_fov` sets the camera's vertical field of view in degrees and defaults to 65. `min_horizontal_fov` can still widen it on narrow screens.

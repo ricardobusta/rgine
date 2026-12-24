@@ -220,7 +220,7 @@ work that requires source fixtures, a product decision or physical hardware.
 | M3.4 | Shadow, reflection and atmosphere reference scenes | Add reproducible light and probe bakes, area light and GI captures, and measured post-processing passes |
 | M3.5 | Mesh instancing and distance LOD checks | Add occlusion rejection and camera reappearance checks, static and dynamic batching parity, and draw/upload counters |
 | M3.6 | Bounded transient presentation cues | Add authored GPU particle and VFX fixtures, backend fallback, bounds and lifetime checks, and GPU timing |
-| M3.7 | None yet | Game-supplied material fixture, tier fallback and compile diagnostics |
+| M3.7 | The [materials fixture](verification.md#game-material-shaders) with ignored GPU tests in `materials.rs`, `tools/test-materials.mjs` for both browser backends and a rejected shader, the `visit` replay and the `m3_7` cases for packages and error lines | Fallbacks between tiers, once M3.8 adds tiers. Copy cost on phones |
 | M3.8 | None yet | Tier selection and export rejection, precomputed lighting captures on web and mobile, dynamic lighting captures on desktop, and identical pixel-perfect captures on every tier |
 | M3.9 | Reference scenes for GGX lighting and directional shadows | Smooth normal, normal map, multiple material, tone mapping and local shadow captures, with import coverage and tier substitutes |
 

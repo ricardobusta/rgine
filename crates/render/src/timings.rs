@@ -242,7 +242,7 @@ mod tests {
     fn scene_admission_covers_what_the_renderer_allocates() -> Result<()> {
         let mut checked = 0;
         let mut target = Offscreen::with_size(1, [64, 64])?;
-        for path in ["samples/gallery", "fixtures/lod"] {
+        for path in ["samples/gallery", "fixtures/lod", "fixtures/materials"] {
             let scenes: Vec<_> = sample(path)?.scenes.into_keys().collect();
             for id in scenes {
                 let mut project = sample(path)?;

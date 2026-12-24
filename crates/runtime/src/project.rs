@@ -1,4 +1,4 @@
-use crate::{Input, Script};
+use crate::{Input, Script, ShaderMaterial};
 use anyhow::{Context, Result, ensure};
 use schemars::{JsonSchema, schema_for};
 use serde::{Deserialize, Serialize};
@@ -39,6 +39,9 @@ pub struct Manifest {
     pub prefabs: BTreeMap<String, String>,
     #[serde(default)]
     pub assets: BTreeMap<String, Asset>,
+    /// Materials drawn with a WGSL shader of the game.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub materials: BTreeMap<String, ShaderMaterial>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_import: Option<ModelImport>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -510,6 +513,9 @@ pub struct Components {
     /// Replaces the reflective surface of a `water` material.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water: Option<WaterPattern>,
+    /// Draws a static mesh with a material of `game.toml`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_material: Option<crate::CustomMaterial>,
     #[serde(default)]
     pub properties: BTreeMap<String, Value>,
 }
@@ -518,7 +524,10 @@ impl Components {
     /// Whether the entity draws solid geometry that can carry an outline.
     pub fn can_highlight(&self) -> bool {
         let boxed = self.bounds.is_some() && self.color.is_some();
-        self.water.is_none() && self.material != Material::Water && (self.asset.is_some() || boxed)
+        self.water.is_none()
+            && self.custom_material.is_none()
+            && self.material != Material::Water
+            && (self.asset.is_some() || boxed)
     }
 }
 
@@ -874,6 +883,9 @@ fn resolve_entities(scene: &mut Scene, prefabs: &BTreeMap<String, Components>) -
             }
             components.pbr = components.pbr.or(base.pbr);
             components.water = components.water.or(base.water);
+            if components.custom_material.is_none() {
+                components.custom_material.clone_from(&base.custom_material);
+            }
             if components.material == Material::VertexColor {
                 components.material = base.material;
             }
@@ -998,6 +1010,7 @@ impl Project {
         start.extend(self.manifest.prefabs.values().cloned());
         start.extend(self.manifest.tests.values().cloned());
         start.extend(self.manifest.shaders.iter().map(|name| shader_path(name)));
+        start.extend(self.manifest.materials.values().map(|m| m.shader.clone()));
         start.extend(self.scenes.values().map(|s| s.script.clone()));
         let documents = start.clone();
         for id in &self.scenes[&self.manifest.entry].required {
@@ -1153,6 +1166,19 @@ impl Project {
             load(&shader_path(name))?;
         }
         manifest.validate_memory()?;
+        check_names(manifest.materials.keys())?;
+        for (id, material) in &manifest.materials {
+            material
+                .validate()
+                .with_context(|| format!("game.toml: material {id}"))?;
+            let source = load(&material.shader)?;
+            ensure!(
+                source.len() <= crate::material::MAX_SHADER_BYTES
+                    && std::str::from_utf8(&source).is_ok(),
+                "{}: expected UTF-8 text up to 256 KiB",
+                material.shader
+            );
+        }
         for (target, budget) in &manifest.budgets {
             ensure!(
                 budget.max_uncompressed_bytes != Some(0),
@@ -1534,6 +1560,28 @@ impl Project {
                         "{path}: {} water pattern needs the water material, colours and opacity in [0,1], cells in [0.001,1000], flow within 1000, contrast in [0.01,64], size in [0.001,100000], at most 256 steps and pixels in [0,4096]",
                         entity.id
                     );
+                }
+                if let Some(custom) = &entity.components.custom_material {
+                    let look = &entity.components;
+                    let mesh = look
+                        .asset
+                        .as_ref()
+                        .and_then(|id| manifest.assets.get(id))
+                        .is_some_and(|a| a.path.ends_with(".rgm"));
+                    ensure!(
+                        mesh && !entity.movable
+                            && look.material == Material::VertexColor
+                            && look.pbr.is_none()
+                            && look.water.is_none(),
+                        "{path}: custom_material on {} requires a static mesh without material, pbr or water",
+                        entity.id
+                    );
+                    let material = manifest.materials.get(&custom.id).with_context(|| {
+                        format!("{path}: {} uses unknown material {}", entity.id, custom.id)
+                    })?;
+                    custom
+                        .validate(material)
+                        .with_context(|| format!("{path}: custom_material on {}", entity.id))?;
                 }
                 if matches!(
                     entity.components.material,
@@ -1921,6 +1969,13 @@ impl Project {
                     .iter()
                     .all(|clip| scene.required.contains(clip) || scene.streamed.contains(clip))
             })
+        });
+        manifest.materials.retain(|key, _| {
+            self.scenes
+                .values()
+                .flat_map(|scene| &scene.entities)
+                .filter_map(|entity| entity.components.custom_material.as_ref())
+                .any(|custom| custom.id == *key)
         });
         manifest.prefabs.retain(|key, _| {
             self.scenes.values().any(|scene| {
