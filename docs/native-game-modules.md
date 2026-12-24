@@ -1,4 +1,4 @@
-# Native game modules: proposed version 1 contract
+# Native game modules: version 1 contract
 
 M2.30 design only. No module loader or game module is implemented yet. Rhai
 remains the default for game rules. A game may opt into Rust for a bounded,
@@ -172,5 +172,5 @@ claimed by the build. Record build profile, engine and game revisions, target,
 module set, package size and any untested devices. Do not tick M2.30 until
 these gates pass.
 
-Open owner decisions and recommended defaults are in
+The owner accepted the decisions behind this contract on 2026-12-24. They are in
 [the design interview](interview.md#native-game-module-decisions).

@@ -378,7 +378,7 @@ A closure can capture variables while the call runs, for example `list.filter(|i
 
 ### Native game modules
 
-Status **Designed, not implemented** · Games can write performance-critical systems as Rust modules compiled into the player. Scripts remain the default for game rules. Modules live in the game repository, run inside the fixed tick and follow the same replay, save and failure contracts as scripts. The [version 1 design](native-game-modules.md) defines the proposed API, target builds, failure and save behavior, permissions and acceptance gate. Its open choices remain with the project owner.
+Status **Designed, not implemented** · Games can write performance-critical systems as Rust modules compiled into the player. Scripts remain the default for game rules. Modules live in the game repository, run inside the fixed tick and follow the same replay, save and failure contracts as scripts. The [version 1 design](native-game-modules.md) defines the proposed API, target builds, failure and save behavior, permissions and acceptance gate. The project owner [accepted its decisions](interview.md#native-game-module-decisions) on 2026-12-24.
 
 ### Physics module contract
 

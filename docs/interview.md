@@ -220,11 +220,11 @@ After each round, record the decision, why it matters, the document or milestone
 
 ## Native game module decisions
 
-The [M2.30 proposal](native-game-modules.md) is a design, not an implemented
-engine promise. The owner should settle these choices before the public API is
-frozen. The recommendations below keep the first implementation bounded.
+The project owner accepted the eight recommendations for M2.30 on 2026-12-24.
+They set the first version of the [native module contract](native-game-modules.md),
+which is still a design. A later change needs a new decision from the owner.
 
-| Decision for the owner | Options | Recommended default | Why it matters and how to validate it |
+| Question | Options considered | Decision | Why it matters and how to validate it |
 | --- | --- | --- | --- |
 | Which first workload needs Rust instead of Rhai? | (a) The counter fixture first, then a measured bottleneck. (b) Start from one game's bottleneck. (c) Wait until a game shows a need. | (a) Use one small engine-owned deterministic counter fixture, then select a real performance bottleneck from a game. | Determines the smallest useful API; compare fixed-tick CPU and iteration cost before adding more commands. |
 | How stable should the module API be? | (a) `v1` pinned to the exact engine commit. (b) A stable interface across engine versions. (c) No stability promise. | (a) Version `rgine-module-api` as `v1` and pin it to the exact engine commit for the first release; require an explicit adapter for later versions. | Prevents a game crate from silently compiling against changed engine internals; test a mismatched version at build time. |
