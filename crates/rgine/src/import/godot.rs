@@ -59,12 +59,8 @@ pub fn read(text: &str) -> Result<Mapping> {
                 };
                 ensure!(paths.insert(path.clone()), "duplicate node path {path}");
                 let node_type = fields.get("type").map(|raw| string(raw)).transpose()?;
-                let dimensions = match node_type.as_deref() {
-                    Some("Node3D") => 3,
-                    Some("Node2D") => 2,
-                    _ => 0,
-                };
-                if dimensions == 0 && node_type.as_deref() != Some("Node") {
+                let dimensions = spatial_dimensions(node_type.as_deref());
+                if !matches!(node_type.as_deref(), Some("Node" | "Node2D" | "Node3D")) {
                     findings.push(Finding::unsupported(
                         path.clone(), line,
                         "Replace the node type or scene instance with an appropriate Rgine entity and components.",
@@ -116,6 +112,22 @@ pub fn read(text: &str) -> Result<Mapping> {
     }
     ensure!(!nodes.is_empty(), "scene contains no nodes");
     Ok(Mapping { nodes, findings })
+}
+
+// Only classes with a known Node2D/Node3D position property belong here.
+// Their rendering, physics and camera behavior still needs a separate mapping.
+fn spatial_dimensions(kind: Option<&str>) -> usize {
+    match kind {
+        Some("Node2D" | "Sprite2D" | "AnimatedSprite2D" | "Camera2D" | "Marker2D"
+        | "CharacterBody2D" | "StaticBody2D" | "RigidBody2D" | "Area2D"
+        | "CollisionShape2D" | "CollisionPolygon2D" | "TileMap" | "TileMapLayer"
+        | "PointLight2D" | "DirectionalLight2D") => 2,
+        Some("Node3D" | "MeshInstance3D" | "Camera3D" | "Marker3D"
+        | "CharacterBody3D" | "StaticBody3D" | "RigidBody3D" | "Area3D"
+        | "CollisionShape3D" | "CollisionPolygon3D" | "DirectionalLight3D"
+        | "OmniLight3D" | "SpotLight3D" | "Sprite3D" | "AnimatedSprite3D") => 3,
+        _ => 0,
+    }
 }
 
 fn ignored(line: &str) -> bool {

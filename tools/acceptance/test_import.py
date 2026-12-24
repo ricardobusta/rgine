@@ -119,6 +119,33 @@ class Import(ProjectCase):
     def test_m2_4_godot_text(self):
         self.check_import("godot", "scene.tscn", GODOT, "unsupported_behavior")
 
+    def test_m2_4_godot_common_nodes_keep_positions_on_refresh(self):
+        self.write()
+        source = self.root / "common.tscn"
+        original = '''[gd_scene format=3]
+[node name="Root" type="Node2D"]
+[node name="Visual" type="Sprite2D" parent="."]
+position = Vector2(12, -3)
+texture = ExtResource("1")
+[node name="Camera" type="Camera3D" parent="."]
+position = Vector3(2, 4, 6)
+'''
+        source.write_text(original)
+        args = ("import", "--adapter", "godot", "--source", source.name,
+                "--adapter-version", "1", "--scene", "common")
+        plan = self.invoke(*args, "--plan")
+        self.assertIn("Sprite2D", json.dumps(plan["findings"]))
+        self.assertIn("texture", json.dumps(plan["findings"]))
+        result = self.invoke(*args, "--apply")
+        path = self.root / result["scenePath"]
+        entities = json.loads(path.read_text())["entities"]
+        self.assertEqual(entities[1]["position"], [12, -3, 0])
+        self.assertEqual(entities[2]["position"], [2, 4, 6])
+        source.write_text(original.replace("Vector2(12, -3)", "Vector2(15, -3)"))
+        refreshed = self.invoke(*args, "--apply")
+        self.assertEqual(refreshed["sourceIds"], result["sourceIds"])
+        self.assertEqual(json.loads(path.read_text())["entities"][1]["position"], [15, -3, 0])
+
     def test_m2_4_godot_reimport_and_recover(self):
         self.write()
         manifest = self.root / "game.toml"

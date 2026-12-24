@@ -33,7 +33,10 @@ Maintain an adapter matrix with exact tested versions, required plugins/export p
 The CLI imports the hierarchy and explicit local translations of plain
 format-3 `.tscn` scenes. It accepts source files up to 4 MiB inside the
 project. The adapter maps `Node3D.position` and `Node2D.position`
-and uses node paths as stable keys within the scene. Rename or reparent a
+and the inherited `position` on common sprite, camera, marker, physics body,
+collision, light and tilemap nodes. It retains a finding for each specialized
+node's unmapped rendering or behavior, even when its position is imported.
+It uses node paths as stable keys within the scene. Rename or reparent a
 source node and its key changes. The report includes every mapped path in
 `sourceIds` and provides name aliases in `ids` for unique names.
 
@@ -63,7 +66,7 @@ again. Unity originals are recognised by their asset GUID and can change at the
 same time. These rules apply to all three adapters.
 
 Scene instances, resource dependencies, groups, scripts, additional transform
-properties, and specialized nodes require manual mapping. The report
+properties, and specialized node behavior require manual mapping. The report
 identifies unsupported sections and properties, including multiline values.
 Full resource conversion and source release coverage remain open.
 
