@@ -1398,6 +1398,51 @@ fn reward_confirmation_rolls_back_if_the_tick_fails() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn one_service_request_is_pending_across_capabilities() -> Result<()> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../samples/gallery");
+    let project = Project::read(|path| {
+        let source = fs::read(root.join(path))?;
+        let (from, to) = match path {
+            "game.toml" => ("\nentry = \"menu\"\n", "\nentry = \"orchard\"\n"),
+            // Drop the sample's own guard, so the engine must reject the request.
+            "game/pocket-orchard/scripts/orchard.rhai" => {
+                ("!state.reviewPending && !state.adPending", "true")
+            }
+            _ => return Ok(source),
+        };
+        let source = String::from_utf8(source)?;
+        assert!(source.contains(from));
+        Ok(source.replace(from, to).into_bytes())
+    })?;
+    let mut session = Session::start(project, 73)?;
+    act(&mut session, "service_request")?;
+    let before = session.snapshot();
+    let error = act(&mut session, "review_request").unwrap_err();
+    assert!(format!("{error:#}").contains("a service request is already in progress"));
+    assert_eq!(session.snapshot(), before);
+
+    let review = |status| Input {
+        services: vec![rgine_runtime::ServiceResult {
+            capability: rgine_runtime::Capability::ReviewPrompts,
+            attempt: "reward-1".into(),
+            status,
+        }],
+        ..Default::default()
+    };
+    let error = session
+        .step(&review(rgine_runtime::RewardStatus::Confirmed))
+        .unwrap_err();
+    assert!(format!("{error:#}").contains("review prompts cannot confirm a reward"));
+    assert_eq!(session.snapshot(), before);
+    // The right attempt under the wrong capability leaves the reward pending.
+    session.step(&review(rgine_runtime::RewardStatus::Closed))?;
+    let services = &session.snapshot()["services"];
+    assert_eq!(services["rewardedAds"], before["services"]["rewardedAds"]);
+    assert_eq!(services["diagnostics"]["ignoredCallbacks"], 1);
+    Ok(())
+}
+
 fn players_project(max_players: u8, script: &str) -> Result<Project> {
     let manifest = format!(
         "version = 1\nname = 'Players'\ndescription = 'Shared screen'\nentry = 'room'\n\

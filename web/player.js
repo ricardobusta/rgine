@@ -703,7 +703,8 @@ async function start() {
         }
         const diagnostic = frame.services?.diagnostics?.lastCallback;
         for (const element of hud.querySelectorAll("[data-service-diagnostic]")) {
-            element.textContent = diagnostic ? `${diagnostic.capability}: ${diagnostic.status} (${diagnostic.outcome}${diagnostic.reason ? ": " + diagnostic.reason : ""})` : "";
+            const text = diagnostic ? `${diagnostic.capability}: ${diagnostic.status} (${diagnostic.outcome}${diagnostic.reason ? ": " + diagnostic.reason : ""})` : "";
+            if (element.textContent !== text) element.textContent = text;
         }
         for (const element of hud.querySelectorAll("[data-prompt]")) {
             const text = game.input_prompt(Number(element.dataset.player ?? 1), element.dataset.prompt) ?? "";

@@ -183,7 +183,7 @@ impl Services {
         );
         ensure!(
             self.used.len() < MAX_ATTEMPTS,
-            "session reward attempt limit reached"
+            "session service attempt limit reached"
         );
         Ok(())
     }
