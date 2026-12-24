@@ -1,0 +1,875 @@
+{
+  "version": 1,
+  "id": "aim",
+  "script": "game/pocket-arcade/scripts/play.rhai",
+  "view_style": {"kind":"pixel", "width":256, "height":224, "lock":"expand"},
+  "data": {
+    "mode": "aim",
+    "title": "Prism Rush",
+    "goal": "Hit the three crystals",
+    "help": "Aim \u2022 Fire"
+  },
+  "required": [
+    "ui-aim",
+    "pop",
+    "clear"
+  ],
+  "fixed_camera": false,
+  "ambient": [
+    0.12,
+    0.23,
+    0.49
+  ],
+  "move_speed": 0,
+  "min_horizontal_fov": 88,
+  "entities": [
+    {
+      "id": "floor",
+      "position": [
+        0,
+        -1,
+        -3
+      ],
+      "components": {
+        "bounds": [
+          20,
+          0.5,
+          20
+        ],
+        "color": [
+          71,
+          75,
+          125
+        ]
+      }
+    },
+    {
+      "id": "left",
+      "position": [
+        -1.5,
+        0.55,
+        -2.1
+      ],
+      "components": {
+        "bounds": [
+          0.62,
+          0.68,
+          0.46
+        ],
+        "asset": "left"
+      }
+    },
+    {
+      "id": "middle",
+      "position": [
+        0,
+        0.55,
+        -2.4
+      ],
+      "components": {
+        "bounds": [
+          0.62,
+          0.68,
+          0.46
+        ],
+        "asset": "middle"
+      }
+    },
+    {
+      "id": "right",
+      "position": [
+        1.5,
+        0.55,
+        -2.1
+      ],
+      "components": {
+        "bounds": [
+          0.62,
+          0.68,
+          0.46
+        ],
+        "asset": "right"
+      }
+    },
+    {
+      "id": "pillar-6",
+      "position": [
+        -6,
+        -0.3,
+        -5
+      ],
+      "components": {
+        "bounds": [
+          0.9,
+          2.5,
+          0.6
+        ],
+        "color": [
+          55,
+          50,
+          101
+        ]
+      }
+    },
+    {
+      "id": "line-6",
+      "position": [
+        -6,
+        -0.738,
+        -3
+      ],
+      "components": {
+        "bounds": [
+          0.026,
+          0.02,
+          20
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "cross-6",
+      "position": [
+        0,
+        -0.738,
+        -6
+      ],
+      "components": {
+        "bounds": [
+          20,
+          0.02,
+          0.026
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "pillar-5",
+      "position": [
+        -5,
+        -0.3,
+        -5
+      ],
+      "components": {
+        "bounds": [
+          0.9,
+          4,
+          0.6
+        ],
+        "color": [
+          55,
+          50,
+          101
+        ]
+      }
+    },
+    {
+      "id": "line-5",
+      "position": [
+        -5,
+        -0.738,
+        -3
+      ],
+      "components": {
+        "bounds": [
+          0.026,
+          0.02,
+          20
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "cross-5",
+      "position": [
+        0,
+        -0.738,
+        -5
+      ],
+      "components": {
+        "bounds": [
+          20,
+          0.02,
+          0.026
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "pillar-4",
+      "position": [
+        -4,
+        -0.3,
+        -5
+      ],
+      "components": {
+        "bounds": [
+          0.9,
+          2.5,
+          0.6
+        ],
+        "color": [
+          55,
+          50,
+          101
+        ]
+      }
+    },
+    {
+      "id": "line-4",
+      "position": [
+        -4,
+        -0.738,
+        -3
+      ],
+      "components": {
+        "bounds": [
+          0.026,
+          0.02,
+          20
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "cross-4",
+      "position": [
+        0,
+        -0.738,
+        -4
+      ],
+      "components": {
+        "bounds": [
+          20,
+          0.02,
+          0.026
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "pillar-3",
+      "position": [
+        -3,
+        -0.3,
+        -5
+      ],
+      "components": {
+        "bounds": [
+          0.9,
+          4,
+          0.6
+        ],
+        "color": [
+          55,
+          50,
+          101
+        ]
+      }
+    },
+    {
+      "id": "line-3",
+      "position": [
+        -3,
+        -0.738,
+        -3
+      ],
+      "components": {
+        "bounds": [
+          0.026,
+          0.02,
+          20
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "cross-3",
+      "position": [
+        0,
+        -0.738,
+        -3
+      ],
+      "components": {
+        "bounds": [
+          20,
+          0.02,
+          0.026
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "pillar-2",
+      "position": [
+        -2,
+        -0.3,
+        -5
+      ],
+      "components": {
+        "bounds": [
+          0.9,
+          2.5,
+          0.6
+        ],
+        "color": [
+          55,
+          50,
+          101
+        ]
+      }
+    },
+    {
+      "id": "line-2",
+      "position": [
+        -2,
+        -0.738,
+        -3
+      ],
+      "components": {
+        "bounds": [
+          0.026,
+          0.02,
+          20
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "cross-2",
+      "position": [
+        0,
+        -0.738,
+        -2
+      ],
+      "components": {
+        "bounds": [
+          20,
+          0.02,
+          0.026
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "pillar-1",
+      "position": [
+        -1,
+        -0.3,
+        -5
+      ],
+      "components": {
+        "bounds": [
+          0.9,
+          4,
+          0.6
+        ],
+        "color": [
+          55,
+          50,
+          101
+        ]
+      }
+    },
+    {
+      "id": "line-1",
+      "position": [
+        -1,
+        -0.738,
+        -3
+      ],
+      "components": {
+        "bounds": [
+          0.026,
+          0.02,
+          20
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "cross-1",
+      "position": [
+        0,
+        -0.738,
+        -1
+      ],
+      "components": {
+        "bounds": [
+          20,
+          0.02,
+          0.026
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "pillar0",
+      "position": [
+        0,
+        -0.3,
+        -5
+      ],
+      "components": {
+        "bounds": [
+          0.9,
+          2.5,
+          0.6
+        ],
+        "color": [
+          55,
+          50,
+          101
+        ]
+      }
+    },
+    {
+      "id": "line0",
+      "position": [
+        0,
+        -0.738,
+        -3
+      ],
+      "components": {
+        "bounds": [
+          0.026,
+          0.02,
+          20
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "cross0",
+      "position": [
+        0,
+        -0.738,
+        0
+      ],
+      "components": {
+        "bounds": [
+          20,
+          0.02,
+          0.026
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "pillar1",
+      "position": [
+        1,
+        -0.3,
+        -5
+      ],
+      "components": {
+        "bounds": [
+          0.9,
+          4,
+          0.6
+        ],
+        "color": [
+          55,
+          50,
+          101
+        ]
+      }
+    },
+    {
+      "id": "line1",
+      "position": [
+        1,
+        -0.738,
+        -3
+      ],
+      "components": {
+        "bounds": [
+          0.026,
+          0.02,
+          20
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "cross1",
+      "position": [
+        0,
+        -0.738,
+        1
+      ],
+      "components": {
+        "bounds": [
+          20,
+          0.02,
+          0.026
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "pillar2",
+      "position": [
+        2,
+        -0.3,
+        -5
+      ],
+      "components": {
+        "bounds": [
+          0.9,
+          2.5,
+          0.6
+        ],
+        "color": [
+          55,
+          50,
+          101
+        ]
+      }
+    },
+    {
+      "id": "line2",
+      "position": [
+        2,
+        -0.738,
+        -3
+      ],
+      "components": {
+        "bounds": [
+          0.026,
+          0.02,
+          20
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "cross2",
+      "position": [
+        0,
+        -0.738,
+        2
+      ],
+      "components": {
+        "bounds": [
+          20,
+          0.02,
+          0.026
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "pillar3",
+      "position": [
+        3,
+        -0.3,
+        -5
+      ],
+      "components": {
+        "bounds": [
+          0.9,
+          4,
+          0.6
+        ],
+        "color": [
+          55,
+          50,
+          101
+        ]
+      }
+    },
+    {
+      "id": "line3",
+      "position": [
+        3,
+        -0.738,
+        -3
+      ],
+      "components": {
+        "bounds": [
+          0.026,
+          0.02,
+          20
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "cross3",
+      "position": [
+        0,
+        -0.738,
+        3
+      ],
+      "components": {
+        "bounds": [
+          20,
+          0.02,
+          0.026
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "pillar4",
+      "position": [
+        4,
+        -0.3,
+        -5
+      ],
+      "components": {
+        "bounds": [
+          0.9,
+          2.5,
+          0.6
+        ],
+        "color": [
+          55,
+          50,
+          101
+        ]
+      }
+    },
+    {
+      "id": "line4",
+      "position": [
+        4,
+        -0.738,
+        -3
+      ],
+      "components": {
+        "bounds": [
+          0.026,
+          0.02,
+          20
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "cross4",
+      "position": [
+        0,
+        -0.738,
+        4
+      ],
+      "components": {
+        "bounds": [
+          20,
+          0.02,
+          0.026
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "pillar5",
+      "position": [
+        5,
+        -0.3,
+        -5
+      ],
+      "components": {
+        "bounds": [
+          0.9,
+          4,
+          0.6
+        ],
+        "color": [
+          55,
+          50,
+          101
+        ]
+      }
+    },
+    {
+      "id": "line5",
+      "position": [
+        5,
+        -0.738,
+        -3
+      ],
+      "components": {
+        "bounds": [
+          0.026,
+          0.02,
+          20
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "cross5",
+      "position": [
+        0,
+        -0.738,
+        5
+      ],
+      "components": {
+        "bounds": [
+          20,
+          0.02,
+          0.026
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "pillar6",
+      "position": [
+        6,
+        -0.3,
+        -5
+      ],
+      "components": {
+        "bounds": [
+          0.9,
+          2.5,
+          0.6
+        ],
+        "color": [
+          55,
+          50,
+          101
+        ]
+      }
+    },
+    {
+      "id": "line6",
+      "position": [
+        6,
+        -0.738,
+        -3
+      ],
+      "components": {
+        "bounds": [
+          0.026,
+          0.02,
+          20
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    },
+    {
+      "id": "cross6",
+      "position": [
+        0,
+        -0.738,
+        6
+      ],
+      "components": {
+        "bounds": [
+          20,
+          0.02,
+          0.026
+        ],
+        "color": [
+          174,
+          145,
+          241
+        ]
+      }
+    }
+  ]
+}

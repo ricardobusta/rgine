@@ -1,0 +1,8 @@
+<style>
+main{font:600 14px system-ui;color:#fff;background:linear-gradient(#10202a99,transparent 25%)}
+.controls{position:absolute;top:12px;left:12px;display:flex;gap:8px}
+.pulse{position:absolute;bottom:12px;left:12px;color:#c3f7bd}
+button{border:1px solid #b6d3b0;background:#182d32d9;color:inherit;border-radius:6px;padding:8px 12px;font:inherit;cursor:pointer}
+</style>
+<div class="controls"><button data-action="freeze">Freeze motion</button><button data-action="hide_row">Toggle first row</button><button data-action="Escape">Menu</button></div>
+<output class="pulse" data-presentation></output>

@@ -1,0 +1,25 @@
+<style>
+main{font:600 16px system-ui;color:#fff5d5;text-shadow:0 2px 4px #17202b;background:linear-gradient(#131f318c,transparent 24%,transparent 70%,#131f31bd)}
+.top{position:absolute;top:max(12px,env(safe-area-inset-top));left:3%;right:3%;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.panel,button{border:1px solid #f4d794;background:#172337df;color:inherit;border-radius:8px;padding:9px 13px;font:inherit}
+.panel{min-width:110px;text-align:center}.panel small{display:block;color:#f4d794;font-size:10px;text-transform:uppercase;letter-spacing:.16em}
+button{cursor:pointer;touch-action:manipulation}button:active{background:#6e5c3e}
+.hint{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#172337df;border-radius:8px;padding:9px 14px;font-size:14px}
+.cross{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:12px;height:12px;border:1px solid #fff5d5;border-radius:50%;opacity:.9}
+.modal{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;background:#172337f2;border:1px solid #f4d794;border-radius:12px;padding:22px;width:min(75vw,320px)}
+.modal h2{margin:0 0 8px;color:#f4d794}.mobile{display:none}.status{position:absolute;left:50%;top:64%;transform:translateX(-50%);white-space:nowrap}
+@media(pointer:coarse),(max-width:700px){.top{flex-wrap:wrap;justify-content:center}.hint{display:none}.mobile{display:flex;gap:8px;position:absolute;bottom:max(18px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%)}.mobile button{min-width:64px;min-height:54px}}
+</style>
+<div class="top">
+  <div class="panel"><small>Score</small><span data-bind="score"></span> / 5</div>
+  <div class="panel"><small>Best</small><span data-bind="bestScore"></span></div>
+  <button data-action="pause" data-visible="playing">Pause</button>
+  <button data-action="restart">Retry</button>
+  <button data-action="Escape">Menu</button>
+</div>
+<div class="cross" data-visible="playing"></div>
+<div class="hint" data-visible="playing">Mouse to aim · Space to fire · P to pause · R to retry</div>
+<div class="mobile" data-visible="playing"><button data-action="jump">Fire</button><button data-action="pause">Pause</button></div>
+<div class="modal" data-visible="paused"><h2>Paused</h2><p data-bind="status"></p><button data-action="pause">Resume</button><button data-action="restart">Retry</button></div>
+<div class="modal" data-visible="complete"><h2>Range clear</h2><p>Best score: <span data-bind="bestScore"></span></p><button data-action="restart">Play again</button></div>
+<p class="status" data-bind="status"></p>

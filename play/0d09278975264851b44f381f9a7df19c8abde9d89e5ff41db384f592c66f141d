@@ -1,0 +1,17 @@
+{
+  "version": 1, "id": "two-views-pixel", "script": "game/two-views/scripts/views.rhai", "atlas": "quest-art",
+  "required": ["ui-two-views-pixel"], "fixed_camera": true, "vertical_fov": 45,
+  "data": {"title":"Pixel-perfect sprites over a realistic view", "other":"two-views"},
+  "view_style": {"kind":"pixel", "width":256, "height":224, "lock":"expand"},
+  "cameras": [
+    {"id":"backdrop", "view_style":{"kind":"realistic"}},
+    {"id":"board", "main":true, "world":false}
+  ],
+  "sky": [[0.16,0.38,0.78],[0.75,0.86,0.95]],
+  "atmosphere": {"scattering":0.6, "clouds":0.5},
+  "lighting": {"ambient":[0.42,0.46,0.55], "sunlight":[0.75,0.68,0.55], "direction":[0.5,0.8,0.35],
+    "shadows":{"center":[0,0,0], "radius":8, "resolution":2048, "strength":0.8}},
+  "entities": [
+    {"id":"garden", "position":[0,0,0], "components":{"asset":"garden"}}
+  ]
+}

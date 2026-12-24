@@ -1,0 +1,29 @@
+<style>
+main{color:#fff6ce;text-shadow:1px 2px #1e1731;font:bold 16px monospace}
+.top{position:absolute;top:max(8px,env(safe-area-inset-top));left:2%;right:2%;display:flex;justify-content:space-between;align-items:center;gap:4px}
+button{color:inherit;font:inherit;cursor:pointer}
+.ui,.score,.info,.win{border:2px solid #ffe6a6;background:#24203cf2;box-shadow:0 3px #191833;border-radius:6px;padding:9px 13px}
+.ui:hover{background:#543b72}
+.info{text-align:center}.info small{font:600 13px system-ui;display:block;color:#edc796}
+.score:empty{display:none}
+.score{position:absolute;top:82px;right:2%;color:#fff6bc}
+.hint{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:#1f1736df;font-size:14px;text-align:center;padding:7px 13px;border-radius:5px;white-space:nowrap}
+.win{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;width:min(76vw,275px);padding:24px}
+.win h2{margin:0 0 20px;color:#ffd574}
+.cross{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:28px}
+.touch,.touch-help{display:none}
+@media(max-aspect-ratio:3/5){.touch-help{display:block;text-align:center;position:absolute;bottom:24%;width:100%;font-size:14px}}
+@media(pointer:coarse),(max-width:700px){
+.touch{display:block}.hint{display:none}.ui,.score,.info{padding:6px;font-size:13px}.info small{font-size:11px}
+}
+@media(max-height:490px){.info small,.hint{display:none}.ui,.info,.score{font-size:12px;padding:4px}.score{top:42px}}
+</style>
+<div class="top"><button class="ui" data-action="Escape">‹ Arcade</button><div class="info"><span data-bind="title"></span><small data-bind="goal"></small></div><button class="ui" data-action="restart">Retry</button></div>
+<div class="score" data-bind="counter"></div>
+<div data-visible="playing">
+<div class="hint">WASD / Arrows · Space &nbsp; <span data-bind="help"></span></div>
+<div class="touch-help" data-bind="help"></div>
+<div class="cross" data-look="jump" data-visible="aim">+</div>
+<div class="touch"><div data-stick="move" aria-label="Move"></div><button data-visible="press" data-button="press" data-action="jump">A</button><button data-visible="drive" data-button="hold" data-action="jump">Gas</button></div>
+</div>
+<div class="win" data-visible="done"><h2 data-bind="result"></h2><button class="ui" data-action="restart">Retry</button> <button class="ui" data-action="Escape">Arcade</button></div>

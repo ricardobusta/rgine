@@ -1,0 +1,9 @@
+<style>
+main{color:#fff;font:600 15px/1.4 system-ui;text-shadow:0 1px 3px #000}
+.bar{position:absolute;left:16px;bottom:16px;right:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+button{pointer-events:auto;color:#fff;background:#1b2c40e6;border:1px solid #9fc0d6;border-radius:6px;padding:9px 14px;font:inherit;cursor:pointer}
+.touch{display:none}
+@media(pointer:coarse){.touch{display:block}}
+</style>
+<div class="bar"><button data-action="Escape">‹ Menu</button><button data-action="jump">Switch view · Space</button><span data-bind="title"></span></div>
+<div class="touch"><div data-stick="move" aria-label="Move"></div></div>

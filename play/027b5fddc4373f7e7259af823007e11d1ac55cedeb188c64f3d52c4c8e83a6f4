@@ -1,0 +1,6 @@
+{
+  "id": "menu",
+  "version": 1,
+  "script": "game/menu/scripts/menu.rhai",
+  "fixed_camera": true
+}

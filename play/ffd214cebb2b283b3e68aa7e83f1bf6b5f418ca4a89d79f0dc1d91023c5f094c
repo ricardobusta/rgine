@@ -1,0 +1,88 @@
+// Smooth value noise in the plane of the cloud layer.
+fn cloud_hash(p: vec2<f32>) -> f32 {
+    let q = fract(p.xyx * vec3<f32>(.1031, .1030, .0973));
+    let h = q + dot(q, q.yzx + 33.33);
+    return fract((h.x + h.y) * h.z);
+}
+
+fn cloud_noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3. - 2. * f);
+    return mix(mix(cloud_hash(i), cloud_hash(i + vec2<f32>(1.,0.)), u.x),
+               mix(cloud_hash(i + vec2<f32>(0.,1.)), cloud_hash(i + 1.), u.x), u.y);
+}
+
+fn cloud_density(p: vec2<f32>) -> f32 {
+    var uv = p;
+    var density = 0.;
+    var weight = .52;
+    for (var i = 0; i < 5; i++) {
+        density += weight * cloud_noise(uv);
+        uv = vec2<f32>(1.62*uv.x - 1.26*uv.y, 1.26*uv.x + 1.62*uv.y) + 7.11;
+        weight *= .5;
+    }
+    return density;
+}
+
+// Alpha lanes carry scattering strength and cloud coverage respectively.
+fn sky_radiance(ray: vec3<f32>, top: vec4<f32>, horizon: vec4<f32>,
+                sun: vec3<f32>, direction: vec3<f32>, seconds: f32) -> vec3<f32> {
+    let height = clamp(ray.y, 0., 1.);
+    let mu = clamp(dot(ray, direction), -1., 1.);
+    let facing = max(0., mu);
+    let fade = 1. - exp(-3.6 * height);
+    var sky_color = mix(horizon.rgb, top.rgb, fade);
+    if top.a > 0. {
+        // Approximate single scattering in a plane-parallel atmosphere.
+        let air_mass = 1. / (height + .06);
+        let transmission = exp(-air_mass * vec3<f32>(.065, .14, .31));
+        let rayleigh = .75 * (1. + mu * mu);
+        let g = .76;
+        let mie = (1. - g*g) / pow(1. + g*g - 2.*g*mu, 1.5);
+        let daylight = sun * (.55 * rayleigh * (1. - transmission) + .018 * mie);
+        let scattered = top.rgb * transmission + daylight;
+        sky_color = mix(sky_color, scattered, top.a * smoothstep(0., .26, height));
+    }
+    sky_color += sun * (.28 * pow(facing, 24.) + .86 * smoothstep(.99978, .9999, facing));
+    if horizon.a > 0. && height > .05 {
+        let uv = ray.xz * (1.85 / height) + vec2<f32>(seconds * .019, 5.3);
+        let density = cloud_density(uv);
+        let edge = .79 - .55 * horizon.a;
+        let coverage = smoothstep(edge - .055, edge + .12, density) * smoothstep(.05,.28,height);
+        let light = clamp(.64 + 2.2 * (density - cloud_noise(uv + .16 * direction.xz)), .12, 1.);
+        let clouds = mix(horizon.rgb * .61 + top.rgb * .25, vec3<f32>(.64) + .46*sun, light);
+        sky_color = mix(sky_color, clouds, coverage * .91);
+    }
+    return sky_color;
+}
+@group(0) @binding(0) var<uniform> scene: array<vec4<f32>, 12>;
+
+struct SkyPoint {
+    @builtin(position) position: vec4<f32>,
+    @location(0) ray: vec3<f32>,
+};
+
+@vertex fn vertex(@builtin(vertex_index) i: u32) -> SkyPoint {
+    var points = array<vec2<f32>,3>(vec2<f32>(-1.,-1.),vec2<f32>(3.,-1.),vec2<f32>(-1.,3.));
+    let p = points[i];
+    let right = vec3<f32>(scene[0].x, scene[1].x, scene[2].x);
+    let up = vec3<f32>(scene[0].y, scene[1].y, scene[2].y);
+    let forward = vec3<f32>(scene[0].w, scene[1].w, scene[2].w);
+    let ray = forward + right * p.x / dot(right,right) + up * p.y / dot(up,up);
+    return SkyPoint(vec4<f32>(p, .999, 1.), ray);
+}
+
+fn sky(input: SkyPoint) -> vec3<f32> {
+    return sky_radiance(normalize(input.ray), scene[8], scene[9],
+                        scene[6].rgb, scene[7].xyz, scene[10].z);
+}
+
+@fragment fn fragment(input: SkyPoint) -> @location(0) vec4<f32> {
+    return vec4<f32>(sky(input),1.);
+}
+
+@fragment fn encode_srgb(input: SkyPoint) -> @location(0) vec4<f32> {
+    let c = sky(input);
+    return vec4<f32>(select(12.92*c,1.055*pow(c,vec3<f32>(1./2.4))-0.055,c>vec3<f32>(0.0031308)),1.);
+}
