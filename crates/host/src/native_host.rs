@@ -4,19 +4,21 @@
 pub use crate::platform::Display;
 use crate::{
     native_audio::{self, AudioSink},
-    native_checkpoint::NativeCheckpoint,
+    native_checkpoint::{NativeCheckpoint, open_saves},
     native_controls::NativeControls,
-    platform::{SharedStorage, Touch},
-    ui_html::{HudDocument, HudStateCheck, OPEN_CONTROLS},
-    ui_layout::{HudLayout, HudPointerRouter},
+    platform::{SaveSlots, SharedStorage, Touch},
+    ui_html::{HudDocument, HudSource, HudStateCheck, OPEN_CONTROLS},
+    ui_layout::{HudControl, HudHeld, HudLayout, HudPointerRouter},
+    ui_shape::FontSet,
 };
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use rgine_runtime::{
     BuildMode, BundlePlayer, Defect, GpuWork, Input, Level, Lifecycle, Pointer, PointerPhase, Pool,
     Session, Viewport,
 };
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
+    sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -28,6 +30,10 @@ const MAX_QUEUED_POINTERS: usize = 64;
 
 pub const SILENT: &str = "Sound is unavailable";
 const UNSAVED: &str = "New progress will not be saved";
+
+/// The record of the selected language, as in the web player.
+const LOCALE_SLOT: &str = "locale";
+const LOCALE_VERSION: u32 = 2;
 
 /// The pointer ID of the mouse. Touches use the ones after it.
 pub const MOUSE: u32 = 1;
@@ -48,6 +54,16 @@ pub struct NativeHost {
     hud_scene: Option<String>,
     hud: Option<HudDocument>,
     hud_router: HudPointerRouter,
+    fonts: Option<Arc<FontSet>>,
+    /// Fingers that look around on the scene, with their last place.
+    drags: BTreeMap<u32, [f32; 2]>,
+    /// The HUD shows a `data-look` element.
+    aiming: bool,
+    /// A language the game has not seen yet.
+    locale: Option<String>,
+    /// That language comes from the saves, so nothing shows in another first.
+    restoring_locale: bool,
+    locale_saves: Option<Box<dyn SaveSlots>>,
     pointers: VecDeque<Pointer>,
     held: BTreeSet<u32>,
     touches: BTreeMap<u64, u32>,
@@ -57,6 +73,7 @@ pub struct NativeHost {
     capture: Option<bool>,
     /// Whether the HUD showed an element that needs the cursor.
     frees_mouse: bool,
+    captured: bool,
     active: bool,
     // The change the game has not seen yet. Opposite changes cancel out.
     lifecycle: Option<Lifecycle>,
@@ -85,6 +102,12 @@ impl NativeHost {
             hud_scene: None,
             hud: None,
             hud_router: HudPointerRouter::default(),
+            fonts: None,
+            drags: BTreeMap::new(),
+            aiming: false,
+            locale: None,
+            restoring_locale: false,
+            locale_saves: None,
             pointers: VecDeque::new(),
             held: BTreeSet::new(),
             touches: BTreeMap::new(),
@@ -93,6 +116,7 @@ impl NativeHost {
             dropped_pointers: false,
             capture: None,
             frees_mouse: false,
+            captured: false,
             active: true,
             lifecycle: None,
         }
@@ -199,6 +223,7 @@ impl NativeHost {
             && self.checkpoint_opened
             && self.saved.is_none()
             && !self.restoring
+            && !self.restoring_locale
     }
 
     fn input(&mut self, display: Display) -> Result<Input> {
@@ -206,9 +231,30 @@ impl NativeHost {
             return Ok(Input::default());
         };
         let mut pointers = Vec::new();
+        let mut held = HudHeld::default();
+        let mut boost = false;
         // A suspended game sees no input. Keep releases until it resumes.
-        if !game.frame.suspended && !self.pointers.is_empty() {
-            let layout = self.hud_layout(display)?;
+        if !game.frame.suspended {
+            let mapped = self.hud.as_ref().is_some_and(HudDocument::steers);
+            let mut layout = if mapped || !self.pointers.is_empty() || self.hud_router.holds() {
+                self.hud_layout(display)?
+            } else {
+                None
+            };
+            let control = |layout: &Option<HudLayout>, wanted: &dyn Fn(&HudControl) -> bool| {
+                let nodes = layout.iter().flat_map(|layout| &layout.nodes);
+                let mut controls = nodes.filter_map(|node| Some((node, node.control.as_ref()?)));
+                controls
+                    .find(|(_, control)| wanted(control))
+                    .map(|(node, control)| (node.action.clone(), control.clone()))
+            };
+            let aim = control(&layout, &|control| matches!(control, HudControl::Aim(_)));
+            let aim = match aim {
+                Some((_, HudControl::Aim(action))) => Some(action),
+                _ => None,
+            };
+            self.aiming = aim.is_some();
+            let pads = self.hud.as_ref().is_some_and(|hud| hud.uses("data-move"));
             while let Some(pointer) = self.pointers.pop_front() {
                 if self.controls.is_open() {
                     self.controls.pointer(display, &pointer);
@@ -218,19 +264,62 @@ impl NativeHost {
                     }
                     continue;
                 }
-                let routed = self.hud_router.route(layout.as_ref(), pointer);
-                if pointer.id == MOUSE
-                    && (routed.capture || routed.pointer.is_some() && self.looks_on(pointer))
-                {
+                let mouse = pointer.id == MOUSE;
+                // A captured mouse has no place on the screen.
+                let shown = layout.as_ref().filter(|_| !(mouse && self.captured));
+                let routed = self.hud_router.route(shown, pointer);
+                if let Some(tag) = routed.locale {
+                    self.select_locale(tag);
+                }
+                if mouse && (routed.capture || routed.pointer.is_some() && self.looks_on(pointer)) {
                     self.capture = Some(true);
                 }
                 match routed.action.as_deref() {
-                    Some(OPEN_CONTROLS) => self.show_controls(true),
+                    Some(OPEN_CONTROLS) => {
+                        self.show_controls(true);
+                        layout = None;
+                    }
                     Some(action) => self.controls.action(action),
                     None => {}
                 }
-                pointers.extend(routed.pointer);
+                let Some(pointer) = routed.pointer else {
+                    continue;
+                };
+                if !mouse && (pads || aim.is_some()) {
+                    held.look = add(held.look, self.drag(pointer, display.hud_scale));
+                    continue;
+                }
+                if matches!(pointer.phase, PointerPhase::Down) {
+                    match &aim {
+                        Some(action) if self.captured => self.controls.action(action),
+                        // The first click only takes the mouse.
+                        Some(_) => continue,
+                        None if !mouse => self.controls.action("interact"),
+                        None => {}
+                    }
+                }
+                pointers.push(pointer);
             }
+            let sampled = self.hud_router.sample(layout.as_ref());
+            for action in &sampled.actions {
+                self.controls.action(action);
+            }
+            held.movement = sampled.movement;
+            held.look = add(held.look, sampled.look);
+            boost = control(&layout, &|control| matches!(control, HudControl::Hold))
+                .is_some_and(|(action, _)| action.as_deref() == Some("jump"));
+        }
+        let mut controls = self.controls.take(held.movement, held.look);
+        // The web player's rules for a held jump key and for aiming with keys.
+        if boost
+            && controls.held.iter().any(|action| action == "jump")
+            && !controls.actions.iter().any(|action| action == "jump")
+        {
+            controls.actions.push("jump".into());
+        }
+        if self.aiming {
+            let turn = controls.movement.map(|axis| axis * AIM_SPEED);
+            controls.look = add(controls.look, turn);
         }
         Ok(Input {
             saved: self.saved.take(),
@@ -238,21 +327,104 @@ impl NativeHost {
             viewport: Some(display.viewport),
             touch: self.touch,
             calendar: calendar(),
-            ..self.controls.take()
+            locale: self.locale.take(),
+            ..controls
         })
+    }
+
+    /// Degrees that a finger on the scene turned the view, as on the web.
+    fn drag(&mut self, pointer: Pointer, scale: f32) -> [f32; 2] {
+        let place = [pointer.x, pointer.y];
+        match pointer.phase {
+            PointerPhase::Down => {
+                self.drags.insert(pointer.id, place);
+            }
+            PointerPhase::Move => {
+                if let Some(last) = self.drags.get_mut(&pointer.id) {
+                    let [x, y] = std::mem::replace(last, place);
+                    return [place[0] - x, y - place[1]].map(|way| way / scale * DRAG_LOOK);
+                }
+            }
+            PointerPhase::Up | PointerPhase::Cancel => {
+                self.drags.remove(&pointer.id);
+            }
+        }
+        [0.; 2]
+    }
+
+    /// Show the game in another language from the next tick on.
+    fn select_locale(&mut self, tag: String) {
+        let Some(game) = self.game.session() else {
+            return;
+        };
+        let localization = game.project.manifest.localization.as_ref();
+        if !localization.is_some_and(|localization| localization.locales.contains_key(&tag)) {
+            return;
+        }
+        if let Some(saves) = &mut self.locale_saves {
+            let record = serde_json::json!({"tag": tag});
+            if let Err(error) = saves.replace(LOCALE_SLOT, LOCALE_VERSION, &record) {
+                let error = error.context("the language could not be saved");
+                self.game
+                    .write_log(Level::Warning, "saves", &format!("{error:#}"));
+            }
+        }
+        self.locale = Some(tag);
+    }
+
+    /// The language that the player chose in an earlier run.
+    fn restore_locale(&mut self) -> Result<()> {
+        let Some(game) = self.game.session() else {
+            return Ok(());
+        };
+        let manifest = &game.project.manifest;
+        let Some(localization) = &manifest.localization else {
+            return Ok(());
+        };
+        self.locale_saves = open_saves(&*self.storage, manifest.save_id.as_deref())?;
+        let saves = self.locale_saves.as_ref();
+        let Some((version, record)) = saves.map(|s| s.load(LOCALE_SLOT)).transpose()?.flatten()
+        else {
+            return Ok(());
+        };
+        ensure!(
+            version == LOCALE_VERSION,
+            "unsupported language record version {version}"
+        );
+        // An update of the game can remove a language.
+        let tag = record["tag"].as_str().unwrap_or_default();
+        if tag != game.frame.locale && localization.locales.contains_key(tag) {
+            self.locale = Some(tag.to_owned());
+            self.restoring_locale = true;
+        }
+        Ok(())
     }
 
     /// Whether a mouse press on the scene starts looking around, as in the
     /// browser. A menu with a capture button waits for that button.
     fn looks_on(&self, pointer: Pointer) -> bool {
         matches!(pointer.phase, PointerPhase::Down)
+            && !self.captured
             && self.session().is_some_and(|game| {
                 let values = game.hud_values();
                 let hud = self.hud.as_ref();
                 let actions = &game.project.manifest.actions;
                 !hud.is_some_and(|hud| hud.captures(values))
-                    && actions.iter().any(|action| action == "interact")
+                    && (self.aiming || actions.iter().any(|action| action == "interact"))
             })
+    }
+
+    /// Tell the host whether the window holds the mouse.
+    pub fn set_captured(&mut self, captured: bool) {
+        self.captured = captured;
+    }
+
+    /// A mouse button, with the browser's number. Returns whether a control or
+    /// the menu uses it.
+    pub fn mouse(&mut self, button: u8, down: bool) -> bool {
+        // An aim has its own action for the first button.
+        let aimed = button == 0 && down && self.aiming && !self.controls.is_open();
+        !aimed && self.controls.mouse(button, down)
     }
 
     /// The mouse capture the game asked for since the last call.
@@ -287,12 +459,21 @@ impl NativeHost {
         };
         if self.hud_scene.as_deref() != Some(game.frame.scene.as_str()) {
             self.hud_router.clear();
+            self.drags.clear();
+            if self.fonts.is_none() {
+                self.fonts = Some(FontSet::of_project(&game.project)?);
+            }
+            let fonts = self.fonts.clone();
             let id = format!("ui-{}", game.frame.scene);
             self.hud = game
                 .assets
                 .payload(&id)
                 .map(|bytes| HudDocument::parse(bytes, &game.project.manifest.actions))
-                .transpose()?;
+                .transpose()?
+                .map(|hud| match fonts {
+                    Some(fonts) => hud.with_fonts(fonts),
+                    None => hud,
+                });
             self.hud_scene = Some(game.frame.scene.clone());
             self.frees_mouse = false;
         }
@@ -325,11 +506,19 @@ impl NativeHost {
                 .and_then(NativeCheckpoint::take_loaded);
             self.restoring = self.saved.is_some();
             self.checkpoint_opened = true;
+            if let Err(error) = self.restore_locale() {
+                let error = error.context("the saved language could not be loaded");
+                self.game
+                    .write_log(Level::Warning, "saves", &format!("{error:#}"));
+            }
         }
         if advanced && self.restoring && self.saved.is_none() {
             self.restoring = false;
         }
-        if self.restoring {
+        if advanced && self.locale.is_none() {
+            self.restoring_locale = false;
+        }
+        if self.restoring || self.restoring_locale {
             return Ok(false);
         }
         if advanced {
@@ -437,15 +626,16 @@ impl NativeHost {
         let (Some(hud), Some(game)) = (&self.hud, self.game.session()) else {
             return Ok(None);
         };
-        hud.layout_localized(
-            display.viewport,
-            display.hud_scale,
-            game.hud_values(),
-            game.project.manifest.localization.as_ref(),
-            Some(&game.frame.locale),
-            self.controls.mapper(),
-        )
-        .map(Some)
+        let contacts = self.hud_router.contacts(display.hud_scale);
+        let source = HudSource {
+            state: game.hud_values(),
+            localization: game.project.manifest.localization.as_ref(),
+            selected: Some(game.frame.locale.as_str()).filter(|tag| !tag.is_empty()),
+            inputs: self.controls.mapper(),
+            contacts: Some(&contacts),
+        };
+        hud.layout_native(display.viewport, display.hud_scale, source)
+            .map(Some)
     }
 
     /// The HUD to draw, with the controls menu when it is open.
@@ -497,6 +687,7 @@ impl NativeHost {
     fn cancel_pointers(&mut self) {
         self.pointers.clear();
         self.hud_router.clear();
+        self.drags.clear();
         self.touches.clear();
         for id in std::mem::take(&mut self.held) {
             self.pointers.push_back(Pointer {
@@ -507,6 +698,15 @@ impl NativeHost {
             });
         }
     }
+}
+
+/// Degrees for each authored pixel that a finger drags over the scene.
+const DRAG_LOOK: f32 = 0.25;
+/// Degrees that a movement key turns an aim in one tick.
+const AIM_SPEED: f32 = 1.5;
+
+fn add(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
+    [a[0] + b[0], a[1] + b[1]]
 }
 
 fn calendar() -> Option<i64> {
@@ -701,6 +901,167 @@ path = "play.html"
         assert_eq!(asked(MOUSE, 200., None)?, Some(true));
         assert_eq!(asked(MOUSE + 1, 200., Some("menu"))?, Some(false));
         assert_eq!(asked(MOUSE + 1, 10., None)?, None);
+        Ok(())
+    }
+
+    const PADS: &str = "<style>
+button,div{position:absolute;width:100px;height:100px;top:0}
+</style><button data-locale='pt' style='left:0'>PT</button>\
+<button data-button='hold' data-action='jump' style='left:100px'>Jump</button>\
+<div data-stick='move' style='left:200px'></div>\
+<button data-move='KeyD' data-visible='pads' style='left:0;top:100px;height:40px'>R</button>";
+
+    /// A game that shows what it received, with the HUD.
+    fn pads(data: &std::path::Path, hud: &str) -> Result<NativeHost> {
+        let mut files = room(
+            r#"fn update(state, event) {
+    if event.phase == "enter" { state = #{jumps:0, interacts:0}; }
+    if "jump" in event.input.actions { state.jumps += 1; }
+    if "interact" in event.input.actions { state.interacts += 1; }
+    state.movement = event.input.movement;
+    state.look = event.input.look;
+    state.pointers = event.input.pointers.len();
+    state.pads = state.jumps < 100;
+    #{state:state}
+}"#,
+        );
+        files.insert(
+            "game.toml",
+            r#"version = 1
+name = "Pads"
+description = "Touch controls"
+entry = "room"
+save_id = "rgine.pads"
+actions = ["jump", "interact"]
+[localization]
+default = "en"
+fallback = "en"
+[localization.locales.en]
+direction = "ltr"
+messages = {}
+[localization.locales.pt]
+direction = "ltr"
+messages = {}
+[scenes]
+room = "room.json"
+[assets.ui-room]
+path = "room.html"
+"#,
+        );
+        files.insert("room.html", hud);
+        host_from(data, BuildMode::Development, files)
+    }
+
+    /// Load the game up to its first frame.
+    fn start(host: &mut NativeHost) -> Result<()> {
+        for _ in 0..1000 {
+            let now = host.next_tick();
+            if advance(host, now)? {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        anyhow::bail!("the game did not start")
+    }
+
+    fn locale(host: &NativeHost) -> &str {
+        host.session().map_or("", |game| &game.frame.locale)
+    }
+
+    fn touch(host: &mut NativeHost, id: u64, phase: PointerPhase, x: f32, y: f32) -> Result<()> {
+        host.queue_touch(Touch { id, phase, x, y });
+        let now = host.next_tick();
+        advance(host, now)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_language_button_changes_the_game_and_the_next_run() -> Result<()> {
+        use PointerPhase::{Down, Up};
+        let data = tempfile::tempdir()?;
+        let mut first = pads(data.path(), PADS)?;
+        start(&mut first)?;
+        assert_eq!(locale(&first), "en");
+        touch(&mut first, 1, Down, 50., 50.)?;
+        assert_eq!(locale(&first), "en");
+        touch(&mut first, 1, Up, 50., 50.)?;
+        assert_eq!(locale(&first), "pt");
+        drop(first);
+
+        let mut next = pads(data.path(), PADS)?;
+        start(&mut next)?;
+        // Nothing shows in the other language first.
+        assert_eq!(locale(&next), "pt");
+        Ok(())
+    }
+
+    #[test]
+    fn sticks_and_held_buttons_act_in_every_tick() -> Result<()> {
+        use PointerPhase::{Down, Move, Up};
+        let data = tempfile::tempdir()?;
+        let mut host = pads(data.path(), PADS)?;
+        start(&mut host)?;
+        let number = |host: &NativeHost, key: &str, axis: usize| {
+            state(host, key)[axis].as_f64().unwrap() as f32
+        };
+        // One finger holds the button while another moves the stick.
+        touch(&mut host, 1, Down, 150., 50.)?;
+        touch(&mut host, 2, Down, 250., 50.)?;
+        touch(&mut host, 2, Move, 250., 0.)?;
+        assert_eq!(state(&host, "jumps"), 3);
+        assert_eq!(number(&host, "movement", 0), 0.);
+        assert_eq!(number(&host, "movement", 1), 1.);
+        // Both leave their controls and still hold them.
+        touch(&mut host, 1, Move, 10., 170.)?;
+        touch(&mut host, 2, Move, 319., 50.)?;
+        assert_eq!(state(&host, "jumps"), 5);
+        assert_eq!(number(&host, "movement", 0), 1.);
+        assert_eq!(state(&host, "pointers"), 0);
+        touch(&mut host, 1, Up, 10., 170.)?;
+        touch(&mut host, 2, Up, 319., 50.)?;
+        assert_eq!(state(&host, "jumps"), 5);
+        assert_eq!(number(&host, "movement", 0), 0.);
+        // A direction pad moves, and a finger on the scene looks around.
+        touch(&mut host, 1, Down, 50., 120.)?;
+        assert_eq!(number(&host, "movement", 0), 1.);
+        touch(&mut host, 2, Down, 200., 150.)?;
+        touch(&mut host, 2, Move, 220., 140.)?;
+        assert_eq!(number(&host, "look", 0), 5.);
+        assert_eq!(number(&host, "look", 1), 2.5);
+        assert_eq!(state(&host, "interacts"), 0);
+        // Losing the window releases everything.
+        host.suspend(None::<&mut AudioMixer>)?;
+        host.resume();
+        let now = host.next_tick();
+        advance(&mut host, now)?;
+        assert_eq!(number(&host, "movement", 0), 0.);
+        Ok(())
+    }
+
+    #[test]
+    fn an_aim_acts_only_while_the_mouse_is_captured() -> Result<()> {
+        let data = tempfile::tempdir()?;
+        let mut host = pads(data.path(), "<div data-look='jump'></div>")?;
+        start(&mut host)?;
+        let click = |host: &mut NativeHost, captured| -> Result<Option<bool>> {
+            host.set_captured(captured);
+            for phase in [PointerPhase::Down, PointerPhase::Up] {
+                host.mouse(0, matches!(phase, PointerPhase::Down));
+                host.queue_pointer(Pointer {
+                    id: MOUSE,
+                    phase,
+                    x: 200.,
+                    y: 100.,
+                });
+            }
+            let now = host.next_tick();
+            advance(host, now)?;
+            Ok(host.take_capture())
+        };
+        assert_eq!(click(&mut host, false)?, Some(true));
+        assert_eq!(state(&host, "jumps"), 0);
+        assert_eq!(click(&mut host, true)?, None);
+        assert_eq!(state(&host, "jumps"), 1);
         Ok(())
     }
 

@@ -321,7 +321,7 @@ fn main() -> Result<()> {
             let project = game.project;
             rgine_render::ui_html::check_project(&project)?;
             let mut warnings = workspace.version_control_warnings(&project);
-            warnings.extend(rgine_render::ui_html::css_warnings(&project)?);
+            warnings.extend(rgine_render::ui_html::native_warnings(&project)?);
             json!({"name":project.manifest.name,"revision":project.revision,
                 "scenes":project.scenes.len(),"scenarios":project.tests.keys().collect::<Vec<_>>(),
                 "warnings":warnings,

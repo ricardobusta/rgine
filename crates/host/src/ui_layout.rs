@@ -149,6 +149,59 @@ impl HudRect {
     }
 }
 
+/// What an element does besides its action.
+#[derive(Clone, Debug, PartialEq)]
+pub enum HudControl {
+    /// A round pad for moving or looking around.
+    Stick {
+        look: bool,
+        /// Part of the way to the rim that has no effect.
+        deadzone: f32,
+    },
+    /// Repeats its action every tick while it is held.
+    Hold,
+    /// Moves right and forward by these amounts while it is held.
+    Move([f32; 2]),
+    /// Selects a language.
+    Locale(String),
+    /// While it shows, a drag on the scene looks around and a click does this
+    /// action. The element itself takes no input.
+    Aim(String),
+}
+
+impl HudControl {
+    pub fn read(attributes: &BTreeMap<String, String>) -> Option<Self> {
+        let attribute = |name: &str| attributes.get(name).map(String::as_str);
+        if let Some(tag) = attribute("data-locale") {
+            return Some(Self::Locale(tag.to_owned()));
+        }
+        if let Some(kind) = attribute("data-stick") {
+            return Some(Self::Stick {
+                look: kind == "look",
+                deadzone: attribute("data-deadzone")
+                    .map_or(Some(0.14), |zone| zone.trim().parse().ok())?,
+            });
+        }
+        if attribute("data-button") == Some("hold") {
+            return Some(Self::Hold);
+        }
+        if let Some(key) = attribute("data-move") {
+            return Some(Self::Move(match key {
+                "KeyD" | "ArrowRight" => [1., 0.],
+                "KeyA" | "ArrowLeft" => [-1., 0.],
+                "KeyW" | "ArrowUp" => [0., 1.],
+                "KeyS" | "ArrowDown" => [0., -1.],
+                _ => return None,
+            }));
+        }
+        attribute("data-look").map(|action| Self::Aim(action.to_owned()))
+    }
+
+    fn takes_pointers(&self) -> bool {
+        !matches!(self, Self::Aim(_))
+    }
+}
+
 /// Colours for consecutive character counts of a text.
 pub type Runs = Vec<(usize, [f32; 4])>;
 
@@ -160,6 +213,7 @@ pub struct PlacedHudNode {
     pub capture: bool,
     /// Activates on contact.
     pub press: bool,
+    pub control: Option<HudControl>,
     pub background: Option<[f32; 4]>,
     pub color: Option<[f32; 4]>,
     pub font_size: Option<f32>,
@@ -182,6 +236,11 @@ pub struct HudLayout {
     /// only receive input.
     #[cfg(not(target_arch = "wasm32"))]
     pub paint: std::sync::Arc<Vec<crate::ui_flow::Paint>>,
+    /// Fonts for the text of the nodes, if the bundled ones are not enough.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fonts: Option<std::sync::Arc<crate::ui_shape::FontSet>>,
+    /// The language of the nodes runs from right to left.
+    pub rtl: bool,
 }
 
 impl PlacedHudNode {
@@ -193,6 +252,7 @@ impl PlacedHudNode {
             action: None,
             capture: false,
             press: false,
+            control: None,
             background: None,
             color: None,
             font_size: None,
@@ -231,6 +291,34 @@ impl HudLayout {
 #[derive(Default)]
 pub struct HudPointerRouter {
     pressed: BTreeMap<u32, String>,
+    contacts: BTreeMap<u32, Contact>,
+}
+
+/// A pointer that holds a control.
+struct Contact {
+    node: String,
+    control: HudControl,
+    /// Direction and strength of a stick, with forward up.
+    value: [f32; 2],
+    /// Physical pixels from the middle of a stick to its knob.
+    knob: [f32; 2],
+}
+
+impl Contact {
+    fn drag(&mut self, rect: HudRect, pointer: Pointer) {
+        let HudControl::Stick { deadzone, .. } = self.control else {
+            return;
+        };
+        let radius = (rect.width.min(rect.height) * 0.32).max(1.);
+        let x = (pointer.x - rect.x - rect.width / 2.) / radius;
+        let y = (pointer.y - rect.y - rect.height / 2.) / radius;
+        let distance = x.hypot(y);
+        let length = distance.min(1.);
+        let unit = [x, y].map(|axis| if distance == 0. { 0. } else { axis / distance });
+        let power = (length - deadzone).max(0.) / (1. - deadzone);
+        self.value = [unit[0] * power, -unit[1] * power];
+        self.knob = unit.map(|axis| axis * length * radius);
+    }
 }
 
 pub struct HudPointerRoute {
@@ -238,30 +326,119 @@ pub struct HudPointerRoute {
     /// The activated button also captures the mouse.
     pub capture: bool,
     pub action: Option<String>,
+    /// The language of the activated button.
+    pub locale: Option<String>,
+}
+
+/// What the held controls do in one tick.
+#[derive(Debug, Default, PartialEq)]
+pub struct HudHeld {
+    pub movement: [f32; 2],
+    /// Degrees to the right and up.
+    pub look: [f32; 2],
+    pub actions: Vec<String>,
 }
 
 impl HudPointerRouter {
     pub fn clear(&mut self) {
         self.pressed.clear();
+        self.contacts.clear();
+    }
+
+    /// Whether any control is held.
+    pub fn holds(&self) -> bool {
+        !self.contacts.is_empty()
+    }
+
+    /// The held controls by node, with the offset of a stick's knob in
+    /// authored pixels.
+    pub fn contacts(&self, scale: f32) -> BTreeMap<String, [f32; 2]> {
+        self.contacts
+            .values()
+            .filter(|contact| !matches!(contact.control, HudControl::Move(_)))
+            .map(|contact| (contact.node.clone(), contact.knob.map(|axis| axis / scale)))
+            .collect()
+    }
+
+    /// Read the held controls. One that no longer shows is released.
+    pub fn sample(&mut self, layout: Option<&HudLayout>) -> HudHeld {
+        let mut held = HudHeld::default();
+        let mut pressed = [[false; 2]; 2];
+        self.contacts.retain(|_, contact| {
+            let node = layout.and_then(|layout| {
+                let mut nodes = layout.nodes.iter();
+                nodes.find(|node| node.id == contact.node)
+            });
+            let Some(node) = node else { return false };
+            let [x, y] = contact.value;
+            match &contact.control {
+                HudControl::Stick { look: false, .. } => {
+                    held.movement[0] = (held.movement[0] + x).clamp(-1., 1.);
+                    held.movement[1] = (held.movement[1] + y).clamp(-1., 1.);
+                }
+                HudControl::Stick { look: true, .. } => {
+                    held.look[0] += x * STICK_LOOK;
+                    held.look[1] += y * STICK_LOOK;
+                }
+                HudControl::Hold => held.actions.extend(node.action.clone()),
+                HudControl::Move(way) => {
+                    for (axis, sides) in pressed.iter_mut().enumerate() {
+                        sides[0] |= way[axis] < 0.;
+                        sides[1] |= way[axis] > 0.;
+                    }
+                }
+                HudControl::Locale(_) | HudControl::Aim(_) => {}
+            }
+            true
+        });
+        // Two fingers on one direction are not faster than one.
+        for (axis, [less, more]) in pressed.into_iter().enumerate() {
+            let step = f32::from(more) - f32::from(less);
+            held.movement[axis] = (held.movement[axis] + step).clamp(-1., 1.);
+        }
+        held
     }
 
     /// Keep a HUD press out of world input and activate only its original node
-    /// when the same pointer is released inside it. A `press` node activates on
-    /// contact instead.
+    /// when the same pointer is released inside it. A `press` node and a held
+    /// control activate on contact instead.
     pub fn route(&mut self, layout: Option<&HudLayout>, pointer: Pointer) -> HudPointerRoute {
-        let (mut action, mut capture) = (None, false);
+        let (mut action, mut capture, mut locale) = (None, false, None);
+        let find = |id: &str| {
+            let mut nodes = layout?.nodes.iter();
+            nodes.find(|node| node.id == id)
+        };
         let consumed = match pointer.phase {
             PointerPhase::Down => {
                 self.pressed.remove(&pointer.id);
+                self.contacts.remove(&pointer.id);
                 let target = layout.and_then(|layout| {
                     layout.nodes.iter().rev().find(|node| {
-                        node.action.is_some() && node.rect.contains(pointer.x, pointer.y)
+                        let control = node.control.as_ref();
+                        (node.action.is_some() || control.is_some_and(HudControl::takes_pointers))
+                            && node.rect.contains(pointer.x, pointer.y)
                     })
                 });
                 if let Some(node) = target.filter(|_| self.pressed.len() < 64) {
-                    if node.press {
+                    let control = node.control.clone();
+                    let held = control.filter(|control| !matches!(control, HudControl::Locale(_)));
+                    // The first finger keeps a stick or button.
+                    let taken = self.contacts.values().any(|other| other.node == node.id);
+                    let shared = matches!(held, Some(HudControl::Move(_)));
+                    let acts = node.press || matches!(held, Some(HudControl::Hold));
+                    if acts && !taken {
                         action.clone_from(&node.action);
                         capture = node.capture;
+                    }
+                    if let Some(control) = held.filter(|_| shared || !taken) {
+                        let mut contact = Contact {
+                            node: node.id.clone(),
+                            control,
+                            value: [0.; 2],
+                            knob: [0.; 2],
+                        };
+                        contact.drag(node.rect, pointer);
+                        self.contacts.insert(pointer.id, contact);
                     }
                     self.pressed.insert(pointer.id, node.id.clone());
                     true
@@ -269,15 +446,31 @@ impl HudPointerRouter {
                     false
                 }
             }
-            PointerPhase::Move => self.pressed.contains_key(&pointer.id),
+            PointerPhase::Move => {
+                if let Some(contact) = self.contacts.get_mut(&pointer.id)
+                    && let Some(node) = find(&contact.node)
+                {
+                    contact.drag(node.rect, pointer);
+                }
+                self.pressed.contains_key(&pointer.id)
+            }
             PointerPhase::Up | PointerPhase::Cancel => {
+                self.contacts.remove(&pointer.id);
                 if let Some(id) = self.pressed.remove(&pointer.id) {
                     if matches!(pointer.phase, PointerPhase::Up) {
-                        let node = layout
-                            .and_then(|layout| layout.nodes.iter().find(|node| node.id == id))
-                            .filter(|node| !node.press && node.rect.contains(pointer.x, pointer.y));
+                        let node = find(&id).filter(|node| {
+                            !node.press
+                                && !matches!(node.control, Some(HudControl::Hold))
+                                && node.rect.contains(pointer.x, pointer.y)
+                        });
                         action = node.and_then(|node| node.action.clone());
                         capture = node.is_some_and(|node| node.capture);
+                        if let Some(HudControl::Locale(tag)) =
+                            node.and_then(|node| node.control.as_ref())
+                        {
+                            locale = Some(tag.clone());
+                            action = None;
+                        }
                     }
                     true
                 } else {
@@ -289,9 +482,13 @@ impl HudPointerRouter {
             pointer: (!consumed).then_some(pointer),
             capture,
             action,
+            locale,
         }
     }
 }
+
+/// Degrees that a look stick turns in one tick, as in the web player.
+const STICK_LOOK: f32 = 2.5;
 
 fn axis(
     origin: f32,
@@ -476,6 +673,7 @@ fn place(
         action: node.action.clone(),
         capture: node.capture,
         press: node.press,
+        control: None,
         background: node.style.background,
         color: node.style.color,
         font_size: text
@@ -876,5 +1074,61 @@ mod tests {
             [88., 810., 160., 96.]
         );
         assert_eq!(layout.nodes[1].font_size, Some(40.));
+    }
+
+    #[test]
+    fn one_finger_holds_a_control_until_it_disappears() {
+        use super::{HudControl, HudLayout, HudRect, PlacedHudNode};
+        let node = |id: &str, x, control, action: Option<&str>| {
+            let rect = HudRect {
+                x,
+                y: 0.,
+                width: 100.,
+                height: 100.,
+            };
+            let mut node = PlacedHudNode::empty(id.to_owned(), rect);
+            node.control = Some(control);
+            node.action = action.map(str::to_owned);
+            node
+        };
+        let stick = |look| HudControl::Stick {
+            look,
+            deadzone: 0.2,
+        };
+        let layout = HudLayout {
+            nodes: vec![
+                node("look", 0., stick(true), None),
+                node("jump", 100., HudControl::Hold, Some("jump")),
+                node("left", 200., HudControl::Move([-1., 0.]), None),
+            ],
+            ..Default::default()
+        };
+        let mut router = HudPointerRouter::default();
+        let send = |router: &mut HudPointerRouter, id, phase, x, y| {
+            router.route(Some(&layout), Pointer { id, phase, x, y })
+        };
+        use PointerPhase::{Down, Move, Up};
+        // The middle of a stick does nothing, and the rim is its limit.
+        send(&mut router, 1, Down, 53., 50.);
+        assert_eq!(router.sample(Some(&layout)).look, [0., 0.]);
+        send(&mut router, 1, Move, 300., 50.);
+        assert_eq!(router.sample(Some(&layout)).look, [2.5, 0.]);
+        assert_eq!(router.contacts(2.)["look"], [16., 0.]);
+        // A second finger neither takes the stick nor repeats the press.
+        send(&mut router, 2, Down, 50., 90.);
+        assert_eq!(router.sample(Some(&layout)).look, [2.5, 0.]);
+        let press = send(&mut router, 3, Down, 150., 50.);
+        assert_eq!(press.action.as_deref(), Some("jump"));
+        assert_eq!(send(&mut router, 4, Down, 150., 50.).action, None);
+        assert_eq!(router.sample(Some(&layout)).actions, ["jump"]);
+        assert_eq!(send(&mut router, 3, Up, 150., 50.).action, None);
+        assert!(router.sample(Some(&layout)).actions.is_empty());
+        // Two fingers on one direction are not faster.
+        send(&mut router, 5, Down, 250., 50.);
+        send(&mut router, 6, Down, 250., 50.);
+        assert_eq!(router.sample(Some(&layout)).movement, [-1., 0.]);
+        assert!(router.holds());
+        assert_eq!(router.sample(None), Default::default());
+        assert!(!router.holds());
     }
 }

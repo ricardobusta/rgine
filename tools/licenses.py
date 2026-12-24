@@ -61,6 +61,14 @@ def inventory(platform=None, features=""):
                    "Copyright 2022 The Noto Project Authors\n"
                    "https://github.com/notofonts/notofonts.github.io\n"
                    "https://github.com/notofonts/symbols")
+    if platform != "wasm32-unknown-unknown":
+        # Games in Arabic or Japanese carry these, whole or in part.
+        notices.append("Noto Sans Arabic — SIL Open Font License 1.1\n"
+                       "Copyright 2022 The Noto Project Authors\n"
+                       "https://github.com/notofonts/arabic")
+        notices.append("Noto Sans JP — SIL Open Font License 1.1\n"
+                       "Copyright 2014-2021 Adobe (http://www.adobe.com/)\n"
+                       "https://github.com/notofonts/noto-cjk")
     notices.append((ROOT / "assets/fonts/OFL.txt").read_text(encoding="utf8"))
     rhai = ROOT / "vendor/rhai"
     notices.append("Rhai 1.27.0 (MIT OR Apache-2.0)")

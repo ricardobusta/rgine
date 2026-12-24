@@ -11,6 +11,8 @@ default = ["sqlite"]
 sqlite = ["rgine-runtime/sqlite"]
 # The system's default sound output.
 audio-device = ["rgine-runtime/audio-device"]
+# Fonts for further scripts. Players read the ones a game needs from its package.
+embedded-fonts = ["dep:subsetter"]
 
 # Keep window, graphics, audio device and controller libraries out of this
 # crate. tools/acceptance/test_runtime.py checks what it pulls in.
@@ -21,9 +23,12 @@ fontdue = "0.9.5"
 rgine-runtime.workspace = true
 serde_json.workspace = true
 
-# Flex and grid layout of native HUDs. A browser lays out its own.
+# Layout and text shaping of native HUDs. A browser has its own.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rustybuzz = "0.20"
+subsetter = { version = "0.2", default-features = false, optional = true }
 taffy = { version = "0.17", default-features = false, features = ["std", "taffy_tree", "block_layout", "flexbox", "grid"] }
+unicode-bidi = "0.3"
 
 [dev-dependencies]
 tempfile = "3"

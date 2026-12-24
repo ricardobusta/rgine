@@ -7,35 +7,14 @@ use std::sync::OnceLock;
 const PORTABLE_SCALE: f32 = 2.;
 const PORTABLE_TEXTURE: u32 = 2048;
 
+pub(crate) const BUNDLED: &[u8] = include_bytes!("../../../assets/fonts/NotoSans-Regular.ttf");
+
 /// The font every player contains.
 pub fn bundled() -> Result<&'static Font> {
     static FONT: OnceLock<Result<Font, &'static str>> = OnceLock::new();
-    let font = FONT.get_or_init(|| {
-        let bytes = include_bytes!("../../../assets/fonts/NotoSans-Regular.ttf") as &[u8];
-        Font::from_bytes(bytes, FontSettings::default())
-    });
+    let font = FONT.get_or_init(|| Font::from_bytes(BUNDLED, FontSettings::default()));
     font.as_ref()
         .map_err(|error| anyhow::anyhow!("invalid bundled HUD font: {error}"))
-}
-
-/// The bundled font that draws a character. Arrows, shapes and interface
-/// symbols come from a second one.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn face(character: char) -> Result<&'static Font> {
-    static SYMBOLS: OnceLock<Result<Font, &'static str>> = OnceLock::new();
-    let text = bundled()?;
-    if text.lookup_glyph_index(character) != 0 {
-        return Ok(text);
-    }
-    let symbols = SYMBOLS.get_or_init(|| {
-        let bytes = include_bytes!("../../../assets/fonts/NotoSansSymbols-Subset.ttf") as &[u8];
-        Font::from_bytes(bytes, FontSettings::default())
-    });
-    let symbols = symbols
-        .as_ref()
-        .map_err(|error| anyhow::anyhow!("invalid bundled symbol font: {error}"))?;
-    let known = symbols.lookup_glyph_index(character) != 0;
-    Ok(if known { symbols } else { text })
 }
 
 /// Height above and below the baseline at a font size. The bundled font asks
@@ -88,7 +67,7 @@ pub(crate) fn supports_simple_text(text: &str, size: f32) -> bool {
 }
 
 /// Combining marks, joiners and directional controls in the bundled font.
-fn needs_shaping(character: char) -> bool {
+pub(crate) fn needs_shaping(character: char) -> bool {
     matches!(
         character,
         '\u{300}'..='\u{36f}'

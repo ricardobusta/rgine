@@ -30,7 +30,7 @@ case before expanding the workflow.
 | What baseline and tolerance should the engine-owned samples use for visual and performance comparisons? | Pin sample content, build settings, and target hardware before enabling regression thresholds. | Screenshot baselines, performance budgets and reproducibility. |
 | Which standalone workload should follow the first sample: 2D mobile UI, scheduled action gameplay, time-based progression, or first-person interaction? | Use small synthetic fixtures for all four, then build the first full sample around the most important workload. | Next implementation slice, device matrix and production content scope. |
 | Which native integrations matter first for a shipping title? Do you need cloud or cross-device saves? | Use local save slots and fake providers first, then validate real providers in isolated platform builds. | Provider order, test environments and save model. |
-| How should games author and select localized UI text? | The browser path uses game-owned catalogs in `game.toml`, an explicit fallback catalog, `?locale=TAG` for preview/export checks, `data-locale` buttons for in-game changes, and a versioned saved locale when `save_id` is configured. | Whether catalogs should move to separate files and how native UI chooses bundled fonts. |
+| How should games author and select localized UI text? | The browser path uses game-owned catalogs in `game.toml`, an explicit fallback catalog, `?locale=TAG` for preview/export checks, `data-locale` buttons for in-game changes, and a versioned saved locale when `save_id` is configured. Native players follow the same rules. Their exports get the engine's Arabic or Japanese font, or fonts of the project, reduced to the characters in its texts. | Whether catalogs should move to separate files. |
 | How should engine source, modules, templates and games be licensed and distributed? | Use MIT for Rgine and permissively licensed dependencies that allow commercial modification and use without reciprocal source-disclosure requirements. Track notices per target. | Dependency selection, module distribution and support commitments. |
 
 **Port UI acceptance decision.** A port is not complete on a claimed target
@@ -173,9 +173,10 @@ shared HUD layout for positioned nodes. Hidden subtrees leave both the draw
 list and hit regions; bound leaf text uses the same value in browser, native
 and offscreen capture. Cap the drawn value to the compositor's text budget.
 Resolve `data-l10n` leaf text through the same layout and fallback catalog.
-Native targets use the project's default locale; the browser passes its
-selected locale. Keep messages with unsupported direction, shaping, length or
-missing glyphs on the browser DOM path until the engine supports them.
+Native players and the browser pass their selected locale. Native players
+shape text in any direction with the fonts of the package. On the web, keep
+messages with unsupported direction, shaping, length or missing glyphs on the
+browser DOM path, so that web players need no fonts of their own.
 
 **Native checkpoints.** Use the existing `save_id` as the stable storage
 identity. The native player writes complete version-one checkpoints to SQLite

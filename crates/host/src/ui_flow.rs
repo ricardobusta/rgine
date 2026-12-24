@@ -9,16 +9,20 @@ use crate::{
     },
     ui_font,
     ui_html::{HudMarkupNode, OPEN_CONTROLS},
-    ui_layout::{HudLayout, HudRect, PlacedHudNode, bound_runs, bound_text, state_truthy},
+    ui_layout::{
+        HudControl, HudLayout, HudRect, PlacedHudNode, bound_runs, bound_text, state_truthy,
+    },
+    ui_shape::{FontSet, Glyph, Shaper, has_rtl},
 };
 use anyhow::{Context, Result, ensure};
-use rgine_runtime::{HudValues, InputMapper, Localization, Viewport};
+use rgine_runtime::{HudValues, InputMapper, Localization, TextDirection, Viewport};
 use std::{
     collections::BTreeMap,
     rc::Rc,
     sync::{Arc, Mutex, PoisonError},
 };
 use taffy::{AvailableSpace, NodeId, TaffyTree};
+use unicode_bidi::{BidiInfo, Level};
 
 /// `x' = a x + c y + e` and `y' = b x + d y + f`.
 pub type Matrix = [f32; 6];
@@ -91,8 +95,11 @@ pub struct TextRun {
     pub color: [f32; 4],
     /// The first is on top.
     pub shadows: Vec<Glow>,
-    /// Each character with its pen position on the baseline.
-    pub glyphs: Vec<(char, [f32; 2])>,
+    /// The words in reading order.
+    pub text: String,
+    pub fonts: Arc<FontSet>,
+    /// Glyphs with their pen positions on the baseline.
+    pub glyphs: Vec<Glyph>,
 }
 
 /// What the scene shows in an element now.
@@ -101,6 +108,8 @@ pub(crate) struct State {
     pub hidden: bool,
     /// The button of the selected language.
     pub pressed: bool,
+    /// See [`Shown::contact`].
+    pub contact: Option<[f32; 2]>,
     /// Replaces the content of the element.
     pub text: Option<String>,
 }
@@ -112,17 +121,33 @@ pub(crate) struct Source<'a> {
     pub localization: Option<&'a Localization>,
     pub selected: Option<&'a str>,
     pub inputs: Option<&'a InputMapper>,
+    /// Held controls by node ID, with the offset of a stick's knob.
+    pub contacts: Option<&'a BTreeMap<String, [f32; 2]>>,
 }
 
 impl Source<'_> {
+    fn locale<'a>(&'a self, localization: &'a Localization) -> &'a str {
+        self.selected
+            .filter(|tag| localization.locales.contains_key(*tag))
+            .unwrap_or(&localization.default)
+    }
+
+    fn rtl(&self) -> bool {
+        self.localization.is_some_and(|localization| {
+            let locale = localization.locales.get(self.locale(localization));
+            locale.is_some_and(|locale| matches!(locale.direction, TextDirection::Rtl))
+        })
+    }
+
     fn read(&self, element: &Element) -> Result<State> {
         let attribute = |name: &str| element.attributes.get(name);
-        let mut state = State::default();
+        let contacts = self.contacts.filter(|_| !element.id.is_empty());
+        let mut state = State {
+            contact: contacts.and_then(|contacts| contacts.get(&element.id).copied()),
+            ..Default::default()
+        };
         if let Some(localization) = self.localization {
-            let selected = self
-                .selected
-                .filter(|tag| localization.locales.contains_key(*tag))
-                .unwrap_or(&localization.default);
+            let selected = self.locale(localization);
             state.pressed = attribute("data-locale").is_some_and(|tag| tag == selected);
             if let Some(key) = attribute("data-l10n") {
                 let message = [selected, &localization.fallback]
@@ -229,7 +254,13 @@ impl Flow {
         self.sheet.problems(&self.elements)
     }
 
-    pub fn layout(&self, viewport: Viewport, scale: f32, source: &Source<'_>) -> Result<HudLayout> {
+    pub fn layout(
+        &self,
+        viewport: Viewport,
+        scale: f32,
+        source: &Source<'_>,
+        fonts: &Arc<FontSet>,
+    ) -> Result<HudLayout> {
         ensure!(
             scale.is_finite() && (0.25..=16.).contains(&scale),
             "invalid HUD display scale"
@@ -244,6 +275,7 @@ impl Flow {
             viewport,
             scale,
             touch: cfg!(any(target_os = "android", target_os = "ios")),
+            rtl: source.rtl(),
         };
         let states = self.elements.iter().map(|element| source.read(element));
         let states: Vec<_> = states.collect::<Result<_>>()?;
@@ -261,13 +293,16 @@ impl Flow {
             .map(|(element, state)| Shown {
                 hidden: state.hidden,
                 pressed: state.pressed,
+                contact: state.contact,
                 empty: match &state.text {
                     Some(text) => text.is_empty(),
                     None => element.children.is_empty(),
                 },
             })
             .collect();
+        let shaper = Shaper::new(fonts);
         let mut builder = Builder {
+            shaper: &shaper,
             elements: &self.elements,
             sheet: &self.sheet,
             states: &states,
@@ -318,6 +353,7 @@ struct LayoutBox {
 }
 
 struct Builder<'a> {
+    shaper: &'a Shaper<'a>,
     elements: &'a [Element],
     sheet: &'a Sheet,
     states: &'a [State],
@@ -408,6 +444,11 @@ fn layout_style(style: &Computed, button: bool) -> taffy::Style {
     let [top, right, bottom, left] = style.padding.map(length);
     let border = style.border.map(taffy::LengthPercentage::length);
     let mut result = taffy::Style {
+        direction: if style.rtl {
+            taffy::Direction::Rtl
+        } else {
+            taffy::Direction::Ltr
+        },
         display: match style.display {
             Display::None => taffy::Display::None,
             Display::Block | Display::Inline => taffy::Display::Block,
@@ -563,14 +604,16 @@ impl Builder<'_> {
                         children.push(node);
                         continue;
                     }
-                    if let Some(text) = Paragraph::new(std::mem::take(&mut pieces), style) {
+                    if let Some(text) =
+                        Paragraph::new(std::mem::take(&mut pieces), style, self.shaper)
+                    {
                         children.push(self.leaf(text, Rc::clone(style))?);
                     }
                     children.push(node);
                 }
             }
         }
-        if let Some(text) = Paragraph::new(pieces, style) {
+        if let Some(text) = Paragraph::new(pieces, style, self.shaper) {
             children.push(self.leaf(text, Rc::clone(style))?);
         }
         let node = self
@@ -619,10 +662,10 @@ impl Builder<'_> {
         items: &mut Vec<Item>,
     ) -> Result<()> {
         let mut pieces = Vec::new();
-        split_text(text, element, style, &mut pieces)?;
+        split_text(text, element, style, &mut pieces);
         if !blocks {
             items.extend(pieces.into_iter().map(Item::Inline));
-        } else if let Some(paragraph) = Paragraph::new(pieces, style) {
+        } else if let Some(paragraph) = Paragraph::new(pieces, style, self.shaper) {
             let node = self.leaf(paragraph, Rc::clone(style))?;
             items.push(Item::Box(node));
         }
@@ -642,7 +685,7 @@ impl Builder<'_> {
         };
         let style = Rc::new(style);
         let mut pieces = Vec::new();
-        split_text(&style.content, element, &style, &mut pieces)?;
+        split_text(&style.content, element, &style, &mut pieces);
         let inner = pieces.into_iter().map(Item::Inline).collect();
         self.place(style, blocks, items, |builder, style| {
             builder.container(inner, None, style, false)
@@ -678,12 +721,12 @@ impl Builder<'_> {
                 element,
                 style: Rc::clone(&style),
                 open: true,
-                width: edge(3),
+                width: edge(if style.rtl { 1 } else { 3 }),
             }));
             self.content(element, &style, false, items)?;
             items.push(Item::Inline(Piece::Edge {
                 element,
-                width: edge(1),
+                width: edge(if style.rtl { 3 } else { 1 }),
                 style,
                 open: false,
             }));
@@ -795,11 +838,12 @@ impl Builder<'_> {
 
 #[derive(Clone, Debug)]
 enum Piece {
-    /// Characters that stay together, with their pen positions.
+    /// Characters that stay together, with glyphs from the left end.
     Word {
         element: usize,
         style: Rc<Computed>,
-        glyphs: Vec<(char, f32)>,
+        text: String,
+        glyphs: Vec<Glyph>,
         width: f32,
         /// A line can break before it even without a space.
         breaks: bool,
@@ -808,7 +852,8 @@ enum Piece {
         style: Rc<Computed>,
         width: f32,
     },
-    /// The start or end of an inline element, with its margin and padding.
+    /// The start or end of an inline element, with the margin, border and
+    /// padding on that side.
     Edge {
         element: usize,
         style: Rc<Computed>,
@@ -836,6 +881,39 @@ impl Piece {
         }
     }
 
+    /// Fill in the glyphs and the width of a text.
+    fn shape(&mut self, rtl: bool, shaper: &Shaper<'_>) {
+        match self {
+            Self::Word {
+                style,
+                text,
+                glyphs,
+                width,
+                ..
+            } => {
+                let size = style.font_size.max(0.01);
+                let mut parts = shaper.split(text);
+                if rtl {
+                    parts.reverse();
+                }
+                for (range, face) in parts {
+                    let (part, advance) =
+                        shaper.shape(&text[range], face, rtl, size, style.letter_spacing);
+                    glyphs.extend(part.into_iter().map(|mut glyph| {
+                        glyph.at[0] += *width;
+                        glyph
+                    }));
+                    *width += advance;
+                }
+            }
+            Self::Space { style, width } => {
+                let size = style.font_size.max(0.01);
+                *width = shaper.shape(" ", 0, false, size, style.letter_spacing).1;
+            }
+            Self::Edge { .. } | Self::Atomic { .. } | Self::Break => {}
+        }
+    }
+
     /// Whether it makes its line exist.
     fn visible(&self) -> bool {
         match self {
@@ -855,15 +933,22 @@ fn boldness(style: &Computed) -> f32 {
 
 /// Scripts that break between any two characters.
 fn breaks_anywhere(character: char) -> bool {
-    matches!(character, '\u{2e80}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ffef}')
+    matches!(character, '\u{2e80}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ffef}' | '\u{20000}'..='\u{3ffff}')
 }
 
-fn split_text(
-    text: &str,
-    element: usize,
-    style: &Rc<Computed>,
-    pieces: &mut Vec<Piece>,
-) -> Result<()> {
+/// Punctuation that no line starts with.
+fn closes(character: char) -> bool {
+    "、。，．・：；？！ゝゞヽヾ々〻゛゜…‥％）」』】〕〉》｝］｠〙〗、｡､･!),.:;?]}%"
+        .contains(character)
+}
+
+/// Brackets that no line ends with.
+fn opens(character: char) -> bool {
+    "（「『【〔〈《｛［｟〘〖｢([{".contains(character)
+}
+
+/// Words are shaped later, when the order of the whole paragraph is known.
+fn split_text(text: &str, element: usize, style: &Rc<Computed>, pieces: &mut Vec<Piece>) {
     let upper;
     let text = if style.uppercase {
         upper = text.to_uppercase();
@@ -871,54 +956,118 @@ fn split_text(
     } else {
         text
     };
-    let font = ui_font::bundled()?;
-    let size = style.font_size.max(0.01);
-    let advance = |character| {
-        ui_font::face(character).map_or(0., |face| face.metrics(character, size).advance_width)
-    };
-    let finish = |glyphs: &mut Vec<(char, f32)>, breaks, pieces: &mut Vec<Piece>| {
-        if let Some(&(last, pen)) = glyphs.last() {
+    let finish = |word: &mut String, breaks, pieces: &mut Vec<Piece>| {
+        if !word.is_empty() {
             pieces.push(Piece::Word {
                 element,
                 style: Rc::clone(style),
-                glyphs: std::mem::take(glyphs),
-                width: pen + advance(last) + style.letter_spacing,
+                text: std::mem::take(word),
+                glyphs: Vec::new(),
+                width: 0.,
                 breaks,
             });
         }
     };
-    let mut word: Vec<(char, f32)> = Vec::new();
-    // Whether the word can start a line, and whether it is a wide character.
-    let (mut breaks, mut single) = (false, false);
+    let mut word = String::new();
+    // Whether the word can start a line.
+    let mut breaks = false;
     for character in text.chars() {
         if character.is_ascii_whitespace() {
             finish(&mut word, breaks, pieces);
-            (breaks, single) = (false, false);
+            breaks = false;
             pieces.push(Piece::Space {
                 style: Rc::clone(style),
-                width: advance(' ') + style.letter_spacing,
+                width: 0.,
             });
             continue;
         }
-        let wide = breaks_anywhere(character);
-        if wide || single {
+        if let Some(last) = word.chars().last()
+            && (breaks_anywhere(character) || breaks_anywhere(last))
+            && !closes(character)
+            && !opens(last)
+        {
             finish(&mut word, breaks, pieces);
-            (breaks, single) = (true, wide);
+            breaks = true;
+        } else if word.is_empty() && breaks_anywhere(character) && !closes(character) {
+            breaks = true;
         }
-        // A space that does not break looks like any other.
-        let drawn = if character == '\u{a0}' {
-            ' '
-        } else {
-            character
-        };
-        let pen = word.last().map_or(0., |&(last, pen)| {
-            let kern = font.horizontal_kern(last, drawn, size).unwrap_or(0.);
-            pen + advance(last) + style.letter_spacing + kern
-        });
-        word.push((drawn, pen));
+        word.push(character);
     }
     finish(&mut word, breaks, pieces);
-    Ok(())
+}
+
+/// The direction of each piece of a paragraph, as the level of nesting that
+/// Unicode gives it. Odd levels run from right to left. Words split where the
+/// direction changes. No levels when the whole paragraph runs left to right.
+fn directions(pieces: &mut Vec<Piece>, rtl: bool) -> Vec<Level> {
+    let turns = |piece: &Piece| matches!(piece, Piece::Word { text, .. } if has_rtl(text));
+    if !rtl && !pieces.iter().any(turns) {
+        return Vec::new();
+    }
+    let base = if rtl { Level::rtl() } else { Level::ltr() };
+    let mut text = String::new();
+    for piece in pieces.iter() {
+        match piece {
+            Piece::Word { text: word, .. } => text.push_str(word),
+            Piece::Space { .. } => text.push(' '),
+            Piece::Atomic { .. } => text.push('\u{fffc}'),
+            Piece::Break => text.push('\n'),
+            Piece::Edge { .. } => {}
+        }
+    }
+    let all = BidiInfo::new(&text, Some(base)).levels;
+    let mut levels: Vec<Option<Level>> = Vec::with_capacity(pieces.len());
+    let mut split = Vec::with_capacity(pieces.len());
+    let mut at = 0;
+    for piece in pieces.drain(..) {
+        let length = match &piece {
+            Piece::Word { text, .. } => text.len(),
+            Piece::Space { .. } | Piece::Break => 1,
+            Piece::Atomic { .. } => '\u{fffc}'.len_utf8(),
+            Piece::Edge { .. } => 0,
+        };
+        let own = &all[at..at + length];
+        at += length;
+        let Piece::Word {
+            element,
+            style,
+            text,
+            breaks,
+            ..
+        } = piece
+        else {
+            levels.push(own.first().copied());
+            split.push(piece);
+            continue;
+        };
+        let mut start = 0;
+        for part in own.chunk_by(|a, b| a == b) {
+            levels.push(Some(part[0]));
+            split.push(Piece::Word {
+                element,
+                style: Rc::clone(&style),
+                text: text[start..start + part.len()].to_owned(),
+                glyphs: Vec::new(),
+                width: 0.,
+                breaks: breaks && start == 0,
+            });
+            start += part.len();
+        }
+    }
+    *pieces = split;
+    // An edge stays between the texts beside it.
+    let before = levels.iter().scan(base, |last, level| {
+        *last = level.unwrap_or(*last);
+        Some(*last)
+    });
+    let before: Vec<_> = before.collect();
+    let mut after = base;
+    let mut output = vec![base; levels.len()];
+    for (index, level) in levels.iter().enumerate().rev() {
+        after = level.unwrap_or(after);
+        output[index] = level.unwrap_or(before[index].min(after));
+    }
+    output
 }
 
 /// Text and inline boxes that share lines.
@@ -929,6 +1078,9 @@ struct Paragraph {
     strut: [f32; 2],
     /// Lines that the author ends.
     breaks: usize,
+    /// See [`directions`].
+    levels: Vec<Level>,
+    rtl: bool,
 }
 
 #[derive(Debug, Default)]
@@ -960,7 +1112,7 @@ fn extents(style: &Computed) -> [f32; 2] {
 
 impl Paragraph {
     /// Collapse white space. `None` when nothing is left to draw.
-    fn new(pieces: Vec<Piece>, style: &Computed) -> Option<Self> {
+    fn new(pieces: Vec<Piece>, style: &Computed, shaper: &Shaper<'_>) -> Option<Self> {
         let mut kept: Vec<Piece> = Vec::with_capacity(pieces.len());
         let mut after_space = true;
         for piece in pieces {
@@ -978,11 +1130,38 @@ impl Paragraph {
             .iter()
             .filter(|piece| matches!(piece, Piece::Break))
             .count();
-        visible.then(|| Self {
+        if !visible {
+            return None;
+        }
+        let levels = directions(&mut kept, style.rtl);
+        for (index, piece) in kept.iter_mut().enumerate() {
+            piece.shape(levels.get(index).is_some_and(Level::is_rtl), shaper);
+        }
+        Some(Self {
             pieces: kept,
             breaks,
             strut: extents(style),
+            levels,
+            rtl: style.rtl,
         })
+    }
+
+    /// Put the pieces of a finished line in the order that they are seen.
+    /// They stay in reading order in the list and only change their place.
+    fn reorder(&self, line: &mut Line) {
+        let visible = |(index, _): &(usize, f32)| self.pieces[*index].visible();
+        let end = line.pieces.iter().rposition(visible).map_or(0, |at| at + 1);
+        let (shown, spaces) = line.pieces.split_at_mut(end);
+        let levels: Vec<_> = shown.iter().map(|(index, _)| self.levels[*index]).collect();
+        let mut pen = 0.;
+        for at in BidiInfo::reorder_visual(&levels) {
+            shown[at].1 = pen;
+            pen += self.pieces[shown[at].0].width();
+        }
+        // Spaces at the end of a line take no room.
+        for (_, place) in spaces {
+            *place = if self.rtl { 0. } else { pen };
+        }
     }
 
     /// Fill lines up to `limit`. A word that is too long keeps its own line.
@@ -1082,12 +1261,127 @@ impl Paragraph {
                 line.ascent = line.ascent.max(ascent);
                 line.descent = line.descent.max(descent);
             }
+            if !self.levels.is_empty() {
+                self.reorder(line);
+            }
         }
         lines
     }
 }
 
+/// A line of text on its own, for HUDs without document layout.
+pub struct ShapedLine {
+    pub width: f32,
+    /// Glyphs from the left end, with the index of their part of the text.
+    pub glyphs: Vec<(usize, Glyph)>,
+}
+
+/// Break a text into lines up to `limit`, with the glyphs of any script. The
+/// parts follow each other in reading order.
+pub fn shape_lines<'a>(
+    parts: impl IntoIterator<Item = &'a str>,
+    size: f32,
+    rtl: bool,
+    limit: f32,
+    fonts: &Arc<FontSet>,
+) -> Vec<ShapedLine> {
+    let mut style = Computed::initial(&Screen {
+        viewport: Viewport {
+            width: 1,
+            height: 1,
+            insets: [0; 4],
+        },
+        scale: 1.,
+        touch: false,
+        rtl,
+    });
+    style.font_size = size;
+    let style = Rc::new(style);
+    let mut pieces = Vec::new();
+    for (index, part) in parts.into_iter().enumerate() {
+        for (row, text) in part.split('\n').enumerate() {
+            if row > 0 {
+                pieces.push(Piece::Break);
+            }
+            split_text(text, index, &style, &mut pieces);
+        }
+    }
+    let Some(paragraph) = Paragraph::new(pieces, &style, &Shaper::new(fonts)) else {
+        return Vec::new();
+    };
+    let place = |line: Line| {
+        let words = line.pieces.iter().filter_map(|&(index, x)| {
+            let Piece::Word {
+                element, glyphs, ..
+            } = &paragraph.pieces[index]
+            else {
+                return None;
+            };
+            Some(glyphs.iter().map(move |glyph| {
+                let [left, y] = glyph.at;
+                let at = [x + left, y];
+                (*element, Glyph { at, ..*glyph })
+            }))
+        });
+        ShapedLine {
+            width: line.width,
+            glyphs: words.flatten().collect(),
+        }
+    };
+    paragraph.lines(limit).into_iter().map(place).collect()
+}
+
 // Painting.
+
+/// The part of an inline element in one line.
+struct Span {
+    element: usize,
+    style: Rc<Computed>,
+    /// Ends of the content, from the left end of the line.
+    content: Option<[f32; 2]>,
+    /// Place of the opening edge, if it is in this line.
+    start: Option<f32>,
+    closed: bool,
+}
+
+impl Span {
+    fn new(element: usize, style: &Rc<Computed>, start: Option<f32>) -> Self {
+        Self {
+            element,
+            style: Rc::clone(style),
+            content: None,
+            start,
+            closed: false,
+        }
+    }
+
+    fn grow(spans: &mut [Self], element: usize, x: f32, width: f32) {
+        if let Some(span) = spans.iter_mut().rfind(|span| span.element == element) {
+            let [from, to] = span.content.unwrap_or([x, x]);
+            span.content = Some([from.min(x), to.max(x + width)]);
+        }
+    }
+
+    /// Ends of the painted box, without the margins.
+    fn edges(&self) -> [f32; 2] {
+        let style = &self.style;
+        let pad = |side: usize| style.padding[side].of(0.) + style.border[side];
+        // An empty element is as wide as its edges.
+        let place = |start: f32| {
+            let side = if style.rtl { 1 } else { 3 };
+            let at = start + pad(side) + style.margin[side].map_or(0., |margin| margin.of(0.));
+            [at; 2]
+        };
+        let [from, to] = self.content.or(self.start.map(place)).unwrap_or_default();
+        let (left, right) = if style.rtl {
+            (self.closed, self.start.is_some())
+        } else {
+            (self.start.is_some(), self.closed)
+        };
+        let side = |shown, side| if shown { pad(side) } else { 0. };
+        [from - side(left, 3), to + side(right, 1)]
+    }
+}
 
 struct Painter<'a> {
     builder: &'a Builder<'a>,
@@ -1216,6 +1510,7 @@ impl Painter<'_> {
             action: controls.or_else(|| attribute("data-action").cloned()),
             capture: attribute("data-capture").is_some(),
             press: attribute("data-button").is_some_and(|kind| kind == "press"),
+            control: HudControl::read(&element.attributes),
             opacity,
             ..PlacedHudNode::empty(element.id.clone(), bounds(matrix, rect))
         });
@@ -1377,55 +1672,69 @@ impl Painter<'_> {
             let space = rect.width - line.width;
             let left = rect.x
                 + match style.align {
-                    Align::Start => 0.,
                     Align::Center => (space / 2.).max(0.),
-                    Align::End => space.max(0.),
+                    // Text that does not fit continues past its end.
+                    Align::Start if style.rtl => space,
+                    Align::End if style.rtl => space.min(0.),
+                    Align::Start | Align::Left => 0.,
+                    Align::End | Align::Right => space.max(0.),
                 };
             let baseline = top + line.ascent;
             // Backgrounds of inline elements come before any text.
-            let mut spans: Vec<(usize, Rc<Computed>, f32, Option<f32>)> = open
+            let mut spans: Vec<Span> = open
                 .iter()
-                .map(|(element, style)| (*element, Rc::clone(style), left, None))
+                .map(|(element, style)| Span::new(*element, style, None))
                 .collect();
             for &(index, x) in &line.pieces {
-                let Piece::Edge {
+                let piece = &text.pieces[index];
+                if let Piece::Edge {
                     element,
                     style,
                     open: opens,
                     width,
-                } = &text.pieces[index]
-                else {
-                    continue;
-                };
-                let margin = |side: usize| style.margin[side].map_or(0., |margin| margin.of(0.));
-                if *opens {
-                    open.push((*element, Rc::clone(style)));
-                    spans.push((*element, Rc::clone(style), left + x + margin(3), None));
-                } else {
-                    open.retain(|(other, _)| other != element);
-                    let end = left + x + width - margin(1);
-                    if let Some(span) = spans.iter_mut().rfind(|span| span.0 == *element) {
-                        span.3 = Some(end);
+                } = piece
+                {
+                    if *opens {
+                        for (outer, _) in &open {
+                            Span::grow(&mut spans, *outer, x, *width);
+                        }
+                        open.push((*element, Rc::clone(style)));
+                        spans.push(Span::new(*element, style, Some(x)));
+                    } else {
+                        open.retain(|(other, _)| other != element);
+                        if let Some(span) = spans.iter_mut().rfind(|span| span.element == *element)
+                        {
+                            span.closed = true;
+                        }
+                        // The edge of an inner element is content of the outer.
+                        for (outer, _) in &open {
+                            Span::grow(&mut spans, *outer, x, *width);
+                        }
                     }
+                    continue;
+                }
+                for (element, _) in &open {
+                    Span::grow(&mut spans, *element, x, piece.width());
                 }
             }
-            for (element, style, start, end) in spans {
+            for span in spans {
+                let Span { element, style, .. } = &span;
                 let [ascent, descent] = ui_font::extents(style.font_size);
                 let pad = |side: usize| style.padding[side].of(0.) + style.border[side];
-                let end = end.unwrap_or(left + line.width);
+                let [from, to] = span.edges();
                 let span = HudRect {
-                    x: start,
+                    x: left + from,
                     y: baseline - ascent - pad(0),
-                    width: (end - start).max(0.),
+                    width: (to - from).max(0.),
                     height: ascent + descent + pad(0) + pad(2),
                 };
-                let attributes = &self.builder.elements[element].attributes;
+                let attributes = &self.builder.elements[*element].attributes;
                 let image = attributes.get("data-image");
                 if style.visible {
-                    self.decorate(&style, image, span, matrix, opacity * style.opacity);
+                    self.decorate(style, image, span, matrix, opacity * style.opacity);
                 }
                 places
-                    .entry(element)
+                    .entry(*element)
                     .and_modify(|whole| *whole = union(*whole, span))
                     .or_insert(span);
             }
@@ -1435,6 +1744,7 @@ impl Painter<'_> {
                     Piece::Word {
                         element,
                         style,
+                        text: word,
                         glyphs,
                         ..
                     } if style.visible => {
@@ -1449,15 +1759,17 @@ impl Painter<'_> {
                                 italic: style.italic,
                                 color: style.color,
                                 shadows: style.text_shadow.clone(),
+                                text: String::new(),
+                                fonts: Arc::clone(self.builder.shaper.fonts),
                                 glyphs: Vec::new(),
                             };
                             (Rc::clone(style), *element, run)
                         });
-                        let place = |&(character, pen): &(char, f32)| {
-                            (character, [left + x + pen, baseline])
-                        };
-                        let drawn = glyphs.iter().filter(|glyph| glyph.0 != ' ');
-                        run.glyphs.extend(drawn.map(place));
+                        run.text.push_str(word);
+                        run.glyphs.extend(glyphs.iter().map(|glyph| Glyph {
+                            at: [left + x + glyph.at[0], baseline + glyph.at[1]],
+                            ..*glyph
+                        }));
                     }
                     Piece::Atomic {
                         node,
@@ -1549,7 +1861,7 @@ mod tests {
 
     fn text(layout: &HudLayout) -> String {
         let runs = layout.paint.iter().filter_map(|paint| match &paint.shape {
-            Shape::Text(run) => Some(run.glyphs.iter().map(|glyph| glyph.0).collect::<String>()),
+            Shape::Text(run) => Some(run.text.clone()),
             _ => None,
         });
         runs.collect::<Vec<_>>().join("|")
@@ -1671,6 +1983,192 @@ p{margin:0}
         assert_eq!(closed.action_at(button.x + 2., button.y + 2.), None);
     }
 
+    fn languages() -> Localization {
+        serde_json::from_value(json!({
+            "default": "en", "fallback": "en",
+            "locales": {
+                "en": {"direction": "ltr", "messages": {"title": "Pocket"}},
+                "ar": {"direction": "rtl", "messages": {"title": "مرحبا"}}
+            }
+        }))
+        .unwrap()
+    }
+
+    fn in_language(document: &HudDocument, tag: &str) -> HudLayout {
+        let state = json!({});
+        document
+            .layout_localized(SCREEN, 1., &state, Some(&languages()), Some(tag), None)
+            .unwrap()
+    }
+
+    #[test]
+    fn arabic_mirrors_the_layout() {
+        let menu = hud("<style>
+main{display:block}
+.row{display:flex;gap:10px}
+.row button{width:50px;height:20px;padding:0;border:0}
+.back{position:absolute;inset-inline-start:10px;top:100px;width:30px;height:20px}
+p{margin:0;padding-inline-start:40px}
+</style><div class='row'><button data-locale='en'>A</button><button data-locale='ar'>B</button></div>\
+<div class='back'></div><p data-l10n='title'>Title</p>");
+        assert!(menu.unsupported_css().is_empty());
+        let ids = ["0.0", "0.1", "1"];
+        let english = in_language(&menu, "en");
+        assert_eq!(
+            rects(&english, ids),
+            [
+                [0., 0., 50., 20.],
+                [60., 0., 50., 20.],
+                [10., 100., 30., 20.]
+            ]
+        );
+        let arabic = in_language(&menu, "ar");
+        assert_eq!(
+            rects(&arabic, ids),
+            [
+                [350., 0., 50., 20.],
+                [290., 0., 50., 20.],
+                [360., 100., 30., 20.]
+            ]
+        );
+        let left = |layout: &HudLayout, text: &str| {
+            let runs = layout.paint.iter().filter_map(|paint| match &paint.shape {
+                Shape::Text(run) if run.text == text => Some(run.glyphs[0].at[0]),
+                _ => None,
+            });
+            runs.min_by(f32::total_cmp).unwrap()
+        };
+        assert_eq!(left(&english, "Pocket"), 40.);
+        // The first glyph is the last letter, and the text ends at the edge.
+        assert!((250. ..360.).contains(&left(&arabic, "مرحبا")));
+    }
+
+    /// Words in the order that they are seen, by line.
+    fn seen(text: &str, rtl: bool, limit: f32) -> Vec<String> {
+        let mut style = Computed::initial(&Screen {
+            viewport: SCREEN,
+            scale: 1.,
+            touch: false,
+            rtl,
+        });
+        style.font_size = 10.;
+        let style = Rc::new(style);
+        let mut pieces = Vec::new();
+        split_text(text, 0, &style, &mut pieces);
+        let fonts = FontSet::bundled().unwrap();
+        let paragraph = Paragraph::new(pieces, &style, &Shaper::new(&fonts)).unwrap();
+        let lines = paragraph.lines(limit).into_iter().map(|line| {
+            let mut words: Vec<_> = line
+                .pieces
+                .iter()
+                .filter_map(|&(index, x)| match &paragraph.pieces[index] {
+                    Piece::Word { text, .. } => Some((x, text.as_str())),
+                    _ => None,
+                })
+                .collect();
+            words.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let words: Vec<_> = words.into_iter().map(|(_, word)| word).collect();
+            words.join(" ")
+        });
+        lines.collect()
+    }
+
+    #[test]
+    fn mixed_directions_keep_their_reading_order() {
+        let all = f32::INFINITY;
+        assert_eq!(seen("one two", false, all), ["one two"]);
+        assert_eq!(seen("one two", true, all), ["one two"]);
+        assert_eq!(seen("one אב גד two", false, all), ["one גד אב two"]);
+        assert_eq!(seen("אב one two גד", true, all), ["גד one two אב"]);
+        // Numbers read from the left, and signs at the end go to the left.
+        assert_eq!(seen("אב 0 / 9", true, all), ["9 / 0 אב"]);
+        assert_eq!(seen("one!", true, all), ["! one"]);
+        // Words move to the next line before they are reordered.
+        assert_eq!(seen("אבא גדג הוה", true, 45.), ["גדג אבא", "הוה"]);
+    }
+
+    #[test]
+    fn japanese_breaks_between_characters_but_not_before_punctuation() {
+        let words = |text| {
+            let style = Computed::initial(&Screen {
+                viewport: SCREEN,
+                scale: 1.,
+                touch: false,
+                rtl: false,
+            });
+            let mut pieces = Vec::new();
+            split_text(text, 0, &Rc::new(style), &mut pieces);
+            let words = pieces.into_iter().filter_map(|piece| match piece {
+                Piece::Word { text, .. } => Some(text),
+                _ => None,
+            });
+            words.collect::<Vec<_>>()
+        };
+        assert_eq!(
+            words("行の「括弧」、x y。"),
+            ["行", "の", "「括", "弧」、", "x", "y。"]
+        );
+    }
+
+    #[test]
+    fn plain_huds_shape_their_text_as_well() {
+        let fonts = FontSet::bundled().unwrap();
+        let lines = shape_lines(["ab ", "cd\nef"], 10., false, f32::INFINITY, &fonts);
+        let parts = |line: &ShapedLine| line.glyphs.iter().map(|g| g.0).collect::<Vec<_>>();
+        assert_eq!(
+            lines.iter().map(parts).collect::<Vec<_>>(),
+            [vec![0, 0, 1, 1], vec![1, 1]]
+        );
+        assert!(shape_lines([" "], 10., false, 100., &fonts).is_empty());
+    }
+
+    #[test]
+    fn held_sticks_move_their_knob() {
+        let pad = hud(
+            "<div data-stick='move'></div><button data-button='hold' data-action='go'>Go</button>",
+        );
+        let state = json!({});
+        let show = |contacts: Option<&BTreeMap<String, [f32; 2]>>| {
+            pad.layout_native(
+                SCREEN,
+                2.,
+                crate::ui_html::HudSource {
+                    state: (&state).into(),
+                    localization: None,
+                    selected: None,
+                    inputs: None,
+                    contacts,
+                },
+            )
+            .unwrap()
+        };
+        let idle = show(None);
+        assert_eq!(
+            idle.nodes
+                .iter()
+                .map(|node| node.control.clone())
+                .collect::<Vec<_>>(),
+            [
+                Some(HudControl::Stick {
+                    look: false,
+                    deadzone: 0.14
+                }),
+                Some(HudControl::Hold)
+            ]
+        );
+        let knob = |layout: &HudLayout| {
+            let boxes = layout
+                .paint
+                .iter()
+                .filter(|paint| matches!(paint.shape, Shape::Box(_)));
+            let matrices: Vec<_> = boxes.map(|paint| paint.matrix).collect();
+            matrices[1]
+        };
+        let held = show(Some(&BTreeMap::from([("0".to_owned(), [5., -3.])])));
+        let (from, to) = (knob(&idle), knob(&held));
+        assert_eq!([to[4] - from[4], to[5] - from[5]], [10., -6.]);
+    }
+
     /// Everything the samples use must also work without a browser.
     #[test]
     fn sample_huds_use_only_supported_css() {
@@ -1681,8 +2179,11 @@ p{margin:0}
                     visit(&path, count);
                 } else if path.extension().is_some_and(|kind| kind == "html") {
                     let source = fs::read_to_string(&path).unwrap();
-                    let markup = source.replace("data-action", "aria-label");
-                    let problems = hud(&markup).unsupported_css();
+                    let actions = source.split("data-action=\"").skip(1);
+                    let actions = actions.filter_map(|rest| rest.split('"').next());
+                    let actions: Vec<_> = actions.map(str::to_owned).collect();
+                    let hud = HudDocument::parse(source.as_bytes(), &actions).unwrap();
+                    let problems = hud.unsupported_css();
                     assert!(problems.is_empty(), "{}: {problems:?}", path.display());
                     *count += 1;
                 }

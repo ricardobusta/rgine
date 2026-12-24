@@ -400,6 +400,7 @@ impl Player {
             };
             if grab.is_ok() {
                 self.captured = enabled;
+                self.game.host.set_captured(enabled);
                 window.set_cursor_visible(!enabled);
             }
         }
@@ -725,7 +726,7 @@ impl ApplicationHandler for Player {
                     PointerPhase::Up
                 });
                 if !down || self.captured || !self.captures_mouse() {
-                    self.game.host.controls.mouse(0, down);
+                    self.game.host.mouse(0, down);
                 }
             }
             WindowEvent::MouseInput { button, state, .. } => {
@@ -740,10 +741,11 @@ impl ApplicationHandler for Player {
                 };
                 let down = state.is_pressed();
                 let game = !down || self.captured || !self.captures_mouse();
-                let controls = &mut self.game.host.controls;
-                let used = (game || controls.is_open()) && controls.mouse(number, down);
+                let host = &mut self.game.host;
+                let open = host.controls.is_open();
+                let used = (game || open) && host.mouse(number, down);
                 // The right button captures the mouse unless a control has it.
-                if number == 2 && down && !used && !controls.is_open() {
+                if number == 2 && down && !used && !open {
                     self.capture(!self.captured);
                 }
             }

@@ -62,10 +62,19 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     #[schemars(skip)]
     pub shaders: BTreeSet<String>,
+    /// Fonts for the HUDs of a cooked native package, in the order that they
+    /// are searched. The cook step writes this list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(skip)]
+    pub fonts: Vec<String>,
 }
 
 fn shader_path(name: &str) -> String {
     format!("rgine/shaders/{name}.wgsl")
+}
+
+fn font_path(name: &str) -> String {
+    format!("rgine/fonts/{name}")
 }
 
 /// Game-owned UI message catalogs. The fallback catalog supplies keys omitted
@@ -75,6 +84,11 @@ fn shader_path(name: &str) -> String {
 pub struct Localization {
     pub default: String,
     pub fallback: String,
+    /// TTF or OTF files for characters that the engine's fonts lack, searched
+    /// in this order. Native builds contain only the glyphs that the project's
+    /// texts use. Browsers use the fonts of the system.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fonts: Vec<String>,
     pub locales: BTreeMap<String, Locale>,
 }
 
@@ -1092,12 +1106,34 @@ impl Project {
         }
     }
 
+    /// Fonts that the cook step packed with the game.
+    pub fn packed_fonts(&self) -> Vec<(String, Arc<[u8]>)> {
+        let fonts = self.manifest.fonts.iter();
+        fonts
+            .filter_map(|name| Some((name.clone(), self.sources.get(&font_path(name))?.clone())))
+            .collect()
+    }
+
+    /// Replace the fonts in the output of `cook`.
+    pub fn pack_fonts(
+        manifest: &mut Manifest,
+        sources: &mut Sources,
+        fonts: impl IntoIterator<Item = (String, Arc<[u8]>)>,
+    ) {
+        manifest.fonts.clear();
+        for (name, bytes) in fonts {
+            sources.insert(font_path(&name), bytes);
+            manifest.fonts.push(name);
+        }
+    }
+
     pub fn stream_plan(&self) -> Result<Value> {
         let mut start = BTreeSet::from(["game.toml".to_owned()]);
         start.extend(self.manifest.scenes.values().cloned());
         start.extend(self.manifest.prefabs.values().cloned());
         start.extend(self.manifest.tests.values().cloned());
         start.extend(self.manifest.shaders.iter().map(|name| shader_path(name)));
+        start.extend(self.manifest.fonts.iter().map(|name| font_path(name)));
         start.extend(self.manifest.materials.values().map(|m| m.shader.clone()));
         start.extend(self.scenes.values().map(|s| s.script.clone()));
         let documents = start.clone();
@@ -1252,6 +1288,18 @@ impl Project {
         }
         for name in &manifest.shaders {
             load(&shader_path(name))?;
+        }
+        for name in &manifest.fonts {
+            load(&font_path(name))?;
+        }
+        if let Some(localization) = &manifest.localization {
+            for path in &localization.fonts {
+                ensure!(
+                    path.ends_with(".ttf") || path.ends_with(".otf"),
+                    "localization font {path} is not a TTF or OTF file"
+                );
+                load(path)?;
+            }
         }
         manifest.validate_memory()?;
         check_names(manifest.materials.keys())?;
@@ -2029,6 +2077,9 @@ impl Project {
         manifest.build_profiles.clear();
         manifest.model_import = None;
         manifest.tests.clear();
+        if let Some(localization) = &mut manifest.localization {
+            localization.fonts.clear();
+        }
         let mut used = BTreeSet::new();
         for scene in self.scenes.values() {
             let assets = scene.required.iter().chain(&scene.streamed);

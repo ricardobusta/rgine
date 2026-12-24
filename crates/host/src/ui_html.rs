@@ -12,7 +12,10 @@ use rgine_runtime::{
     Viewport,
 };
 use serde_json::Value;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 const TAGS: &[&str] = &[
     "div", "section", "span", "button", "strong", "em", "br", "p", "h1", "h2", "h3", "small",
@@ -75,6 +78,20 @@ pub struct HudDocument {
     /// Set for documents that need more than positioned boxes.
     #[cfg(not(target_arch = "wasm32"))]
     flow: Option<crate::ui_flow::Flow>,
+    #[cfg(not(target_arch = "wasm32"))]
+    fonts: Option<Arc<crate::ui_shape::FontSet>>,
+}
+
+/// Where a HUD reads its texts and state from.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Copy)]
+pub struct HudSource<'a> {
+    pub state: HudValues<'a>,
+    pub localization: Option<&'a Localization>,
+    pub selected: Option<&'a str>,
+    pub inputs: Option<&'a InputMapper>,
+    /// See [`crate::ui_layout::HudPointerRouter::contacts`].
+    pub contacts: Option<&'a BTreeMap<String, [f32; 2]>>,
 }
 
 fn any_visible(nodes: &[HudNode], state: HudValues<'_>, wanted: &dyn Fn(&HudNode) -> bool) -> bool {
@@ -108,12 +125,58 @@ impl HudDocument {
             styles,
             #[cfg(not(target_arch = "wasm32"))]
             flow: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            fonts: None,
         };
         #[cfg(not(target_arch = "wasm32"))]
         if !document.canvas_ready() {
             document.flow = Some(crate::ui_flow::Flow::new(&document.children)?);
         }
         Ok(document)
+    }
+
+    /// Draw with more fonts than the bundled ones.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn with_fonts(mut self, fonts: Arc<crate::ui_shape::FontSet>) -> Self {
+        self.fonts = Some(fonts);
+        self
+    }
+
+    /// Whether it has elements that change what the keyboard does.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn steers(&self) -> bool {
+        self.uses("data-look") || self.uses("data-button")
+    }
+
+    /// All authored text.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn text(&self) -> String {
+        fn collect(nodes: &[HudMarkupNode], output: &mut String) {
+            for node in nodes {
+                match node {
+                    HudMarkupNode::Text(text) => {
+                        output.push_str(&crate::ui_css::decode_entities(text));
+                    }
+                    HudMarkupNode::Element(element) if element.tag == "style" => {}
+                    HudMarkupNode::Element(element) => collect(&element.children, output),
+                }
+            }
+        }
+        let mut output = String::new();
+        collect(&self.children, &mut output);
+        output
+    }
+
+    /// Whether an element has the attribute.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn uses(&self, attribute: &str) -> bool {
+        fn any(nodes: &[HudMarkupNode], attribute: &str) -> bool {
+            nodes.iter().any(|node| {
+                matches!(node, HudMarkupNode::Element(element)
+                    if element.attributes.contains_key(attribute) || any(&element.children, attribute))
+            })
+        }
+        any(&self.children, attribute)
     }
 
     /// Selectors and CSS values that native players ignore.
@@ -156,6 +219,21 @@ impl HudDocument {
         images
     }
 
+    /// Languages that the document's buttons select.
+    fn locales(&self) -> Vec<String> {
+        fn collect(nodes: &[HudMarkupNode], locales: &mut Vec<String>) {
+            for node in nodes {
+                if let HudMarkupNode::Element(element) = node {
+                    locales.extend(element.attributes.get("data-locale").cloned());
+                    collect(&element.children, locales);
+                }
+            }
+        }
+        let mut locales = Vec::new();
+        collect(&self.children, &mut locales);
+        locales
+    }
+
     /// Whether a visible button captures the mouse. A press on the scene then
     /// waits for that button.
     pub fn captures<'a>(&self, state: impl Into<HudValues<'a>>) -> bool {
@@ -177,7 +255,7 @@ impl HudDocument {
     pub fn layout_scaled(&self, viewport: Viewport, scale: f32) -> Result<HudLayout> {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(flow) = &self.flow {
-            return flow.layout(viewport, scale, &Default::default());
+            return self.flow_layout(flow, viewport, scale, &Default::default());
         }
         layout_hud_scaled(&self.nodes, viewport, scale)
     }
@@ -196,15 +274,18 @@ impl HudDocument {
         inputs: Option<&InputMapper>,
     ) -> Result<HudLayout> {
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(flow) = &self.flow {
-            let source = crate::ui_flow::Source {
-                state: Some(state.into()),
+        return self.layout_native(
+            viewport,
+            scale,
+            HudSource {
+                state: state.into(),
                 localization,
                 selected,
                 inputs,
-            };
-            return flow.layout(viewport, scale, &source);
-        }
+                contacts: None,
+            },
+        );
+        #[cfg(target_arch = "wasm32")]
         layout_hud_localized(
             &self.nodes,
             viewport,
@@ -213,6 +294,59 @@ impl HudDocument {
             localization,
             selected,
             inputs,
+        )
+    }
+
+    /// The layout of native players, which draw every HUD themselves.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn layout_native(
+        &self,
+        viewport: Viewport,
+        scale: f32,
+        source: HudSource<'_>,
+    ) -> Result<HudLayout> {
+        if let Some(flow) = &self.flow {
+            let source = crate::ui_flow::Source {
+                state: Some(source.state),
+                localization: source.localization,
+                selected: source.selected,
+                inputs: source.inputs,
+                contacts: source.contacts,
+            };
+            return self.flow_layout(flow, viewport, scale, &source);
+        }
+        let mut layout = layout_hud_localized(
+            &self.nodes,
+            viewport,
+            scale,
+            source.state,
+            source.localization,
+            source.selected,
+            source.inputs,
+        )?;
+        layout.fonts.clone_from(&self.fonts);
+        layout.rtl = source.localization.is_some_and(|localization| {
+            let tag = source.selected.unwrap_or(&localization.default);
+            let locale = localization.locales.get(tag);
+            locale.is_some_and(|locale| matches!(locale.direction, TextDirection::Rtl))
+        });
+        Ok(layout)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn flow_layout(
+        &self,
+        flow: &crate::ui_flow::Flow,
+        viewport: Viewport,
+        scale: f32,
+        source: &crate::ui_flow::Source<'_>,
+    ) -> Result<HudLayout> {
+        let bundled = crate::ui_shape::FontSet::bundled()?;
+        flow.layout(
+            viewport,
+            scale,
+            source,
+            self.fonts.as_ref().unwrap_or(&bundled),
         )
     }
 
@@ -579,6 +713,7 @@ impl Parser<'_> {
                         "data-player names the player of a data-prompt"
                     );
                 }
+                check_control(&tag, &attributes)?;
                 if attributes.contains_key("data-controls") {
                     ensure!(
                         tag == "button" && !attributes.contains_key("data-action"),
@@ -619,6 +754,31 @@ impl Parser<'_> {
         );
         Ok(children)
     }
+}
+
+/// The rules of the web player for sticks, held buttons and languages.
+fn check_control(tag: &str, attributes: &BTreeMap<String, String>) -> Result<()> {
+    if let Some(kind) = attributes.get("data-stick") {
+        let zone = attributes
+            .get("data-deadzone")
+            .map_or(Some(0.14), |zone| zone.trim().parse::<f32>().ok());
+        ensure!(
+            matches!(kind.as_str(), "move" | "look")
+                && zone.is_some_and(|zone| (0. ..1.).contains(&zone)),
+            "expected data-stick move or look and data-deadzone in [0,1)"
+        );
+    }
+    if let Some(kind) = attributes.get("data-button") {
+        ensure!(
+            matches!(kind.as_str(), "press" | "hold") && attributes.contains_key("data-action"),
+            "virtual buttons need press or hold and a declared action"
+        );
+    }
+    ensure!(
+        !attributes.contains_key("data-locale") || tag == "button",
+        "data-locale must be set on a button"
+    );
+    Ok(())
 }
 
 fn length(value: &str) -> Option<Length> {
@@ -1011,6 +1171,14 @@ pub fn check_project(project: &Project) -> Result<()> {
         let bytes = project.sources.get(&asset.path).context("missing HUD")?;
         let document = HudDocument::parse(bytes, &project.manifest.actions)
             .with_context(|| asset.path.clone())?;
+        let locales = project.manifest.localization.as_ref().map(|l| &l.locales);
+        for tag in document.locales() {
+            ensure!(
+                locales.is_some_and(|locales| locales.contains_key(&tag)),
+                "{}: data-locale=\"{tag}\" selects an unavailable locale",
+                asset.path
+            );
+        }
         for image in document.images() {
             let png = project.manifest.assets.get(&image);
             ensure!(
@@ -1028,16 +1196,46 @@ pub fn check_project(project: &Project) -> Result<()> {
     Ok(())
 }
 
-/// CSS that browsers apply and native players ignore.
+/// CSS that browsers apply and native players ignore, and text that they have
+/// no font for.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn css_warnings(project: &Project) -> Result<Vec<String>> {
+pub fn native_warnings(project: &Project) -> Result<Vec<String>> {
     let mut warnings = Vec::new();
+    let fonts = crate::ui_shape::FontSet::of_project(project)?;
+    let check = |place: &str, text: &str| {
+        let missing: BTreeSet<char> = text
+            .chars()
+            .filter(|character| {
+                !character.is_control()
+                    && !character.is_whitespace()
+                    && !crate::ui_font::needs_shaping(*character)
+                    && !fonts.has(*character)
+            })
+            .collect();
+        let missing: String = missing.into_iter().take(20).collect();
+        (!missing.is_empty()).then(|| {
+            format!(
+                "{place}: native players have no font for {missing}. Name one in localization.fonts"
+            )
+        })
+    };
+    for (tag, locale) in project
+        .manifest
+        .localization
+        .iter()
+        .flat_map(|l| &l.locales)
+    {
+        let texts: String = locale.messages.values().map(String::as_str).collect();
+        warnings.extend(check(&format!("game.toml: locale {tag}"), &texts));
+    }
     for scene in project.scenes.keys() {
         let Some(asset) = project.manifest.assets.get(&format!("ui-{scene}")) else {
             continue;
         };
         let bytes = project.sources.get(&asset.path).context("missing HUD")?;
-        let problems = HudDocument::parse(bytes, &project.manifest.actions)?.unsupported_css();
+        let document = HudDocument::parse(bytes, &project.manifest.actions)?;
+        warnings.extend(check(&asset.path, &document.text()));
+        let problems = document.unsupported_css();
         let warn = |problem| format!("{}: native players ignore {problem}", asset.path);
         warnings.extend(problems.into_iter().map(warn));
     }

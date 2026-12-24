@@ -655,6 +655,48 @@ greeting = "Pret"
         self.write()
         self.assertEqual(self.packed_shaders(), set())
 
+    def test_m2_37_packages_get_the_fonts_of_their_texts(self):
+        base = self.manifest
+
+        def packed(target, message):
+            self.manifest = base + ("\n[localization]\ndefault = 'ja'\nfallback = 'ja'\n"
+                                    "[localization.locales.ja]\ndirection = 'ltr'\n"
+                                    f"messages = {{ title = '{message}' }}\n")
+            self.write()
+            report = self.invoke("cook", "--target", target)
+            index = json.loads(Path(report["index"]).read_text())
+            files = [path for path in index["files"] if path.startswith("rgine/fonts/")]
+            fonts = report.get("fonts", {})
+            self.assertEqual(sorted(files), [f"rgine/fonts/{name}" for name in sorted(fonts)])
+            return fonts
+
+        self.assertEqual(packed("linux", "Ready"), {})
+        fonts = packed("linux", "\u30dd\u30b1\u30c3\u30c8")
+        self.assertEqual(list(fonts), ["0-NotoSansJP-Regular.otf"])
+        self.assertLess(sum(fonts.values()), 10_000)
+        # Its joining rules need the whole font.
+        self.assertGreater(sum(packed("android", "\u0645\u0631\u062d\u0628\u0627").values()), 100_000)
+        # Browsers bring their own fonts.
+        self.assertEqual(packed("web", "\u30dd\u30b1\u30c3\u30c8"), {})
+
+    def test_m2_37_projects_add_fonts_for_other_scripts(self):
+        self.manifest += '\n[assets.ui-stage]\npath = "hud.html"\n[localization]\ndefault = "en"\nfallback = "en"\n'
+        locale = '[localization.locales.en]\ndirection = "ltr"\nmessages = { title = "%s" }\n'
+        base = self.manifest
+        self.scene["required"] = ["ui-stage"]
+        self.manifest = base + locale % "\u0e01"
+        self.write()
+        (self.root / "hud.html").write_text("<p data-l10n='title'>OK</p>", encoding="utf8")
+        self.assertEqual(self.invoke("validate")["warnings"], [
+            "game.toml: locale en: native players have no font for \u0e01. Name one in localization.fonts"])
+        # The project's fonts come before the engine's.
+        self.manifest = base + 'fonts = ["fonts/own.otf"]\n' + locale % "\u30dd"
+        (self.root / "fonts").mkdir()
+        shutil.copy(ROOT / "assets/fonts/NotoSansJP-Regular.otf", self.root / "fonts/own.otf")
+        self.write()
+        self.assertEqual(self.invoke("validate")["warnings"], [])
+        self.assertEqual(list(self.invoke("cook", "--target", "linux")["fonts"]), ["0-own.otf"])
+
     def test_m2_34_pixel_package_has_no_realistic_shaders(self):
         # The longest line found in only one shader identifies it in a package file.
         names = ["solid", "outline", "shadow", "atmosphere", "water", "water_pattern", "sky", "sky_image",

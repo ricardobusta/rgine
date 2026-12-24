@@ -151,6 +151,39 @@ greeting = "Ready"
         self.assertEqual((red[0], len(red)), (width // 4, width // 2))
         self.assertEqual(rows[height // 8][:4], bytes((0, 0, 255, 255)))
 
+    def test_m2_37_capture_draws_arabic_and_japanese(self):
+        base = self.manifest + '\n[assets.ui-stage]\npath = "hud.html"\n'
+        self.scene["required"] = ["ui-stage"]
+
+        def columns(language, direction, message, hud):
+            self.manifest = base + (f"[localization]\ndefault = '{language}'\nfallback = '{language}'\n"
+                                    f"[localization.locales.{language}]\ndirection = '{direction}'\n"
+                                    f"messages = {{ title = '{message}' }}\n")
+            self.write()
+            (self.root / "hud.html").write_text(hud, encoding="utf8")
+            output = self.root / ".rgine/captures/text.png"
+            self.invoke("capture", "--output", output)
+            width, _, rows = png_rows(output.read_bytes())
+            white = bytes((255, 255, 255))
+            return [x for x in range(width) if any(row[x * 4:x * 4 + 3] == white for row in rows)]
+
+        flow = ("<style>main{display:block;background:#000}p{margin:0;font-size:40px;color:#fff}</style>"
+                "<p data-l10n='title'></p>")
+        # The engine has two ways to draw a HUD, and this one has no document layout.
+        plain = ("<div style='position:absolute;left:0;top:0;width:100%;height:100%;background:#000'></div>"
+                 "<p data-l10n='title' style='position:absolute;left:0;top:0;width:100%;height:80px;"
+                 "font-size:40px;color:#fff'></p>")
+        for hud, inset in ((flow, 0), (plain, 12)):
+            # Arabic starts at the right. Letters that join leave no column between them.
+            ink = columns("ar", "rtl", "\u0633\u0633\u0633\u0633", hud)
+            self.assertLess(1280 - inset - ink[-1], 12)
+            self.assertGreater(ink[0], 1000)
+            self.assertEqual(ink, list(range(ink[0], ink[-1] + 1)))
+            japanese = columns("ja", "ltr", "\u30a2\u30fc", hud)
+            missing = columns("ja", "ltr", "\u0e01\u0e02", hud)
+            self.assertLess(japanese[0], inset + 12)
+            self.assertNotEqual(japanese, missing)
+
     def test_m1_4_pixel_capture_hud(self):
         self.manifest += ('\n[assets.ui-stage]\npath = "hud.html"\n'
                           '[pixel]\nwidth = 320\nheight = 180\nlock = "fit"\n')

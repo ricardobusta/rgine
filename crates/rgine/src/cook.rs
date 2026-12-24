@@ -158,6 +158,24 @@ pub(crate) fn pack_shaders(project: &Project, manifest: &mut Manifest, sources: 
     Project::pack_shaders(manifest, sources, shaders);
 }
 
+/// Give a native player the fonts that this game's texts need besides its own.
+/// Browsers bring their own fonts.
+fn pack_fonts(
+    project: &Project,
+    target: CookTarget,
+    manifest: &mut Manifest,
+    sources: &mut Sources,
+) -> Result<Value> {
+    let fonts = match target {
+        CookTarget::Web => Vec::new(),
+        _ => rgine_render::fonts::needed(project, sources)?,
+    };
+    let sizes = fonts.iter().map(|(name, bytes)| (name, bytes.len()));
+    let report = json!(sizes.collect::<BTreeMap<_, _>>());
+    Project::pack_fonts(manifest, sources, fonts);
+    Ok(report)
+}
+
 pub fn run(workspace: &Workspace, project: &Project, target: CookTarget) -> Result<Bundle> {
     run_with_progress(workspace, project, target, &Progress::default())
 }
@@ -265,6 +283,7 @@ pub fn run_with_progress(
         sources.insert(path, bytes);
     }
     pack_shaders(project, &mut manifest, &mut sources);
+    let fonts = pack_fonts(project, target, &mut manifest, &mut sources)?;
     sources.insert(
         "game.toml".into(),
         toml::to_string(&manifest)?.into_bytes().into(),
@@ -321,6 +340,9 @@ pub fn run_with_progress(
     if !texture_variants.is_empty() {
         report["textureVariants"] = json!({"count":texture_variants.len(),"hits":texture_hits,
             "misses":texture_variants.len()-texture_hits,"bytes":texture_bytes});
+    }
+    if fonts.as_object().is_some_and(|fonts| !fonts.is_empty()) {
+        report["fonts"] = fonts;
     }
     if let Some(models) = crate::model_import::report(project, &cache)? {
         report["models"] = models;

@@ -151,10 +151,10 @@ impl TextOverlay {
                 if node.opacity <= 0. {
                     continue;
                 }
-                if rich(node) {
+                if rich(node) || !self.plain(node, layout) {
                     self.load_font(game, node.font.as_deref())?;
                     let layers =
-                        self.rich_layers(device, queue, node, extent, &mut pixel_budget)?;
+                        self.rich_layers((device, queue), node, layout, extent, &mut pixel_budget)?;
                     self.layers.extend(layers);
                 } else if let Some(layer) =
                     self.make_layer(device, queue, node, extent, &mut pixel_budget)?
@@ -400,35 +400,108 @@ impl TextOverlay {
         Ok(())
     }
 
-    /// Text with a project font, wrapping, a shadow or coloured runs. The
-    /// first line starts exactly at the node's edge, or at its centre.
-    fn rich_layers(
-        &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        node: &PlacedHudNode,
-        extent: [u32; 2],
-        pixel_budget: &mut u64,
-    ) -> Result<Vec<Layer>> {
-        let Some(text) = node.text.as_deref() else {
-            return Ok(Vec::new());
+    /// Whether the text runs from left to right in letters that the bundled
+    /// font has. The web canvas shows no other text.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn plain(&self, node: &PlacedHudNode, layout: &HudLayout) -> bool {
+        let known = |character: char| {
+            character.is_control() || self.font.lookup_glyph_index(character) != 0
         };
-        let font = node.font.as_ref().map_or(&self.font, |id| &self.fonts[id]);
+        let text = node.text.as_deref().unwrap_or_default();
+        node.font.is_some() || !layout.rtl && text.chars().all(known)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn plain(&self, _: &PlacedHudNode, _: &HudLayout) -> bool {
+        true
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn shaped_glyphs(&self, _: &PlacedHudNode, _: &HudLayout) -> Result<Vec<Placed>> {
+        Ok(Vec::new())
+    }
+
+    /// Glyphs of a text in any script.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn shaped_glyphs(&self, node: &PlacedHudNode, layout: &HudLayout) -> Result<Vec<Placed>> {
+        use rgine_host::{ui_flow::shape_lines, ui_shape::FontSet};
+        let fonts = match &layout.fonts {
+            Some(fonts) => std::sync::Arc::clone(fonts),
+            None => FontSet::bundled()?,
+        };
+        let text: Vec<char> = node.text.iter().flat_map(|text| text.chars()).collect();
+        let text = &text[..text.len().min(1024)];
+        // Where each colour starts.
+        let mut starts = vec![0];
+        for (count, _) in &node.runs {
+            starts.push((starts[starts.len() - 1] + count).min(text.len()));
+        }
+        let parts = starts.iter().enumerate().map(|(part, start)| {
+            let end = starts.get(part + 1).copied().unwrap_or(text.len());
+            text[*start..end].iter().collect()
+        });
+        let parts: Vec<String> = parts.collect();
         let size = node.font_size.unwrap_or(16.);
-        ensure!(
-            size.is_finite() && (1. ..=512.).contains(&size),
-            "invalid HUD font size"
-        );
-        let metrics = font
-            .horizontal_line_metrics(size)
-            .context("HUD font has no horizontal metrics")?;
-        let characters: Vec<char> = text.chars().take(1024).collect();
+        // Text without any other style keeps clear of the edges of its box.
+        let inset = if rich(node) { 0. } else { PLAIN_INSET };
         let limit = if node.wrap {
             node.rect.width
         } else {
             f32::INFINITY
         };
-        let lines = break_lines(font, &characters, size, limit);
+        let parts = parts.iter().map(String::as_str);
+        let lines = shape_lines(parts, size, layout.rtl, limit, &fonts);
+        let metrics = self
+            .font
+            .horizontal_line_metrics(size)
+            .context("HUD font has no horizontal metrics")?;
+        let top = if node.text_centered {
+            let block = metrics.new_line_size * lines.len() as f32;
+            node.rect.y + (node.rect.height - block) / 2.
+        } else {
+            node.rect.y + inset
+        };
+        let mut placed = Vec::new();
+        for (row, line) in lines.iter().enumerate() {
+            let space = node.rect.width - line.width;
+            let left = node.rect.x
+                + if node.text_centered {
+                    space / 2.
+                } else if layout.rtl {
+                    space - inset
+                } else {
+                    inset
+                };
+            let baseline = top + metrics.ascent + metrics.new_line_size * row as f32;
+            for (part, glyph) in &line.glyphs {
+                let font = &fonts.face(glyph.face).outlines;
+                let (shape, bitmap) = font.rasterize_indexed(glyph.index, size);
+                let x = (left + glyph.at[0]).round() as i32 + shape.xmin;
+                let y = (baseline + glyph.at[1]).round() as i32 - shape.ymin - shape.height as i32;
+                placed.push((starts[*part], x, y, shape, bitmap));
+            }
+        }
+        Ok(placed)
+    }
+
+    /// Glyphs of one font without joining, from left to right. The first line
+    /// starts exactly at the node's edge, or at its centre.
+    fn simple_glyphs(
+        &self,
+        node: &PlacedHudNode,
+        characters: &[char],
+        size: f32,
+    ) -> Result<Vec<Placed>> {
+        let font = node.font.as_ref().map_or(&self.font, |id| &self.fonts[id]);
+        let metrics = font
+            .horizontal_line_metrics(size)
+            .context("HUD font has no horizontal metrics")?;
+        let limit = if node.wrap {
+            node.rect.width
+        } else {
+            f32::INFINITY
+        };
+        let lines = break_lines(font, characters, size, limit);
         let block = metrics.new_line_size * lines.len() as f32;
         let top = if node.text_centered {
             node.rect.y + (node.rect.height - block) / 2.
@@ -450,6 +523,33 @@ impl TextOverlay {
                 glyphs.push((index, x, y, shape, bitmap));
             }
         }
+        Ok(glyphs)
+    }
+
+    /// Text with a project font, wrapping, a shadow, coloured runs or another
+    /// script.
+    fn rich_layers(
+        &self,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
+        node: &PlacedHudNode,
+        layout: &HudLayout,
+        extent: [u32; 2],
+        pixel_budget: &mut u64,
+    ) -> Result<Vec<Layer>> {
+        let Some(text) = node.text.as_deref() else {
+            return Ok(Vec::new());
+        };
+        let size = node.font_size.unwrap_or(16.);
+        ensure!(
+            size.is_finite() && (1. ..=512.).contains(&size),
+            "invalid HUD font size"
+        );
+        let characters: Vec<char> = text.chars().take(1024).collect();
+        let glyphs = if self.plain(node, layout) {
+            self.simple_glyphs(node, &characters, size)?
+        } else {
+            self.shaped_glyphs(node, layout)?
+        };
         let base = node.color.unwrap_or([1.; 4]);
         let mut passes = Vec::new();
         if let Some(shadow) = node.shadow {
@@ -519,6 +619,13 @@ impl TextOverlay {
         Ok(layers)
     }
 }
+
+/// Space around text without any other style.
+#[cfg(not(target_arch = "wasm32"))]
+const PLAIN_INSET: f32 = 12.;
+
+/// Character index, left and top edge, size and coverage of a glyph.
+type Placed = (usize, i32, i32, fontdue::Metrics, Vec<u8>);
 
 struct Mask {
     coverage: Vec<u8>,

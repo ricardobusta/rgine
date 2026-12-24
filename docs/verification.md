@@ -164,7 +164,7 @@ catalog text. The `m1_4_live_localized_hud` preview case first kept stale DOM
 text after a catalog edit. It now checks canvas and DOM updates, both
 transitions, and removal of the selected locale and of the catalog on WebGPU
 and WebGL2 at 2×. For this change the iOS Simulator, Android and macOS players
-were built but not run. Shaping, font fallback and canvas locale buttons remain open.
+were built but not run. Web canvas shaping, font fallback and locale buttons remain open.
 
 The iOS surface now converts screen-positioned window geometry through the
 same bounded content-rectangle rule as Android. Synthetic portrait and
@@ -820,6 +820,12 @@ captures stay under the project's ignored `.rgine/visual` directory.
 The 14 sample HUDs were drawn by the native renderer and by Chrome at 1280 × 720, 390 × 844 at 2× density and 844 × 390, over black and with the bundled Noto Sans in both. No sample uses unsupported CSS. Boxes agree within 5 pixels except in two menus. Labels in Japanese are narrower natively, because the bundled fonts lack those characters. The gallery menu at 2× is 9 pixels shorter in total, because Chrome rounds the height of small text up. The remaining differences come from kerning.
 
 On 2026-12-24 the captures of all sample and fixture scenes were also inspected on Linux with the lavapipe software adapter. Pocket Arcade now shows its centred stage grid. In the exported Linux player, clicks opened Pocket Arcade from the gallery menu and then Cargo Cove, the back button returned, and a narrow window switched to the portrait layout. macOS, Windows and mobile have not been run.
+
+### Native languages and controls
+
+On 2026-12-24 the native renderer and Chrome drew the Pocket Arcade menu in English, Arabic and Japanese at 1280 × 720, 844 × 390 and 390 × 844. Chrome used the same font files with the line height of native players. The layouts, joined letters and reading order were compared by eye, side by side, and agree. At 1280 × 720 the Arabic title starts and ends at the same pixel columns in both. A page with wrapped Arabic and Japanese, inline boxes, marks, letter spacing, numbers and brackets agreed as well, in both directions. Chrome sets some Japanese closing punctuation closer together, which native players do not do.
+
+The Linux export of the gallery contains 142,140 bytes of Noto Sans Arabic and 5 KB of Noto Sans JP. In that player, driven by an X11 pointer on the lavapipe software adapter, a click on AR mirrored the menu, a restart kept Arabic, and a click on 日本語 selected Japanese. With the touch controls shown on the desktop, a drag on the stick moved the player of Cloudstep, and holding Gas drove the car of Pine Circuit. Both controls returned to their normal look on release. On the gallery of 0.1.6, the stick and the held Fire button of Ember Depths and the direction pad of Sunwake also worked there. Real touch screens, macOS, Windows and mobile have not been run.
 
 ## Gallery games
 

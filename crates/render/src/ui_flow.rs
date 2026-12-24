@@ -5,8 +5,8 @@ use anyhow::{Context, Result, ensure};
 use bytemuck::{Pod, Zeroable};
 use rgine_host::{
     ui_flow::{Fill, GradientLine, Paint, Shape, TextRun},
-    ui_font,
     ui_layout::HudRect,
+    ui_shape::FontSet,
 };
 use rgine_runtime::Session;
 use std::{
@@ -536,20 +536,22 @@ impl List {
             .map(|glow| (glow.offset, glow.blur / 2., glow.color))
             .chain([([0.; 2], 0., run.color)]);
         for (offset, sigma, color) in layers {
-            for &(character, [x, y]) in &run.glyphs {
+            for glyph in &run.glyphs {
+                let [x, y] = glyph.at;
                 let (x, y) = (x + offset[0], (y + offset[1]).round());
                 // Quarters of a pixel keep the authored spacing.
                 let quarter = (x * 4.).round();
                 let whole = (quarter / 4.).floor();
                 let key = GlyphKey {
-                    character,
+                    face: run.fonts.face(glyph.face).id,
+                    index: glyph.index,
                     size: run.size.to_bits(),
                     bold: run.bold.to_bits(),
                     italic: run.italic,
                     phase: (quarter - whole * 4.) as u8,
                     sigma: (sigma * 4.).round() as u16,
                 };
-                let Some(glyph) = atlas.glyph(key, queue)? else {
+                let Some(glyph) = atlas.glyph(key, &run.fonts, glyph.face, queue)? else {
                     return Ok(false);
                 };
                 if glyph.size == [0; 2] {
@@ -589,7 +591,9 @@ impl List {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct GlyphKey {
-    character: char,
+    /// The font and the number of the glyph in it.
+    face: u32,
+    index: u16,
     size: u32,
     bold: u32,
     italic: bool,
@@ -661,11 +665,17 @@ impl Atlas {
     }
 
     /// `None` when the atlas is full.
-    fn glyph(&mut self, key: GlyphKey, queue: &wgpu::Queue) -> Result<Option<Glyph>> {
+    fn glyph(
+        &mut self,
+        key: GlyphKey,
+        fonts: &FontSet,
+        face: u8,
+        queue: &wgpu::Queue,
+    ) -> Result<Option<Glyph>> {
         if let Some(glyph) = self.glyphs.get(&key) {
             return Ok(Some(*glyph));
         }
-        let (size, offset, coverage) = rasterize(key)?;
+        let (size, offset, coverage) = rasterize(key, &fonts.face(face).outlines);
         let mut glyph = Glyph {
             size,
             offset,
@@ -707,14 +717,13 @@ impl Atlas {
 
 /// Size, offset and coverage of a glyph. Bold and italic come from the
 /// regular outline, drawn at four times its size.
-fn rasterize(key: GlyphKey) -> Result<([u32; 2], [f32; 2], Vec<u8>)> {
+fn rasterize(key: GlyphKey, font: &fontdue::Font) -> ([u32; 2], [f32; 2], Vec<u8>) {
     const FINE: i32 = 4;
     const SLANT: f32 = 0.2;
     let size = f32::from_bits(key.size);
-    let (metrics, mask) =
-        ui_font::face(key.character)?.rasterize(key.character, size * FINE as f32);
+    let (metrics, mask) = font.rasterize_indexed(key.index, size * FINE as f32);
     if metrics.width == 0 || metrics.height == 0 {
-        return Ok(([0; 2], [0.; 2], Vec::new()));
+        return ([0; 2], [0.; 2], Vec::new());
     }
     let (width, height) = (metrics.width as i32, metrics.height as i32);
     let bold = (f32::from_bits(key.bold) * FINE as f32).round() as i32;
@@ -769,11 +778,11 @@ fn rasterize(key: GlyphKey) -> Result<([u32; 2], [f32; 2], Vec<u8>)> {
         blur(&mut coverage, columns, sigma);
     }
     let bytes = coverage.iter().map(|value| (value * 255.).round() as u8);
-    Ok((
+    (
         [columns as u32, rows as u32],
         [x0 as f32, y0 as f32],
         bytes.collect(),
-    ))
+    )
 }
 
 fn blur(values: &mut [f32], columns: usize, sigma: f32) {

@@ -58,6 +58,8 @@ mod ui_text;
 use compositor::Compositor;
 use pipelines::Solid;
 use reflection::Reflection;
+#[cfg(all(feature = "embedded-shaders", not(target_arch = "wasm32")))]
+pub use rgine_host::fonts;
 pub use rgine_host::{ui_html, ui_layout};
 use shadow::{Caster, ShadowMap};
 use view::View;

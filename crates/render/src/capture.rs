@@ -53,14 +53,17 @@ pub fn capture(game: &Session) -> Result<Capture> {
             .assets
             .payload(&hud_id)
             .with_context(|| format!("HUD asset {hud_id} is not resident for capture"))?;
-        let hud = HudDocument::parse(bytes, &game.project.manifest.actions)?.layout_localized(
-            surface,
-            1.,
-            game.hud_values(),
-            game.project.manifest.localization.as_ref(),
-            Some(&game.frame.locale),
-            Some(&InputMapper::new(&game.project.manifest, None)?),
-        )?;
+        let fonts = rgine_host::ui_shape::FontSet::of_project(&game.project)?;
+        let hud = HudDocument::parse(bytes, &game.project.manifest.actions)?
+            .with_fonts(fonts)
+            .layout_localized(
+                surface,
+                1.,
+                game.hud_values(),
+                game.project.manifest.localization.as_ref(),
+                Some(&game.frame.locale),
+                Some(&InputMapper::new(&game.project.manifest, None)?),
+            )?;
         UiOverlay::new(&render.device, format)?
             .with_plain_views()
             .draw(

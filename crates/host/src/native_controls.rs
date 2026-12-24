@@ -128,12 +128,12 @@ impl NativeControls {
         }
     }
 
-    /// The controls of one tick.
-    pub(crate) fn take(&mut self) -> Input {
+    /// The controls of one tick, with what the HUD's controls add.
+    pub(crate) fn take(&mut self, movement: [f32; 2], turn: [f32; 2]) -> Input {
         let look = std::mem::take(&mut self.look);
         match &mut self.mapper {
             Some(mapper) => {
-                mapper.touch_axes([0.; 2], look);
+                mapper.touch_axes(movement, [look[0] + turn[0], look[1] + turn[1]]);
                 mapper.take()
             }
             None => Input::default(),
@@ -667,7 +667,7 @@ mod tests {
         assert!(controls.mapper().unwrap().is_capturing());
         press(&mut controls, "KeyJ");
         assert_eq!(controls.mapper().unwrap().message(), "Controls saved.");
-        assert!(controls.take().actions.is_empty());
+        assert!(controls.take([0.; 2], [0.; 2]).actions.is_empty());
         // The chosen cell can be cleared again, here by touch.
         let fire = row(&controls, "fire");
         controls.scroll(isize::MAX);
@@ -682,11 +682,11 @@ mod tests {
         assert!(!controls.is_open());
         press(&mut controls, "Space");
         press(&mut controls, "KeyJ");
-        assert_eq!(controls.take().actions, ["jump"]);
+        assert_eq!(controls.take([0.; 2], [0.; 2]).actions, ["jump"]);
 
         let mut next = open("[input]", data.path())?;
         press(&mut next, "KeyJ");
-        assert_eq!(next.take().actions, ["jump"]);
+        assert_eq!(next.take([0.; 2], [0.; 2]).actions, ["jump"]);
         // A saved mapping that no longer fits leaves the defaults.
         let taken = "[input]\n[input.bindings.fire]\nkeyboard = ['KeyJ']";
         let mut broken = NativeControls::default();
@@ -696,7 +696,7 @@ mod tests {
                 .is_err()
         );
         press(&mut broken, "Space");
-        assert_eq!(broken.take().actions, ["jump"]);
+        assert_eq!(broken.take([0.; 2], [0.; 2]).actions, ["jump"]);
         Ok(())
     }
 
