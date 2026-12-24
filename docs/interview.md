@@ -212,3 +212,20 @@ obfuscation beyond stripping and platform device acceptance remain open.
 | What authoring and production workflows matter most: collaboration, large asset catalogs, animation, cinematics, localization, accessible UI, mods, or world editing? | Prioritize workflows exercised by the selected standalone workload. | Editor investment, content cooking, compatibility policy and collaboration format. |
 
 After each round, record the decision, why it matters, the document or milestone it changes, and any experiment needed to validate it.
+
+## Native game module decisions
+
+The [M2.30 proposal](native-game-modules.md) is a design, not an implemented
+engine promise. The owner should settle these choices before the public API is
+frozen. The recommendations below keep the first implementation bounded.
+
+| Decision for the owner | Recommended default | Why it matters and how to validate it |
+| --- | --- | --- |
+| Which first workload needs Rust instead of Rhai? | Use one small engine-owned deterministic counter fixture, then select a real performance bottleneck from a game. | Determines the smallest useful API; compare fixed-tick CPU and iteration cost before adding more commands. |
+| How stable should the module API be? | Version `rgine-module-api` as `v1` and pin it to the exact engine commit for the first release; require an explicit adapter for later versions. | Prevents a game crate from silently compiling against changed engine internals; test a mismatched version at build time. |
+| Can modules be loaded or replaced while a player is running? | Statically link trusted game crates and require a rebuild and restart for module changes. Keep Rhai and HUD live editing. | Works on iOS and web without dynamic loading; verify the restart notice and save restoration. |
+| Which target may omit a module? | None when a scene declares it; fail the target build with a capability diagnostic. | Preserves replay and gameplay parity; test a deliberately unsupported capability on each claimed target. |
+| What state and migration format should v1 use? | A bounded JSON-compatible value with a declared schema version and deterministic migration owned by the game. | Reuses the existing save contract; test old, current, newer and malformed checkpoints. |
+| What should a module failure do? | Roll back returned errors and invalid commands. Catch native unwinds only where supported; stop a trapped web session and preserve its last checkpoint. | Avoids claiming recovery that a Wasm target cannot guarantee; run error and panic fixtures on native and web. |
+| Which permissions belong in v1? | Only deterministic observations and typed state, checkpoint and presentation requests. Defer direct storage, network and SDK access. | Limits the public API and supports offline replay; verify a missing capability fails at build time. Native Rust still requires trusted source review. |
+| What budgets and order should apply? | One declared module order per scene, with per-target CPU, state size and command limits chosen from measurements. | Makes state transitions repeatable and controls cost; profile the fixture and a representative game workload before setting release thresholds. |
