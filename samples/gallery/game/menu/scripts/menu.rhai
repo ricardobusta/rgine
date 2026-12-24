@@ -63,6 +63,8 @@ fn update(state, event) {
         }
     }
     for i in 0..9 { state["done" + (i + 1)] = retro[i] in completed; }
+    // The settings return to the same choice.
+    if "settings" in actions { return #{state:#{saves:saves, pick:pick}, scene:"settings", checkpoint:checkpoint}; }
     if open != () { return #{state:#{saves:saves}, scene:open, checkpoint:checkpoint}; }
     #{state:state, checkpoint:checkpoint}
 }

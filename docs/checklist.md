@@ -107,7 +107,7 @@ Decided on 2026-12-23: the implementation of M2.21 to M2.24 is finished, and the
 - [x] **Mac, outlines.** The `outline::` GPU tests passed on Metal, and `tools/test-outline.mjs` passed in Chrome on WebGPU and WebGL2 on 2026-12-23. M2.36.
 - [x] **Mac, memory soak.** The [30-minute runs](verification.md#memory-soak) on Metal and in Chrome on WebGPU and WebGL2 passed on an Apple M3 Max on 2026-12-24 at `e8dff03`. The browser total needs Linux, so Chrome reported only its script heap. M2.32.
 - [x] **Mac, view styles.** On 2026-12-24 at `e417c46`, the full web lane passed on WebGPU and WebGL2, and all four `view::` GPU tests passed on Metal. Two Views replay and the pixel-only shader package check passed. The [earlier Mac follow-up](verification.md#view-styles) found a native HUD layout gap in Pocket Arcade, which M2.37 closes. Windows and mobile view runs remain open. M2.34.
-- [ ] **Mac, native menus.** Open the gallery `.app` and go through every sample's menu and HUD. Compare Pocket Arcade with the browser, click each menu button, and resize the window. Select Arabic and Japanese, and check that the choice survives a restart. M2.37.
+- [ ] **Mac, native menus.** Open the gallery `.app` and go through every sample's menu and HUD. Compare Pocket Arcade with the browser, click each menu button, and resize the window. Open **Settings**, select Arabic and Japanese, and check that the choice survives a restart. M2.37.
 - [x] **Mac, WebGPU.** The blended animations passed in Chrome on WebGPU and WebGL2 on 2026-12-23. M1.7.
 - [x] **Mac, browser audio.** The varied sound cues passed in a packaged browser game on 2026-12-23. M2.15.
 - [ ] **Native audio.** Listen to the varied sound cues on a device with a native player. M2.15.

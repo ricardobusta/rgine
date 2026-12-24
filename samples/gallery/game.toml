@@ -3,13 +3,13 @@ name = "Rgine Gallery"
 description = "Six games and nine small Retro games in one project. Choose a cover in the menu. Escape returns to it."
 entry = "menu"
 save_id = "rgine.gallery"
-actions = ["1", "2", "3", "4", "5", "6", "7", "retro_1", "retro_2", "retro_3", "retro_4", "retro_5", "retro_6", "retro_7", "retro_8", "retro_9", "Escape", "start", "restart", "interact", "jump", "p", "claim", "upgrade", "service_request", "review_request", "more", "fewer"]
+actions = ["1", "2", "3", "4", "5", "6", "7", "retro_1", "retro_2", "retro_3", "retro_4", "retro_5", "retro_6", "retro_7", "retro_8", "retro_9", "settings", "Escape", "start", "restart", "interact", "jump", "p", "claim", "upgrade", "service_request", "review_request", "more", "fewer"]
 
 [services]
 review_prompts = "fake"
 rewarded_ads = "fake"
 
-# Texts of the menu.
+# Texts of the menu and the settings.
 [localization]
 default = "en"
 fallback = "en"
@@ -19,6 +19,9 @@ direction = "ltr"
 
 [localization.locales.en.messages]
 sample_title = "Rgine Gallery"
+settings = "Settings"
+language = "Language"
+back = "Back"
 games = "Games"
 retro = "Retro"
 stages_cleared = "Stages cleared"
@@ -37,6 +40,9 @@ direction = "rtl"
 
 [localization.locales.ar.messages]
 sample_title = "معرض Rgine"
+settings = "الإعدادات"
+language = "اللغة"
+back = "رجوع"
 games = "الألعاب"
 retro = "ريترو"
 stages_cleared = "المراحل المكتملة"
@@ -46,12 +52,16 @@ direction = "ltr"
 
 [localization.locales.ja.messages]
 sample_title = "Rgine ギャラリー"
+settings = "設定"
+language = "言語"
+back = "戻る"
 games = "ゲーム"
 retro = "レトロ"
 stages_cleared = "クリアしたステージ"
 
 [scenes]
 menu = "game/menu/scenes/menu.json"
+settings = "game/menu/scenes/settings.json"
 sunwake-title = "game/sunwake/scenes/title.json"
 hall = "game/sunwake/scenes/hall.json"
 court = "game/sunwake/scenes/court.json"
@@ -107,6 +117,7 @@ arcade_migration = "game/pocket-arcade/tests/migration.json"
 
 [assets]
 ui-menu = { path = "game/menu/ui/menu.html" }
+ui-settings = { path = "game/menu/ui/settings.html" }
 cover-sunwake = { path = "game/menu/assets/textures/cover-sunwake.png" }
 cover-target-run = { path = "game/menu/assets/textures/cover-target-run.png" }
 cover-lantern-isles = { path = "game/menu/assets/textures/cover-lantern-isles.png" }

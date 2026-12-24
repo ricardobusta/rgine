@@ -11,6 +11,8 @@
     {"input":{"movement":[0,0]}},
     {"input":{"movement":[0,1]},"expect":{"/state/pick":2}},
     {"input":{"movement":[0,0]}},
+    {"input":{"actions":["settings"]},"expect":{"/scene":"settings","/assets/live":1}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/state/pick":2,"/assets/live":17}},
     {"input":{"actions":["start"]},"expect":{"/scene":"isles"}},
     {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/state/pick":0}},
     {"input":{"actions":["1"]},"expect":{"/scene":"sunwake-title"}},

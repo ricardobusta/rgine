@@ -298,8 +298,11 @@ try {
         const saves=await openSaves("rgine.gallery");
         const record=await saves.load("locale");saves.close();return record;
     }),{version:2,payload:{tag:"ja"}});
+    await switchPage.locator('[data-action="settings"]').click();
+    await enter();
+    assert.equal(await switchPage.locator("h1").textContent(),"設定");
     await switchPage.locator('[data-locale="ar"]').click();
-    assert.equal(await switchPage.locator("h1").textContent(),"معرض Rgine");
+    assert.equal(await switchPage.locator("h1").textContent(),"الإعدادات");
     assert.equal(await switchPage.locator('[data-locale="ar"]').getAttribute("aria-pressed"),"true");
     await switchPage.waitForFunction(async()=>{
         const {openSaves}=await import("./saves.js");
@@ -307,6 +310,9 @@ try {
         const record=await saves.load("locale");saves.close();
         return record?.version===2&&record.payload.tag==="ar";
     });
+    await switchPage.locator('[data-action="Escape"]').click();
+    await enter();
+    assert.equal(await switchPage.locator("h1").textContent(),"معرض Rgine");
     await switchPage.locator('.grid [data-action="retro_1"]').click();
     await switchPage.evaluate(()=>window.advance(2));
     await switchPage.locator(".top [data-action=Escape]").click();

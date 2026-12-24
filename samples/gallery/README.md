@@ -17,6 +17,9 @@ arrow keys and press **Enter**. The keys 1 to 7 open the larger games at once.
 **Escape** or the **Menu** button returns to the menu. If the browser captured
 the mouse, the first Escape releases it.
 
+The **Settings** button opens a screen with the list of languages. The choice
+stays after a restart.
+
 | Key | Game | Scenes | Replays |
 | --- | --- | --- | --- |
 | 1 | [Sunwake](game/sunwake/README.md), light puzzles, exploration and a saved crossing | `sunwake-title`, `hall`, `court`, `sunrise` | `crossing`, `resume`, `first_save` |
@@ -45,7 +48,7 @@ notes. Inside it, files are grouped by type.
 ```text
 game.toml          IDs and paths of every game
 game/
-  menu/            the menu, its covers and the tour replay
+  menu/            the menu, its covers, the settings and the tour replay
   shared/          code and assets used by more than one game
   sunwake/
     README.md      controls, notes and commands

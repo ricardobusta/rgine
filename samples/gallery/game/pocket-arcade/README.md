@@ -48,7 +48,7 @@ both backends. Screenshots go to `samples/gallery/.rgine/captures/`. Tests use a
 frame clock. Actual frame rate and physical phone usability need separate
 measurements.
 
-The menu has small English, Arabic and Japanese catalogs. Open the preview with `?locale=ar` or `?locale=ja`, or use the language buttons, to inspect right-to-left direction, CJK text, and English fallback for untranslated keys. The selection persists across scene changes and reloads through the versioned browser save slot. This verifies browser text behavior; shipped font assets and physical-device rendering are not covered yet.
+The menu has small English, Arabic and Japanese catalogs. Open the preview with `?locale=ar` or `?locale=ja`, or choose a language in **Settings**, to inspect right-to-left direction, CJK text, and English fallback for untranslated keys. The selection persists across scene changes and reloads through the versioned browser save slot. This verifies browser text behavior; shipped font assets and physical-device rendering are not covered yet.
 
 ## Inspect performance
 

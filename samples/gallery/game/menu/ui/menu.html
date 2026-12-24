@@ -3,9 +3,7 @@ main{pointer-events:auto;box-sizing:border-box;height:100%;display:flex;flex-dir
 .bar{display:flex;align-items:center;justify-content:space-between}
 h1{margin:0;font:800 24px/1 system-ui}
 h2{margin:0 0 9px;font:700 13px/1 system-ui;letter-spacing:.14em;text-transform:uppercase;color:#b7bfe6}
-.languages{display:flex;gap:6px}
-.languages button{padding:5px 10px;border:1px solid #6f7bb0;border-radius:8px;background:#232a4c;color:#f6f3ff;font:600 12px system-ui;cursor:pointer}
-.languages button[aria-pressed="true"]{background:#4b5796;border-color:#f6f3ff}
+.settings{padding:6px 14px;border:1px solid #6f7bb0;border-radius:8px;background:#232a4c;color:#f6f3ff;font:600 13px system-ui;cursor:pointer}
 .stage{height:27vh}
 .hero{display:flex;align-items:center;gap:3vw;height:27vh}
 .hero small{display:block;font:600 13px/1.2 system-ui;color:var(--ink)}
@@ -32,7 +30,7 @@ button:focus-visible{outline:3px solid #fff2c9;outline-offset:3px}
 @media(max-height:520px){.stage{display:none}main{--g:min(13.4vw,28vh);--r:min(9vw,20vh);padding-top:10px;gap:6px}.card em{display:none}}
 @media(max-aspect-ratio:1/1){.stage,.keys{display:none}main{--g:min(28vw,15vh);--r:min(28vw,11vh);justify-content:flex-start;gap:18px}.row{flex-wrap:wrap;justify-content:space-around;gap:12px 8px}.card em{display:none}}
 </style>
-<div class="bar"><h1 data-l10n="sample_title">Rgine Gallery</h1><div class="languages" role="group" aria-label="Language"><button data-locale="en">EN</button><button data-locale="ar">AR</button><button data-locale="ja">JA</button></div></div>
+<div class="bar"><h1 data-l10n="sample_title">Rgine Gallery</h1><button class="settings" data-action="settings" data-l10n="settings">Settings</button></div>
 <div class="stage">
 <div data-visible="pick0"><div class="hero" style="--ink:#ffcd89"><div class="art" data-image="cover-sunwake"></div><div><small>Puzzle and exploration</small><strong>Sunwake</strong><p>Turn mirrors to guide a beam of light, rebuild the artifact and wake the sun.</p><button data-action="1">Play</button></div></div></div>
 <div data-visible="pick1"><div class="hero" style="--ink:#ffb467"><div class="art" data-image="cover-target-run"></div><div><small>Shooting stall</small><strong>Target Run</strong><p>Monsters hide behind painted wood in a forest clearing. You have one minute.</p><button data-action="2" data-capture>Play</button></div></div></div>
