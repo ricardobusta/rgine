@@ -74,7 +74,7 @@ try{
             await page.locator('.panel [data-action="restart"]').first().click();
             await step(1);
             assert.equal(await panel(0),"Score\n0");
-            assert.equal(await panel(2),"Time\n60");
+            assert.equal(await panel(2),"Wave\n1 / 5");
 
             // A better score than the stored one is kept across reloads.
             await page.evaluate(async()=>{

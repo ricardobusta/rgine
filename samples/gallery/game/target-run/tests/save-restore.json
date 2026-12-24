@@ -3,7 +3,7 @@
   "steps": [
     {"input":{"saved":{"version":1,"games":{"target_run":{"version":1,"bestScore":4}}}}},
     {"input":{"actions":["2"]},"expect":{"/state/best":4,"/state/bestText":"Best score 4"}},
-    {"ticks":3599,"expect":{"/state/over":false}},
-    {"expect":{"/state/over":true,"/state/newBest":false,"/state/saves/target_run/bestScore":4}}
+    {"ticks":7100,"expect":{"/state/over":false}},
+    {"ticks":400,"expect":{"/state/over":true,"/state/stars":0,"/state/escaped":36,"/state/newBest":false,"/state/saves/target_run/bestScore":4}}
   ]
 }

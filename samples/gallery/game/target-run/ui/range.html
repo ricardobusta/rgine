@@ -15,15 +15,20 @@ button:hover{background:#6a4326}
 .panel p{margin:4px 0}
 .row{display:flex;justify-content:center;gap:10px;margin-top:16px}
 .keys{position:absolute;right:20px;bottom:22px;font-size:13px}
+.wave{position:absolute;left:50%;top:24%;transform:translateX(-50%);padding:10px 26px 12px;border-radius:14px;background:#3a2417d9;border:2px solid #d9a45a;text-align:center;white-space:nowrap;font:800 24px system-ui}
+.wave small{display:block;font:600 13px system-ui;color:#f0c27a}
+.stars{display:flex;justify-content:center;gap:10px;margin:10px 0}
+.star{width:44px;height:44px;border-radius:50%;background:#24150c;color:#ffe08a;font:800 30px/42px system-ui}
 .touch{display:none}
 @media(max-width:900px){.keys{display:none}}
 @media(max-width:600px){.top{flex-direction:column}.score{gap:8px;padding:8px 12px 10px}}
 @media(pointer:coarse){.keys{display:none}.touch{display:block}.fire{position:absolute;right:24px;bottom:calc(env(safe-area-inset-bottom) + 24px);width:96px;height:96px;border-radius:50%}.left{right:auto;left:24px}}
 </style>
-<div class="top"><div class="side"><button data-action="Escape">Menu</button><button data-action="p" data-visible="playing">Pause</button></div><div class="score"><div><small>Score</small><span data-bind="score"></span></div><div><small>Combo</small><span data-bind="comboText"></span></div><div><small>Time</small><span data-bind="timeText"></span></div><div><small>Best</small><span data-bind="best"></span></div></div></div>
+<div class="top"><div class="side"><button data-action="Escape">Menu</button><button data-action="p" data-visible="playing">Pause</button></div><div class="score"><div><small>Score</small><span data-bind="score"></span></div><div><small>Combo</small><span data-bind="comboText"></span></div><div><small>Wave</small><span data-bind="waveText"></span></div><div><small>Best</small><span data-bind="best"></span></div></div></div>
 <div class="cross" data-look="interact" data-visible="playing"></div><div class="dot" data-visible="playing"></div>
+<div class="wave" data-visible="banner"><small>Wave <span data-bind="waveText"></span></small><span data-bind="waveTitle"></span></div>
 <div class="note" data-visible="message"><span data-bind="notice"></span></div>
 <div class="keys" data-visible="playing">Aim with the mouse · Click to shoot · Spare the blue owls · P to pause</div>
 <div class="touch" data-visible="playing"><button class="fire left" data-button="press" data-action="interact">Fire</button><button class="fire" data-button="press" data-action="interact">Fire</button></div>
 <div class="panel" data-visible="paused"><h2>Paused</h2><div class="row"><button data-action="p" data-capture>Resume</button><button data-action="restart" data-capture>Start over</button></div></div>
-<div class="panel" data-visible="over"><h2>Closing time</h2><p>You scored <span data-bind="score"></span></p><p data-bind="bestText"></p><p data-bind="accuracy"></p><div class="row"><button data-action="restart" data-capture>Play again</button><button data-action="Escape">Menu</button></div></div>
+<div class="panel" data-visible="over"><h2>The clearing is safe</h2><div class="stars"><span class="star"><span data-visible="star1">★</span></span><span class="star"><span data-visible="star2">★</span></span><span class="star"><span data-visible="star3">★</span></span></div><p>You scored <span data-bind="score"></span></p><p data-bind="bestText"></p><p data-bind="beatenText"></p><p data-bind="accuracy"></p><div class="row"><button data-action="restart" data-capture>Play again</button><button data-action="Escape">Menu</button></div></div>

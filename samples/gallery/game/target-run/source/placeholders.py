@@ -12,8 +12,17 @@ SAMPLE = "target-run"
 WOOD, DARK, CREAM = "b57b48", "6d4630", "f3e3bd"
 
 
+# A beaten monster has crosses for eyes.
+beaten = False
+
+
 def eyes(mesh, x, y, z, size, look=0., brow=False):
     for side in (-1, 1):
+        if beaten:
+            mesh.ball(side * x, y, z, size, size * 1.15, size * .6, "fffbe6", 8, 5)
+            for turn in (-45, 45):
+                mesh.add(Mesh().box(side * x, y - size * .85, z - size * .62, size * .34, size * 1.7, size * .2, "2a1b33").turned((side * x, y, z), z=turn))
+            continue
         mesh.ball(side * x, y, z, size, size * 1.15, size * .6, "fffbe6", 8, 5)
         mesh.ball(side * x + look, y, z - size * .5, size * .5, size * .6, size * .3, "2a1b33", 6, 4)
         if brow:
@@ -76,11 +85,12 @@ def moth(t):
     return eyes(mesh, .1, .06, -.3, .09)
 
 
-def owl(t):
+def owl(t, flying=False):
     bob = math.sin(t * math.tau)
+    wing = 80 + bob * 55 if flying else 12 + bob * 10
     mesh = Mesh().ball(0, .4, 0, .3, .4, .28, "4aa8d8", 10, 7).ball(0, .32, -.14, .21, .27, .18, "eaf6ff", 9, 6)
     for side in (-1, 1):
-        mesh.add(Mesh().ball(side * .31, .4, .02, .07, .26, .17, "2f7fb5", 7, 5).turned((side * .28, .6, 0), z=side * (12 + bob * 10)))
+        mesh.add(Mesh().ball(side * .31, .4, .02, .07, .26, .17, "2f7fb5", 7, 5).turned((side * .28, .6, 0), z=side * wing))
         mesh.add(Mesh().round(side * .17, .72, 0, [(0, .07), (.16, 0)], "2f7fb5", 5).turned((side * .17, .72, 0), z=-side * 18))
         mesh.ball(side * .1, .01, -.12, .07, .04, .1, "ffb43f", 6, 3)
     eyes(mesh, .11, .58, -.23, .11)
@@ -88,21 +98,37 @@ def owl(t):
     return mesh.box(0, .22, -.3, .34, .06, .06, "ff6f91").moved(y=abs(bob) * .06)
 
 
-def hit(base, step, height, center=False):
-    """Squash the monster, then burst into leaves."""
-    mesh = Mesh()
-    if step < 2:
-        k = (.72, .42)[step]
-        mesh.add(base).moved(scale=(1.5 - k * .5, k, 1.5 - k * .5))
-    middle = 0 if center else height * .45
-    spread = (.35, .6, .85, 1.1)[step] * height * .7
-    for i in range(12 + step * 5):
-        a, b = i * 2.4, math.sin(i * 1.7)
-        x, y, z = math.cos(a) * spread, middle + b * spread * .8 + step * .06, math.sin(a) * spread * .5
-        size = (.13, .13, .11, .07)[step]
-        leaf = Mesh().ball(x, y, z, size, size * .3, size * .7, ("8ed05c", "f2b84b", "e9804a")[i % 3], 5, 3)
-        mesh.add(leaf.turned((x, y, z), x=i * 50, z=i * 77 + step * 30))
+def puff(mesh, y, step):
+    """A ring of dust that grows, thins out and is gone after three steps."""
+    spread, size = (.55, .95, 1.25)[step], (.2, .17, .08)[step]
+    for i in range(9):
+        a = i * math.tau / 9 + step * .2
+        mesh.ball(math.cos(a) * spread, y + size * .6 + step * .1, math.sin(a) * spread * .7, size, size * .8, size, ("f3e3bd", "dcc79a")[i % 2], 6, 4)
     return mesh
+
+
+def fall(make, step):
+    """Tip over backwards, bounce once on the ground and leave a puff of dust.
+
+    The first step is also the flinch of a monster that has hits left."""
+    lean = (14, 40, 68, 88, 80, 88, 88, 88)[step]
+    mesh = make(.12).turned((0, 0, 0), x=lean)
+    # The back stays on the ground instead of sinking into it.
+    low = min(point[1] for point, _ in mesh.vertices)
+    mesh.moved(y=(.12 if step == 4 else 0) - min(low, 0))
+    if step >= 6:
+        k = (.6, .22)[step - 6]
+        mesh.moved(scale=(k, k, k))
+    return puff(mesh, 0, step - 5) if step >= 5 else mesh
+
+
+def tumble(make, step):
+    """The moth rolls over in the air while the script lets it drop."""
+    mesh = make(.25 if step % 2 else .75).turned((0, 0, 0), x=(20, 70, 125, 180, 180, 180, 180, 180)[step], z=(0, 15, 30, 10, 0, 0, 0, 0)[step])
+    if step >= 6:
+        k = (.6, .22)[step - 6]
+        mesh.moved(scale=(k, k, k))
+    return puff(mesh, -.25, step - 5) if step >= 5 else mesh
 
 
 def board(points, tint, edge=DARK, thick=.12):
@@ -177,6 +203,7 @@ def ground():
 
 
 def build():
+    global beaten
     def save(mesh, name):
         mesh.save(SAMPLE, name)
     save(ground(), "range-ground")
@@ -264,13 +291,16 @@ def build():
     for x in (-.6, .6):
         cloud.box(x, .4, .05, .04, 7, .04, "d8c08a")
     save(cloud, "obstacle-cloud")
-    for name, make, height in (("blob", blob, .9), ("imp", imp, 1.3), ("brute", brute, 2.1), ("moth", moth, .9)):
+    for name, make in (("blob", blob), ("imp", imp), ("brute", brute), ("moth", moth)):
         for i in range(8):
             save(make(i / 8), f"monster-{name}-{i}")
-        for i in range(4):
-            save(hit(make(0), i, height, name == "moth"), f"monster-{name}-hit-{i}")
+        for i in range(8):
+            beaten = i > 0
+            save((tumble if name == "moth" else fall)(make, i), f"monster-{name}-fall-{i}")
+        beaten = False
     for i in range(8):
         save(owl(i / 8), f"friend-owl-{i}")
+        save(owl(i / 8, True), f"friend-owl-fly-{i}")
     bow = Mesh().box(0, -.05, -.25, .07, .08, .62, "a0683c").box(0, -.2, .02, .06, .18, .09, DARK).box(0, .035, -.32, .025, .025, .5, CREAM)
     for side in (-1, 1):
         bow.add(Mesh().box(side * .17, -.03, -.5, .36, .05, .06, "d9534a").turned((0, 0, -.5), y=side * -18))

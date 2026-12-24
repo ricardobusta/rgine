@@ -1,61 +1,47 @@
-// A shooting stall with three rails. Painted obstacles slide along the rails
-// and monsters cross behind them. Shots follow the view ray in event.aim.
+// A shooting stall with three rails. Monsters step out from the sides, stop in
+// the open for a moment and leave. Shots follow the view ray in event.aim.
 
 fn monster(kind) {
-    // half width, bottom, top, hits, points, speed
+    // half width, bottom, top, hits, points, speed, ticks in the open
     switch kind {
-        "blob" => [0.5, 0.0, 1.35, 1, 10, 0.034],
-        "imp" => [0.48, 0.0, 1.45, 1, 20, 0.062],
-        "brute" => [0.85, 0.0, 2.15, 3, 50, 0.022],
-        "moth" => [0.75, -0.42, 0.42, 1, 30, 0.05],
-        _ => [0.42, 0.0, 0.95, 1, 0, 0.04],
+        "blob" => [0.55, -0.1, 1.4, 1, 10, 0.055, 110],
+        "imp" => [0.52, -0.1, 1.5, 1, 20, 0.1, 80],
+        "brute" => [0.9, -0.1, 2.2, 3, 50, 0.04, 170],
+        "moth" => [0.8, -0.5, 0.5, 1, 30, 0.065, 90],
+        _ => [0.42, 0.0, 0.95, 1, 0, 0.06, 90],
     }
 }
 
-// The next pseudo-random number of the round, from 0 up to `most`.
-fn roll(most) {
-    this.dice = (this.dice * 1103515245 + 12345) % 2147483648;
-    this.dice / 65536 % most
-}
-
 fn obstacle_x(o, clock) {
-    let x = (o.x + clock.to_float() * o.speed) % 28.0;
-    if x < 0.0 { x += 28.0; }
+    if o.speed == 0.0 { return o.x; }
+    let x = (o.x + 14.0 + clock.to_float() * o.speed) % 28.0;
     x - 14.0
 }
 
 fn fresh(saves, best, level) {
     let slots = [];
     for m in level.monsters {
-        slots.push(#{id:m.id, kind:m.kind, on:false, x:0.0, y:0.0, z:0.0, way:1, hp:0, hurt:0, gone:0});
+        slots.push(#{id:m.id, kind:m.kind, on:false, x:0.0, y:0.0, z:0.0, way:1, stop:0.0, wait:0, hp:0, hurt:0, gone:0, pace:0});
     }
-    #{saves:saves, best:best, slots:slots, clock:0, dice:2024, next:50, score:0, combo:1, streak:0,
-      shots:0, hits:0, cooldown:0, paused:false, over:false, newBest:false, notice:"", noticeEnd:0,
-      timeText:"60", comboText:"", bestText:"", accuracy:"", playing:true, message:false, hidden:#{}}
+    #{saves:saves, best:best, slots:slots, clock:0, wave:0, since:-90, sent:0, score:0, combo:1, streak:0,
+      shots:0, hits:0, beaten:0, escaped:0, cooldown:0, paused:false, over:false, newBest:false,
+      notice:"", noticeEnd:0, stars:0}
 }
 
-fn send_out(s, level) {
-    // Later waves are faster and bring harder monsters.
-    let wave = s.clock * 4 / 3600;
-    let pick = s.roll(100);
-    let kind = if pick < 14 { "owl" }
-        else if pick < 26 + wave * 6 { "moth" }
-        else if wave > 0 && pick < 40 + wave * 6 { "brute" }
-        else if pick < 72 { "imp" }
-        else { "blob" };
-    let rail = s.roll(3);
-    let way = if s.roll(2) == 0 { 1 } else { -1 };
+fn send_out(s, level, line) {
+    let kind = line[1];
     for i in 0..s.slots.len() {
         let m = s.slots[i];
         if m.on || m.kind != kind { continue; }
-        m.on = true; m.way = way; m.x = -11.5 * way.to_float();
-        m.y = if kind == "moth" { 2.6 + rail.to_float() * 0.5 } else { 0.0 };
-        m.z = level.rails[rail] - 1.2;
-        m.hp = monster(kind)[3]; m.hurt = 0; m.gone = 0;
+        // The side says where it starts, so it walks the other way.
+        m.on = true; m.way = -line[3]; m.x = line[3].to_float() * (9.0 + line[2].to_float() * 2.5);
+        m.y = if kind == "moth" { 2.5 + line[2].to_float() * 0.4 } else { 0.0 };
+        m.z = level.rails[line[2]] - 1.2;
+        m.stop = line[4]; m.wait = monster(kind)[6];
+        m.hp = monster(kind)[3]; m.hurt = 0; m.gone = 0; m.pace = 0;
         s.slots[i] = m;
         break;
     }
-    s.next = s.clock + 62 - wave * 9 + s.roll(20);
     s
 }
 
@@ -88,7 +74,6 @@ fn trace(s, level, from, ray) {
 }
 
 fn update(s, event) {
-    const ROUND = 3600;
     let actions = event.input.actions;
     if "Escape" in actions { return #{state:#{saves:s.saves}, scene:"menu"}; }
     if event.phase == "enter" {
@@ -108,19 +93,38 @@ fn update(s, event) {
 
     if event.phase == "step" && !s.paused && !s.over {
         s.clock += 1;
+        s.since += 1;
         s.cooldown = max(0, s.cooldown - 1);
-        if s.clock >= s.next && s.clock < 3500 { s = send_out(s, level); }
+        let wave = level.waves[s.wave].monsters;
+        if s.sent < wave.len() && s.since >= wave[s.sent][0] {
+            s = send_out(s, level, wave[s.sent]);
+            s.sent += 1;
+        }
+        let busy = false;
         for i in 0..s.slots.len() {
             let m = s.slots[i];
             if !m.on { continue; }
+            busy = true;
             if m.gone > 0 {
                 m.gone += 1;
-                if m.gone > 24 { m.on = false; }
+                if m.kind == "owl" { m.y += 0.07; m.x += 0.05 * m.way.to_float(); if m.gone > 90 { m.on = false; } }
+                else {
+                    // A beaten moth drops until it lies on the ground.
+                    if m.kind == "moth" { m.y = max(0.3, m.y - m.gone.to_float() * 0.0075); }
+                    if m.gone > 44 { m.on = false; }
+                }
+            } else if m.hurt > 0 {
+                m.hurt -= 1;
             } else {
-                m.hurt = max(0, m.hurt - 1);
-                let pace = monster(m.kind)[5] * (1.0 + s.clock.to_float() / 5400.0);
-                if m.hurt == 0 { m.x += pace * m.way.to_float(); }
-                if m.x.abs() > 11.6 { m.on = false; }
+                let way = m.way.to_float();
+                if (m.stop - m.x) * way <= 0.0 && m.wait > 0 { m.wait -= 1; }
+                else {
+                    m.x += monster(m.kind)[5] * way; m.pace += 1;
+                    if m.x * way > 9.0 + (level.rails[0] - 1.2 - m.z) / 6.0 * 2.5 {
+                        m.on = false;
+                        if m.kind != "owl" { s.escaped += 1; }
+                    }
+                }
             }
             s.slots[i] = m;
         }
@@ -134,15 +138,15 @@ fn update(s, event) {
             if slot != () {
                 let m = s.slots[slot];
                 sound = "splat";
-                m.hp -= 1; m.hurt = 10;
+                m.hp -= 1; m.hurt = 12;
                 if m.kind == "owl" {
                     m.gone = 1; s.score = max(0, s.score - 30); s.streak = 0; s.notice = "Not the owl!  -30";
                 } else {
                     s.hits += 1; s.streak += 1;
-                    if m.hp > 0 { s.notice = "One more time!"; }
+                    if m.hp > 0 { s.notice = if m.hp == 1 { "One more!" } else { "Two more!" }; }
                     else {
                         let points = monster(m.kind)[4] * s.combo;
-                        m.gone = 1; s.score += points; s.notice = "+" + points;
+                        m.gone = 1; s.score += points; s.beaten += 1; s.notice = "+" + points;
                     }
                 }
                 s.slots[slot] = m;
@@ -154,28 +158,38 @@ fn update(s, event) {
             s.noticeEnd = s.clock + 45;
         }
 
-        if s.clock >= ROUND {
-            s.over = true; sound = "awaken";
-            s.newBest = s.score > s.best;
-            if s.newBest {
-                s.best = s.score;
-                s.saves.target_run = #{version:1, bestScore:s.best};
-                checkpoint = #{version:1, games:s.saves};
+        // The next wave starts when the range is empty.
+        if s.sent == wave.len() && !busy {
+            if s.wave + 1 < level.waves.len() { s.wave += 1; s.sent = 0; s.since = -120; }
+            else {
+                s.over = true; sound = "awaken";
+                s.stars = if s.escaped <= 2 && s.hits * 100 >= s.shots * 75 { 3 } else if s.escaped <= 10 { 2 } else if s.beaten > 0 { 1 } else { 0 };
+                s.newBest = s.score > s.best;
+                if s.newBest {
+                    s.best = s.score;
+                    s.saves.target_run = #{version:1, bestScore:s.best};
+                    checkpoint = #{version:1, games:s.saves};
+                }
             }
         }
     }
 
     let poses = #{};
     let frames = #{};
+    s.hidden = #{};
     for m in s.slots {
         s.hidden[m.id] = !m.on;
+        let waiting = m.wait > 0 && (m.stop - m.x) * m.way.to_float() <= 0.0;
         let y = m.y;
-        if m.kind == "moth" && m.gone == 0 { y += sin(s.clock.to_float() * 0.09) * 0.3; }
-        // The figures look a little towards the player while they walk.
-        poses[m.id] = [m.x, y, m.z, if m.gone > 0 { 180.0 } else { 180.0 - 50.0 * m.way.to_float() }];
-        frames[m.id] = if m.gone > 0 { 8 + min(3, m.gone / 6) }
-            else if m.hurt > 5 { 8 }
-            else { s.clock / (if m.kind == "brute" { 7 } else { 4 }) % 8 };
+        if m.kind == "moth" && m.gone == 0 { y += sin(s.clock.to_float() * 0.07) * 0.2; }
+        // They look where they walk, and at the player while they stand or fall.
+        poses[m.id] = [m.x, y, m.z, if m.gone > 0 || m.hurt > 0 || waiting { 180.0 } else { 180.0 - 60.0 * m.way.to_float() }];
+        frames[m.id] = if m.kind == "owl" && m.gone > 0 { 8 + m.gone / 2 % 8 }
+            else if m.gone > 0 { 8 + [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 6, 7][min(11, m.gone * 12 / 45)] }
+            else if m.hurt > 0 { 8 }
+            else if m.kind == "moth" { s.clock / 3 % 8 }
+            else if waiting { s.clock / (if m.kind == "blob" { 6 } else { 12 }) % 8 * (if m.kind == "blob" { 1 } else { 0 }) }
+            else { m.pace / (if m.kind == "brute" { 7 } else { 4 }) % 8 };
     }
     for o in level.obstacles {
         poses[o.id] = [obstacle_x(o, s.clock), o.y, o.z, 180.0];
@@ -190,12 +204,15 @@ fn update(s, event) {
                       from[2] + ray[2] * ahead + right[1] * 0.2 - up[2] * 0.24,
                       atan(ray[0], -ray[2]).to_degrees()];
 
-    let left = (ROUND - s.clock + 59) / 60;
-    s.timeText = left.to_string();
+    s.waveText = (s.wave + 1) + " / " + level.waves.len();
     s.comboText = "x" + s.combo;
     s.playing = !s.paused && !s.over;
     s.message = s.playing && s.clock < s.noticeEnd;
+    s.banner = s.playing && s.since < 0;
+    s.waveTitle = level.waves[s.wave].title;
+    s.star1 = s.stars > 0; s.star2 = s.stars > 1; s.star3 = s.stars > 2;
     s.accuracy = if s.shots == 0 { "No shots fired" } else { (s.hits * 100 / s.shots) + "% of the shots hit" };
+    s.beatenText = s.beaten + " beaten, " + s.escaped + " got away";
     s.bestText = if s.newBest { "New best score!" } else { "Best score " + s.best };
     #{state:s, poses:poses, frames:frames, sound:sound, checkpoint:checkpoint}
 }
