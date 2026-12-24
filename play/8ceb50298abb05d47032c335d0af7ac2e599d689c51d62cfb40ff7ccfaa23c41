@@ -1,0 +1,838 @@
+{
+ "id": "court",
+ "version": 1,
+ "spawn": [
+  0,
+  0.9,
+  4.4
+ ],
+ "script": "game/sunwake/scripts/sanctuary.rhai",
+ "fixed_camera": false,
+ "min_horizontal_fov": 64,
+ "move_speed": 3,
+ "required": [
+  "ui-court",
+  "chime",
+  "turn",
+  "light-sound"
+ ],
+ "data": {
+  "source": {
+   "at": [
+    2.0,
+    3.0
+   ],
+   "way": [
+    -1,
+    0
+   ],
+   "yaw": 270.0
+  },
+  "mirrors": [
+   {
+    "at": [
+     -2.0,
+     3.0
+    ],
+    "turn": 1
+   },
+   {
+    "at": [
+     -2.0,
+     1.0
+    ],
+    "turn": 3
+   },
+   {
+    "at": [
+     0.0,
+     1.0
+    ],
+    "turn": 0
+   },
+   {
+    "at": [
+     0.0,
+     -3.0
+    ],
+    "turn": 0
+   },
+   {
+    "at": [
+     -2.0,
+     -3.0
+    ],
+    "turn": 2
+   },
+   {
+    "at": [
+     2.0,
+     -3.0
+    ],
+    "turn": 1
+   }
+  ],
+  "beams": 16,
+  "limit": [
+   3.0,
+   5.0
+  ],
+  "targets": [
+   {
+    "at": [
+     -2.0,
+     -1.0
+    ],
+    "y": 1.5,
+    "name": "ring"
+   },
+   {
+    "at": [
+     2.0,
+     -1.0
+    ],
+    "y": 1.5,
+    "name": "core"
+   },
+   {
+    "at": [
+     2.0,
+     1.0
+    ],
+    "y": 1.95,
+    "name": "lens"
+   }
+  ],
+  "altar": [
+   0.0,
+   -5.6
+  ]
+ },
+ "entities": [
+  {
+   "id": "terrace",
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "components": {
+    "asset": "terrace"
+   }
+  },
+  {
+   "id": "altar-stone",
+   "position": [
+    0,
+    0,
+    -5.6
+   ],
+   "components": {
+    "asset": "artifact-altar"
+   }
+  },
+  {
+   "id": "source",
+   "position": [
+    2,
+    0,
+    3
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-source"
+   }
+  },
+  {
+   "id": "source-base",
+   "position": [
+    2,
+    0.8,
+    3
+   ],
+   "components": {
+    "bounds": [
+     0.8,
+     1.6,
+     0.8
+    ],
+    "solid": true
+   }
+  },
+  {
+   "id": "mirror-0",
+   "position": [
+    -2,
+    0,
+    3
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-mirror"
+   }
+  },
+  {
+   "id": "mirror-base-0",
+   "position": [
+    -2,
+    0.8,
+    3
+   ],
+   "components": {
+    "bounds": [
+     0.8,
+     1.7,
+     0.8
+    ],
+    "solid": true,
+    "properties": {
+     "kind": "mirror",
+     "index": 0
+    }
+   }
+  },
+  {
+   "id": "mirror-1",
+   "position": [
+    -2,
+    0,
+    1
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-mirror"
+   }
+  },
+  {
+   "id": "mirror-base-1",
+   "position": [
+    -2,
+    0.8,
+    1
+   ],
+   "components": {
+    "bounds": [
+     0.8,
+     1.7,
+     0.8
+    ],
+    "solid": true,
+    "properties": {
+     "kind": "mirror",
+     "index": 1
+    }
+   }
+  },
+  {
+   "id": "mirror-2",
+   "position": [
+    0,
+    0,
+    1
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-mirror"
+   }
+  },
+  {
+   "id": "mirror-base-2",
+   "position": [
+    0,
+    0.8,
+    1
+   ],
+   "components": {
+    "bounds": [
+     0.8,
+     1.7,
+     0.8
+    ],
+    "solid": true,
+    "properties": {
+     "kind": "mirror",
+     "index": 2
+    }
+   }
+  },
+  {
+   "id": "mirror-3",
+   "position": [
+    0,
+    0,
+    -3
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-mirror"
+   }
+  },
+  {
+   "id": "mirror-base-3",
+   "position": [
+    0,
+    0.8,
+    -3
+   ],
+   "components": {
+    "bounds": [
+     0.8,
+     1.7,
+     0.8
+    ],
+    "solid": true,
+    "properties": {
+     "kind": "mirror",
+     "index": 3
+    }
+   }
+  },
+  {
+   "id": "mirror-4",
+   "position": [
+    -2,
+    0,
+    -3
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-mirror"
+   }
+  },
+  {
+   "id": "mirror-base-4",
+   "position": [
+    -2,
+    0.8,
+    -3
+   ],
+   "components": {
+    "bounds": [
+     0.8,
+     1.7,
+     0.8
+    ],
+    "solid": true,
+    "properties": {
+     "kind": "mirror",
+     "index": 4
+    }
+   }
+  },
+  {
+   "id": "mirror-5",
+   "position": [
+    2,
+    0,
+    -3
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-mirror"
+   }
+  },
+  {
+   "id": "mirror-base-5",
+   "position": [
+    2,
+    0.8,
+    -3
+   ],
+   "components": {
+    "bounds": [
+     0.8,
+     1.7,
+     0.8
+    ],
+    "solid": true,
+    "properties": {
+     "kind": "mirror",
+     "index": 5
+    }
+   }
+  },
+  {
+   "id": "beam-0",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-1",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-2",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-3",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-4",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-5",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-6",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-7",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-8",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-9",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-10",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-11",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-12",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-13",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-14",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-15",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "shape-0",
+   "position": [
+    -2,
+    1.5,
+    -1
+   ],
+   "movable": true,
+   "components": {
+    "asset": "artifact-ring"
+   }
+  },
+  {
+   "id": "seal-0",
+   "position": [
+    -2,
+    1.5,
+    -1
+   ],
+   "components": {
+    "asset": "artifact-seal"
+   }
+  },
+  {
+   "id": "part-0",
+   "position": [
+    -2,
+    1.5,
+    -1
+   ],
+   "components": {
+    "bounds": [
+     1.1,
+     1.4,
+     1.1
+    ],
+    "properties": {
+     "kind": "part",
+     "index": 0
+    }
+   }
+  },
+  {
+   "id": "part-base-0",
+   "position": [
+    -2,
+    0.5,
+    -1
+   ],
+   "components": {
+    "bounds": [
+     1.03,
+     1,
+     1.03
+    ],
+    "solid": true
+   }
+  },
+  {
+   "id": "shape-1",
+   "position": [
+    2,
+    1.5,
+    -1
+   ],
+   "movable": true,
+   "components": {
+    "asset": "artifact-core"
+   }
+  },
+  {
+   "id": "seal-1",
+   "position": [
+    2,
+    1.5,
+    -1
+   ],
+   "components": {
+    "asset": "artifact-seal"
+   }
+  },
+  {
+   "id": "part-1",
+   "position": [
+    2,
+    1.5,
+    -1
+   ],
+   "components": {
+    "bounds": [
+     1.1,
+     1.4,
+     1.1
+    ],
+    "properties": {
+     "kind": "part",
+     "index": 1
+    }
+   }
+  },
+  {
+   "id": "part-base-1",
+   "position": [
+    2,
+    0.5,
+    -1
+   ],
+   "components": {
+    "bounds": [
+     1.03,
+     1,
+     1.03
+    ],
+    "solid": true
+   }
+  },
+  {
+   "id": "shape-2",
+   "position": [
+    2,
+    1.95,
+    1
+   ],
+   "movable": true,
+   "components": {
+    "asset": "artifact-lens"
+   }
+  },
+  {
+   "id": "seal-2",
+   "position": [
+    2,
+    1.95,
+    1
+   ],
+   "components": {
+    "asset": "artifact-seal"
+   }
+  },
+  {
+   "id": "part-2",
+   "position": [
+    2,
+    1.5,
+    1
+   ],
+   "components": {
+    "bounds": [
+     1.1,
+     1.4,
+     1.1
+    ],
+    "properties": {
+     "kind": "part",
+     "index": 2
+    }
+   }
+  },
+  {
+   "id": "part-base-2",
+   "position": [
+    2,
+    0.5,
+    1
+   ],
+   "components": {
+    "bounds": [
+     0.8,
+     1,
+     0.8
+    ],
+    "solid": true
+   }
+  },
+  {
+   "id": "unlit-2",
+   "position": [
+    2,
+    0,
+    1
+   ],
+   "components": {
+    "asset": "light-target-off"
+   }
+  },
+  {
+   "id": "lit-2",
+   "position": [
+    2,
+    0,
+    1
+   ],
+   "components": {
+    "asset": "light-target-on"
+   }
+  },
+  {
+   "id": "whole",
+   "position": [
+    0,
+    2.1,
+    -5.6
+   ],
+   "movable": true,
+   "components": {
+    "asset": "artifact-whole"
+   }
+  },
+  {
+   "id": "altar",
+   "position": [
+    0,
+    1.2,
+    -5.6
+   ],
+   "components": {
+    "bounds": [
+     2.2,
+     2.2,
+     1.6
+    ],
+    "solid": true,
+    "properties": {
+     "kind": "altar"
+    }
+   }
+  },
+  {
+   "id": "west",
+   "position": [
+    -4.2,
+    1,
+    0
+   ],
+   "components": {
+    "bounds": [
+     0.35,
+     2,
+     16
+    ],
+    "solid": true
+   }
+  },
+  {
+   "id": "east",
+   "position": [
+    4.2,
+    1,
+    0
+   ],
+   "components": {
+    "bounds": [
+     0.35,
+     2,
+     16
+    ],
+    "solid": true
+   }
+  },
+  {
+   "id": "north",
+   "position": [
+    0,
+    1,
+    -5.05
+   ],
+   "components": {
+    "bounds": [
+     10,
+     2,
+     0.25
+    ],
+    "solid": true
+   }
+  },
+  {
+   "id": "south",
+   "position": [
+    0,
+    1,
+    5.1
+   ],
+   "components": {
+    "bounds": [
+     10,
+     2,
+     0.35
+    ],
+    "solid": true
+   }
+  }
+ ]
+}

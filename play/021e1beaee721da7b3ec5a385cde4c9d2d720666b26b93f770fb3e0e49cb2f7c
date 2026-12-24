@@ -1,0 +1,25 @@
+{
+  "id": "menu",
+  "version": 1,
+  "script": "game/menu/scripts/menu.rhai",
+  "fixed_camera": true,
+  "required": [
+    "ui-menu",
+    "cover-sunwake",
+    "cover-target-run",
+    "cover-lantern-isles",
+    "cover-rush-hour",
+    "cover-verdant-walk",
+    "cover-pocket-orchard",
+    "cover-ember-depths",
+    "cover-jump",
+    "cover-push",
+    "cover-aim",
+    "cover-command",
+    "cover-drive",
+    "cover-quest",
+    "cover-leap",
+    "cover-kart",
+    "cover-grove"
+  ]
+}
