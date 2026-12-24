@@ -1,4 +1,4 @@
-// Open the built gallery site as GitHub Pages serves it: below a subpath, with
+// Open the home page and the built gallery as GitHub Pages serves it: below a subpath, with
 // directory indexes and no special headers.
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
@@ -33,8 +33,22 @@ try {
         page.on("response", response => {
             if (!response.ok() && !response.url().endsWith("/favicon.ico")) errors.push(response.url());
         });
-        await page.goto(`${base}${mount}?backend=${mode}`);
-        await page.waitForURL(`${base}${mount}play/?backend=${mode}`);
+        await page.goto(base + mount);
+        for (const width of [1100, 390]) {
+            await page.setViewportSize({width, height:700});
+            for (const image of await page.locator("img").all()) {
+                await image.scrollIntoViewIfNeeded();
+                await image.evaluate(node => node.decode());
+            }
+            assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "home page scrolls sideways");
+            await page.evaluate(() => scrollTo(0, 0));
+            assert((await page.locator(".play").boundingBox()).y < 640, "play button is below the first screen");
+            if (process.argv[3]) await page.screenshot({path:join(process.argv[3], `home-${width}.png`), fullPage:true});
+        }
+        await page.setViewportSize({width:1100, height:700});
+        await page.locator(".play").click();
+        await page.waitForURL(`${base}${mount}play/`);
+        if (mode !== "default") await page.goto(`${base}${mount}play/?backend=${mode}`);
         await page.locator("canvas[data-backend]").waitFor({timeout:20000});
         const label = page.locator("#version");
         assert.equal(await label.textContent(), versionLabel);

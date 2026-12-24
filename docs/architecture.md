@@ -94,8 +94,12 @@ from a clean checkout, with the version label. The result goes to the ignored
 `target/pages/site`, so trial builds never grow the repository. Test it under the
 published subpath with `node tools/test-pages.mjs`.
 
-With `--publish` the tool also replaces the versioned copy: `play/`, a root
-`index.html` that opens `play/`, and `.nojekyll`. Run it with `--publish`, commit
+The root `index.html` is the engine's home page. It is an ordinary source file, its
+images are in `site/`, and its button opens `play/`. Pages serves it straight from
+`main`, so keep its claims in line with the checklist. The empty `.nojekyll` makes
+Pages serve files as they are.
+
+With `--publish` the tool also replaces the versioned build in `play/`. Run it with `--publish`, commit
 or push that copy only when the owner asks to update the published gallery. The
 label names the source commit, which is the parent of the commit that adds the build.
 Pages may keep serving the previous files for about ten minutes after a push.

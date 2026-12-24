@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build the Rgine Gallery as a static site for GitHub Pages.
 
-The site goes to the ignored target/pages/site. Only --publish replaces the
-versioned copy at the repository root. This tool never commits or pushes.
+The site goes to the ignored target/pages/site, with the home page from the
+repository root. Only --publish replaces the versioned build in play/. This tool never commits or pushes.
 """
 import argparse
 import io
@@ -20,20 +20,6 @@ GAME = "samples/gallery"
 # Pages rejects larger files in a push and larger sites in a deployment.
 MAX_FILE = 100 * 1024 * 1024
 MAX_SITE = 1024 * 1024 * 1024
-
-REDIRECT = """<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Rgine Gallery</title>
-  <script>location.replace("play/" + location.search + location.hash)</script>
-  <noscript><meta http-equiv="refresh" content="0; url=play/"></noscript>
-</head>
-<body><p><a href="play/">Open the Rgine Gallery</a></p></body>
-</html>
-"""
-
 
 def run(*args):
     print("+", " ".join(map(str, args)), flush=True)
@@ -82,24 +68,23 @@ def build():
     # Keep the symbols of earlier builds: players can still report their errors.
     run(*cli, "export", "--version-label", "--output", site / "play",
         "--symbols", ROOT / "target/pages-symbols")
-    (site / "index.html").write_text(REDIRECT, encoding="utf8")
-    # Serve the files as they are, without a Jekyll pass over the repository.
-    (site / ".nojekyll").touch()
+    # The empty .nojekyll makes Pages serve the repository files as they are.
+    for name in ("index.html", ".nojekyll"):
+        shutil.copyfile(ROOT / name, site / name)
+    shutil.copytree(ROOT / "site", site / "site")
     return site
 
 
 def publish(site):
     shutil.rmtree(ROOT / "play", ignore_errors=True)
     shutil.copytree(site / "play", ROOT / "play")
-    for name in ("index.html", ".nojekyll"):
-        shutil.copyfile(site / name, ROOT / name)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--publish", action="store_true",
-                        help="replace play/, index.html and .nojekyll at the repository root")
+                        help="replace the versioned build in play/")
     args = parser.parse_args()
     os.chdir(ROOT)
     site = build()

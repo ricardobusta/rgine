@@ -1,6 +1,7 @@
 # Mesh buffers can look like text to Git's initial byte scan.
 *.rgm binary
 *.png binary
+*.jpg binary
 *.wav binary
 *.wasm binary
 
@@ -16,4 +17,4 @@ vendor/rhai/src/ast/stmt.rs whitespace=cr-at-eol,-blank-at-eol
 vendor/rhai/src/api/definitions/builtin-functions.d.rhai whitespace=cr-at-eol,-blank-at-eol
 
 # Published web build. Keep its bytes, which match the content addresses.
-/play/** -text linguist-generated
+/play/** binary linguist-generated
