@@ -254,7 +254,12 @@ impl NativeHost {
                 _ => None,
             };
             self.aiming = aim.is_some();
-            let pads = self.hud.as_ref().is_some_and(|hud| hud.uses("data-move"));
+            self.hud_router.set_scale(display.hud_scale);
+            // These HUDs move with one hand and look around with the other.
+            let pads = self
+                .hud
+                .as_ref()
+                .is_some_and(|hud| hud.uses("data-move") || hud.uses("data-floating"));
             while let Some(pointer) = self.pointers.pop_front() {
                 if self.controls.is_open() {
                     self.controls.pointer(display, &pointer);
@@ -1035,6 +1040,44 @@ path = "room.html"
         let now = host.next_tick();
         advance(&mut host, now)?;
         assert_eq!(number(&host, "movement", 0), 0.);
+        Ok(())
+    }
+
+    #[test]
+    fn a_floating_stick_starts_where_the_finger_lands() -> Result<()> {
+        use PointerPhase::{Down, Move, Up};
+        let data = tempfile::tempdir()?;
+        let hud = "<style>button{position:absolute;left:0;top:0;width:40px;height:40px}</style>\
+<div data-stick='move' data-floating data-deadzone='0'></div>\
+<button data-button='press' data-action='jump'>Jump</button>";
+        let mut host = pads(data.path(), hud)?;
+        start(&mut host)?;
+        let pair = |host: &NativeHost, key: &str| {
+            let value = state(host, key);
+            [0, 1].map(|axis| value[axis].as_f64().unwrap() as f32)
+        };
+        // The landing place is the middle, wherever it is in the left half.
+        touch(&mut host, 1, Down, 60., 150.)?;
+        assert_eq!(pair(&host, "movement"), [0., 0.]);
+        touch(&mut host, 1, Move, 82., 150.)?;
+        assert_eq!(pair(&host, "movement"), [0.5, 0.]);
+        // The other half looks around at the same time.
+        touch(&mut host, 2, Down, 250., 100.)?;
+        touch(&mut host, 2, Move, 270., 90.)?;
+        assert_eq!(pair(&host, "look"), [5., 2.5]);
+        assert_eq!(pair(&host, "movement"), [0.5, 0.]);
+        // The anchor stays where it is when the finger goes far.
+        touch(&mut host, 1, Move, 60., 0.)?;
+        assert_eq!(pair(&host, "movement"), [0., 1.]);
+        touch(&mut host, 1, Move, 60., 172.)?;
+        assert_eq!(pair(&host, "movement"), [0., -0.5]);
+        touch(&mut host, 1, Up, 60., 172.)?;
+        assert_eq!(pair(&host, "movement"), [0., 0.]);
+        assert_eq!(state(&host, "interacts"), 0);
+        // A button over the area keeps its own presses.
+        touch(&mut host, 3, Down, 20., 20.)?;
+        assert_eq!(state(&host, "jumps"), 1);
+        assert_eq!(pair(&host, "movement"), [0., 0.]);
         Ok(())
     }
 

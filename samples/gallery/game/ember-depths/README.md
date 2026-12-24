@@ -13,6 +13,9 @@ behind the red one. The best time is saved.
 | P | Pause and free the mouse |
 | R | Start over |
 
+On a touch screen, put a finger anywhere on the left half to move with a stick that starts there, and drag on the right half to look around.
+Hold **Fire** to shoot and tap **1**, **2** or **3** to change guns.
+
 The bolt gun is quick and exact. The scatter gun fires eight pellets and is best
 at close range. A plasma ball bursts and also hurts whoever stands too near,
 the player included. Armour takes two thirds of the damage while it lasts.

@@ -12,7 +12,7 @@ tools/cargo build --release --locked -p rgine
 target/release/rgine --project samples/gallery preview --port 8731
 ```
 
-Choose **Sunwake** in the menu, then select **Begin crossing** or press Enter. Use WASD to walk and E or a click to turn a mirror, take a part or use the altar. Click the canvas for mouse look and press Escape to release it. Press R to start over. Press Escape again to return to the menu. On narrow screens, hold an arrow to move, drag the world to look around, and tap **Use**. The save is local to the browser origin. Keep the same port between sessions to continue a crossing.
+Choose **Sunwake** in the menu, then select **Begin crossing** or press Enter. Use WASD to walk and E or a click to turn a mirror, take a part or use the altar. Click the canvas for mouse look and press Escape to release it. Press R to start over. Press Escape again to return to the menu. On a touch screen, put a finger anywhere on the left half to move with a stick that starts there, and drag on the right half to look around. Tap **Use** to interact. The save is local to the browser origin. Keep the same port between sessions to continue a crossing.
 
 | Place | Goal |
 | --- | --- |

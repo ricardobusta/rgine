@@ -14,20 +14,22 @@ small{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.22em
 .notice{top:27%;color:#ffe6ae}
 .keys{position:absolute;bottom:5%;display:flex;width:100%;justify-content:center;gap:2.2vw;font-size:14px}
 strong{color:#ffd598;margin-right:4px}
-.pad,.take{display:none}
+.touch,.take{display:none}
+@media(max-width:600px){.goal{top:calc(5% + 56px)}}
+@media(pointer:coarse){.touch{display:block}}
 @media(pointer:coarse),(max-width:600px){
-.keys{display:none}.pad{display:grid;position:absolute;bottom:6%;left:5%;grid-template-columns:repeat(3,48px);gap:4px}
+.keys{display:none}
 button{background:#19162fbf;border:1px solid #ffdda4aa;color:white;min-height:48px;border-radius:8px;touch-action:none;font-size:23px;user-select:none;-webkit-user-select:none}
 button:active{background:#cf794d}.take{position:absolute;bottom:7%;right:6%;display:block;width:76px;height:76px;border-radius:50%;font-size:16px}
 }
 .menu{position:absolute;top:5%;left:50%;transform:translateX(-50%);min-height:0;padding:7px 13px;border:1px solid #ffdda4aa;border-radius:8px;background:#19162fbf;color:white;font:600 14px system-ui;cursor:pointer}
 </style>
+<div class="touch"><div data-stick="move" data-floating aria-label="Move"></div></div>
 <div class="goal"><small>Sky sanctuary</small><span data-bind="objective"></span></div>
 <div class="count"><span data-bind="count"></span><span>/ 3</span><span class="gem"><span data-visible="has0"></span></span><span class="gem second"><span data-visible="has1"></span></span><span class="gem third"><span data-visible="has2"></span></span></div>
 <div class="focus"></div>
 <div class="notice" data-visible="message" data-bind="notice"></div>
 <div class="prompt" data-visible="focus" data-bind="prompt"></div>
 <div class="keys"><span><strong>WASD</strong> Move</span><span><strong>Mouse</strong> Look</span><span><strong>E</strong> Interact</span><span><strong>R</strong> Restart</span><span><strong>Esc</strong> Menu</span></div>
-<div class="pad"><span></span><button data-move="KeyW" aria-label="Forward">↑</button><span></span><button data-move="KeyA" aria-label="Left">←</button><button data-move="KeyS" aria-label="Back">↓</button><button data-move="KeyD" aria-label="Right">→</button></div>
 <button class="menu" data-action="Escape">Menu</button>
 <button class="take" data-action="interact">Use</button>

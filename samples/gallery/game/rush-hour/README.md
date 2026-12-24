@@ -3,7 +3,8 @@
 A city crossing at noon. Open it with **4** in the gallery menu. The traffic
 lights change, cars stop at the lines and a large group crosses in every
 direction. Turn the view with A and D, zoom with W and S, and use **Fewer** and
-**More** to walk 1,000, 2,000 or 4,000 people along the pavements.
+**More** to walk 1,000, 2,000 or 4,000 people along the pavements. On a
+touch screen, use the four buttons or drag the street to turn and zoom.
 
 It is the engine's sample for [crowds](../../../../docs/architecture.md#crowds).
 The scene lists walking paths, eight kinds of people and their meshes. The

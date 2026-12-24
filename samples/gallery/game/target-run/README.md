@@ -5,7 +5,7 @@ Aim with the mouse and **click** to shoot. Monsters cross behind three rails
 while painted wood slides past in front of them. Every four hits in a row raise
 the combo, a miss resets it and a hit on a blue owl costs 30 points. A round
 takes 60 seconds. Press P to pause and R to start over. On a touch screen, drag
-to aim and tap **Fire**.
+to aim with one thumb and tap the **Fire** button on the other side.
 
 | Monster | Points | Hits |
 | --- | --- | --- |

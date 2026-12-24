@@ -6,6 +6,9 @@ export function validateControls(root, actions) {
             throw Error("Expected data-stick move or look and data-deadzone in [0,1)");
         }
     }
+    for (const el of root.querySelectorAll("[data-floating]")) {
+        if (el.dataset.stick !== "move") throw Error("data-floating needs data-stick move");
+    }
     for (const el of root.querySelectorAll("[data-button]")) {
         if (!["press","hold"].includes(el.dataset.button) || !actions.includes(el.dataset.action)) {
             throw Error("Virtual buttons need press or hold and a declared action");
@@ -13,14 +16,25 @@ export function validateControls(root, actions) {
     }
 }
 
+// CSS pixels from the anchor of a floating stick to its full strength.
+const FLOATING_RADIUS = 44;
+
 export function virtualControls(hud, action, activateAudio) {
     const contacts = new Map();
     function drag(contact, event) {
         const el = contact.el;
         const rect = el.getBoundingClientRect();
-        const radius = Math.max(1, Math.min(rect.width, rect.height) * .32);
-        const x = (event.clientX - rect.left - rect.width / 2) / radius;
-        const y = (event.clientY - rect.top - rect.height / 2) / radius;
+        const place = [event.clientX - rect.left, event.clientY - rect.top];
+        const floating = el.dataset.floating !== undefined;
+        if (floating && !contact.anchor) {
+            contact.anchor = place;
+            el.style.setProperty("--anchor-x", place[0] + "px");
+            el.style.setProperty("--anchor-y", place[1] + "px");
+        }
+        const middle = contact.anchor ?? [rect.width / 2, rect.height / 2];
+        const radius = floating ? FLOATING_RADIUS : Math.max(1, Math.min(rect.width, rect.height) * .32);
+        const x = (place[0] - middle[0]) / radius;
+        const y = (place[1] - middle[1]) / radius;
         const distance = Math.hypot(x,y);
         const zone = Number(el.dataset.deadzone ?? .14);
         const length = Math.min(1,distance);
@@ -37,8 +51,7 @@ export function virtualControls(hud, action, activateAudio) {
         contacts.delete(id);
         const el = contact.el;
         el.removeAttribute("data-active");
-        el.style.removeProperty("--stick-x");
-        el.style.removeProperty("--stick-y");
+        for (const name of ["--stick-x","--stick-y","--anchor-x","--anchor-y"]) el.style.removeProperty(name);
         if (el.hasPointerCapture(id)) el.releasePointerCapture(id);
     }
     hud.addEventListener("pointerdown", event => {

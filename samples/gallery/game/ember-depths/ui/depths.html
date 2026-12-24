@@ -21,15 +21,17 @@ button:hover{background:#4a2f24}
 .help{position:absolute;right:20px;bottom:18px;font:600 12px/1.5 system-ui;text-align:right;color:#cbbfae}
 .touch{display:none}
 @media(max-width:1000px){.help{display:none}.bar{gap:12px}.stat{min-width:70px;font-size:26px}}
-@media(pointer:coarse){.help{display:none}.touch{display:block}.fire{position:absolute;right:24px;bottom:100px;width:92px;height:92px;border-radius:50%}}
+@media(pointer:coarse){.help{display:none}.touch{display:block}.stick{--anchor-y:calc(100% - 172px)}.fire{right:24px;bottom:100px;width:92px;height:92px;padding:0;background:#8f3a1ce6}
+.guns{position:absolute;right:16px;bottom:206px;display:flex;gap:8px}.guns button{width:44px;height:44px;padding:0;background:#1c1614b3}}
 </style>
 <div class="pain" data-visible="red"></div>
+<div class="touch" data-visible="playing"><div class="stick" data-stick="move" data-floating aria-label="Move"></div></div>
 <div class="top"><div class="side"><button data-action="Escape">Menu</button><button data-action="p" data-visible="playing">Pause</button></div><div class="keys"><div class="slot"><div style="background:#4a9dff" data-visible="keyBlue"></div></div><div class="slot"><div style="background:#ffc83d" data-visible="keyGold"></div></div><div class="slot"><div style="background:#ff4b3a" data-visible="keyRed"></div></div></div></div>
 <div class="cross" data-visible="playing"></div><div class="line" data-visible="playing"></div>
 <div class="note" data-visible="message"><span data-bind="notice"></span></div>
 <div class="bar"><div class="stat"><small>Health</small><span data-bind="health"></span></div><div class="stat"><small>Armour</small><span data-bind="armorText"></span></div><div class="stat"><small data-bind="gunText"></small><span data-bind="ammoText"></span></div></div>
 <div class="help" data-visible="playing">W A S D to run · Hold the mouse button to fire<br>1 2 3 to change guns · P to pause</div>
-<div class="touch" data-visible="playing"><div data-stick="move" aria-label="Move"></div><button class="fire" data-button="hold" data-action="interact">Fire</button></div>
+<div class="touch" data-visible="playing"><button class="fire" data-button="hold" data-action="interact">Fire</button><div class="guns"><button data-action="1" data-visible="has2">1</button><button data-action="2" data-visible="has2">2</button><button data-action="3" data-visible="has3">3</button></div></div>
 <div class="panel" data-visible="paused"><h2>Paused</h2><div class="row"><button data-action="p" data-capture>Resume</button><button data-action="restart" data-capture>Start over</button></div></div>
 <div class="panel" data-visible="dead"><h2>You fell in the depths</h2><p>Enemies beaten: <span data-bind="killText"></span></p><div class="row"><button data-action="restart" data-capture>Try again</button><button data-action="Escape">Menu</button></div></div>
 <div class="panel" data-visible="won"><h2>You reached the lift</h2><p>Time <span data-bind="timeText"></span></p><p>Enemies beaten: <span data-bind="killText"></span></p><p data-bind="bestText"></p><div class="row"><button data-action="restart" data-capture>Play again</button><button data-action="Escape">Menu</button></div></div>

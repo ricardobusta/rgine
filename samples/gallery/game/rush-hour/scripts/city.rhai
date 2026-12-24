@@ -44,8 +44,8 @@ fn update(state, event) {
     if "more" in actions { state.level = min(state.counts.len() - 1, state.level + 1); }
     if "fewer" in actions { state.level = max(0, state.level - 1); }
     if "p" in actions { state.paused = !state.paused; }
-    state.turn = (state.turn + event.input.movement[0] * 0.8) % 360.0;
-    state.zoom = max(-1.0, min(1.0, state.zoom - event.input.movement[1] * 0.02));
+    state.turn = (state.turn + event.input.movement[0] * 0.8 - event.input.look[0]) % 360.0;
+    state.zoom = max(-1.0, min(1.0, state.zoom - event.input.movement[1] * 0.02 - event.input.look[1] * 0.01));
 
     let plan = state.plan;
     let poses = #{};

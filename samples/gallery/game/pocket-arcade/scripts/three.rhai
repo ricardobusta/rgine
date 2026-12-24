@@ -14,7 +14,7 @@ fn update(s,e) {
         if s.mode=="kart" { s.z=0.0; }
     }
     if e.phase!="step" { s.title=e.data.title; s.goal=e.data.goal; s.help=e.data.help; }
-    s.drive=s.mode=="kart"; s.press=!s.drive;
+    s.drive=s.mode=="kart"; s.press=!s.drive; s.fixed=true;
 
     let dx=e.input.movement[0];
     let dz= -e.input.movement[1];

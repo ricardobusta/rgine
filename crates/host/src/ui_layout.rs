@@ -157,6 +157,8 @@ pub enum HudControl {
         look: bool,
         /// Part of the way to the rim that has no effect.
         deadzone: f32,
+        /// Its middle is where the finger lands in the element.
+        floating: bool,
     },
     /// Repeats its action every tick while it is held.
     Hold,
@@ -180,6 +182,7 @@ impl HudControl {
                 look: kind == "look",
                 deadzone: attribute("data-deadzone")
                     .map_or(Some(0.14), |zone| zone.trim().parse().ok())?,
+                floating: attribute("data-floating").is_some(),
             });
         }
         if attribute("data-button") == Some("hold") {
@@ -292,6 +295,17 @@ impl HudLayout {
 pub struct HudPointerRouter {
     pressed: BTreeMap<u32, String>,
     contacts: BTreeMap<u32, Contact>,
+    /// Physical pixels in one authored pixel, or none for one.
+    scale: Option<f32>,
+}
+
+/// What the HUD shows of a held control, in authored pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeldControl {
+    /// From the middle of a stick to its knob.
+    pub knob: [f32; 2],
+    /// The middle of a floating stick, from the corner of its element.
+    pub anchor: Option<[f32; 2]>,
 }
 
 /// A pointer that holds a control.
@@ -302,16 +316,27 @@ struct Contact {
     value: [f32; 2],
     /// Physical pixels from the middle of a stick to its knob.
     knob: [f32; 2],
+    /// Middle of a floating stick, from the corner of its element.
+    anchor: Option<[f32; 2]>,
 }
 
 impl Contact {
-    fn drag(&mut self, rect: HudRect, pointer: Pointer) {
-        let HudControl::Stick { deadzone, .. } = self.control else {
+    fn drag(&mut self, rect: HudRect, pointer: Pointer, scale: f32) {
+        let HudControl::Stick {
+            deadzone, floating, ..
+        } = self.control
+        else {
             return;
         };
-        let radius = (rect.width.min(rect.height) * 0.32).max(1.);
-        let x = (pointer.x - rect.x - rect.width / 2.) / radius;
-        let y = (pointer.y - rect.y - rect.height / 2.) / radius;
+        let place = [pointer.x - rect.x, pointer.y - rect.y];
+        let (middle, radius) = if floating {
+            (*self.anchor.get_or_insert(place), FLOATING_RADIUS * scale)
+        } else {
+            let side = rect.width.min(rect.height);
+            ([rect.width / 2., rect.height / 2.], (side * 0.32).max(1.))
+        };
+        let x = (place[0] - middle[0]) / radius;
+        let y = (place[1] - middle[1]) / radius;
         let distance = x.hypot(y);
         let length = distance.min(1.);
         let unit = [x, y].map(|axis| if distance == 0. { 0. } else { axis / distance });
@@ -345,18 +370,29 @@ impl HudPointerRouter {
         self.contacts.clear();
     }
 
+    /// Set the physical pixels in one authored pixel.
+    pub fn set_scale(&mut self, scale: f32) {
+        self.scale = Some(scale);
+    }
+
     /// Whether any control is held.
     pub fn holds(&self) -> bool {
         !self.contacts.is_empty()
     }
 
-    /// The held controls by node, with the offset of a stick's knob in
-    /// authored pixels.
-    pub fn contacts(&self, scale: f32) -> BTreeMap<String, [f32; 2]> {
+    /// The held controls by node.
+    pub fn contacts(&self, scale: f32) -> BTreeMap<String, HeldControl> {
+        let authored = |place: [f32; 2]| place.map(|axis| axis / scale);
         self.contacts
             .values()
             .filter(|contact| !matches!(contact.control, HudControl::Move(_)))
-            .map(|contact| (contact.node.clone(), contact.knob.map(|axis| axis / scale)))
+            .map(|contact| {
+                let held = HeldControl {
+                    knob: authored(contact.knob),
+                    anchor: contact.anchor.map(authored),
+                };
+                (contact.node.clone(), held)
+            })
             .collect()
     }
 
@@ -408,6 +444,7 @@ impl HudPointerRouter {
             let mut nodes = layout?.nodes.iter();
             nodes.find(|node| node.id == id)
         };
+        let scale = self.scale.unwrap_or(1.);
         let consumed = match pointer.phase {
             PointerPhase::Down => {
                 self.pressed.remove(&pointer.id);
@@ -436,8 +473,9 @@ impl HudPointerRouter {
                             control,
                             value: [0.; 2],
                             knob: [0.; 2],
+                            anchor: None,
                         };
-                        contact.drag(node.rect, pointer);
+                        contact.drag(node.rect, pointer, scale);
                         self.contacts.insert(pointer.id, contact);
                     }
                     self.pressed.insert(pointer.id, node.id.clone());
@@ -450,7 +488,7 @@ impl HudPointerRouter {
                 if let Some(contact) = self.contacts.get_mut(&pointer.id)
                     && let Some(node) = find(&contact.node)
                 {
-                    contact.drag(node.rect, pointer);
+                    contact.drag(node.rect, pointer, scale);
                 }
                 self.pressed.contains_key(&pointer.id)
             }
@@ -489,6 +527,10 @@ impl HudPointerRouter {
 
 /// Degrees that a look stick turns in one tick, as in the web player.
 const STICK_LOOK: f32 = 2.5;
+
+/// Authored pixels from the anchor of a floating stick to its full strength,
+/// as in the web player.
+const FLOATING_RADIUS: f32 = 44.;
 
 fn axis(
     origin: f32,
@@ -1094,6 +1136,7 @@ mod tests {
         let stick = |look| HudControl::Stick {
             look,
             deadzone: 0.2,
+            floating: false,
         };
         let layout = HudLayout {
             nodes: vec![
@@ -1113,7 +1156,7 @@ mod tests {
         assert_eq!(router.sample(Some(&layout)).look, [0., 0.]);
         send(&mut router, 1, Move, 300., 50.);
         assert_eq!(router.sample(Some(&layout)).look, [2.5, 0.]);
-        assert_eq!(router.contacts(2.)["look"], [16., 0.]);
+        assert_eq!(router.contacts(2.)["look"].knob, [16., 0.]);
         // A second finger neither takes the stick nor repeats the press.
         send(&mut router, 2, Down, 50., 90.);
         assert_eq!(router.sample(Some(&layout)).look, [2.5, 0.]);

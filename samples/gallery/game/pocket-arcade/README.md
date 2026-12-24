@@ -10,7 +10,7 @@ tools/build-web
 target/debug/rgine --project samples/gallery preview --port 8731
 ```
 
-Click or tap a cover, or choose it with the arrow keys and press Enter. Use arrow keys or WASD and Space. On touch screens use the stick and action button. Press **R** to restart and **Escape** to return to the menu. If the browser captures the mouse, Escape may release it first.
+Click or tap a cover, or choose it with the arrow keys and press Enter. Use arrow keys or WASD and Space. On touch screens use the stick and action button. In Prism Rush the stick starts where a finger lands on the left half, and a drag on the right half aims. Press **R** to restart and **Escape** to return to the menu. If the browser captures the mouse, Escape may release it first.
 
 The menu counts unique stages cleared. The browser stores progress for the
 current origin. Retrying a stage preserves your clears, and replaying a clear

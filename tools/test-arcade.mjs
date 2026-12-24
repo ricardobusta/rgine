@@ -143,7 +143,7 @@ try {
                 const box=await page.locator(selector).boundingBox();
                 return {x:box.x+box.width/2,y:box.y+box.height/2};
             };
-            const stick=await center("[data-stick]");
+            const stick=await center("[data-stick]:not([data-floating])");
             const button=await center('[data-button="press"]');
             const session=await page.context().newCDPSession(page);
             const touch=(type,...touchPoints)=>session.send("Input.dispatchTouchEvent",{type,touchPoints});
@@ -170,7 +170,7 @@ try {
             const steer=async dir=>{
                 await touch("touchMove",{...stick,x:stick.x+40*dir,id:1},pedal);
                 await page.waitForFunction(direction=>{
-                    const knob=parseFloat(document.querySelector("[data-stick]").style.getPropertyValue("--stick-x"));
+                    const knob=parseFloat(document.querySelector("[data-stick]:not([data-floating])").style.getPropertyValue("--stick-x"));
                     return direction===0 ? Math.abs(knob)<1 : direction*knob>25;
                 },dir,{polling:20});
             };

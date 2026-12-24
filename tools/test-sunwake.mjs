@@ -12,7 +12,7 @@ let browser;
 try {
     browser = await chromium.launch({channel:"chrome", headless:true});
     for (const mode of ["default", "webgl2"]) {
-        const page = await browser.newPage({viewport:{width:1280, height:720}});
+        const page = await browser.newPage({viewport:{width:1280, height:720}, hasTouch:true});
         page.setDefaultTimeout(5000);
         const errors = [];
         page.on("pageerror", error => errors.push(String(error)));
@@ -111,16 +111,16 @@ try {
             await shot("portrait");
             await press("Enter");
             await shot("portrait-hall");
-            const hold = async (key, ticks) => {
-                const bounds = await page.locator('[data-move="'+key+'"]').boundingBox();
-                assert(bounds && bounds.width > 0);
-                await page.mouse.move(bounds.x + bounds.width/2, bounds.y + bounds.height/2);
-                await page.mouse.down();
+            const session = await page.context().newCDPSession(page);
+            const touch = (type, ...touchPoints) => session.send("Input.dispatchTouchEvent", {type, touchPoints});
+            const hold = async (x, y, ticks) => {
+                await touch("touchStart", {id:1, x:100, y:500});
+                await touch("touchMove", {id:1, x:100 + x, y:500 + y});
                 await step(ticks);
-                await page.mouse.up();
+                await touch("touchEnd");
             };
-            await hold("KeyD", 30);
-            await hold("KeyW", 42);
+            await hold(60, 0, 30);
+            await hold(0, -60, 42);
             assert.equal(await text(".prompt"), "Turn the mirror");
             const use = await page.locator(".take").boundingBox();
             await page.mouse.click(use.x + use.width/2, use.y + use.height/2);

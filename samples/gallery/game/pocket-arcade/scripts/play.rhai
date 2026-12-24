@@ -21,7 +21,7 @@ fn update(s,e) {
     if e.phase!="step" {
         s.title=e.data.title; s.goal=e.data.goal; s.help=e.data.help;
     }
-    s.aim=s.mode=="aim";
+    s.aim=s.mode=="aim"; s.fixed=!s.aim;
     s.drive=s.mode=="drive";
     s.press=!s.drive;
     let run=e.phase=="step" && !s.won && !s.lost;

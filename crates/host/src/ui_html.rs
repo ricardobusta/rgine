@@ -32,6 +32,7 @@ const ATTRIBUTES: &[&str] = &[
     "data-move",
     "data-stick",
     "data-deadzone",
+    "data-floating",
     "data-button",
     "data-look",
     "data-l10n",
@@ -91,7 +92,7 @@ pub struct HudSource<'a> {
     pub selected: Option<&'a str>,
     pub inputs: Option<&'a InputMapper>,
     /// See [`crate::ui_layout::HudPointerRouter::contacts`].
-    pub contacts: Option<&'a BTreeMap<String, [f32; 2]>>,
+    pub contacts: Option<&'a BTreeMap<String, crate::ui_layout::HeldControl>>,
 }
 
 fn any_visible(nodes: &[HudNode], state: HudValues<'_>, wanted: &dyn Fn(&HudNode) -> bool) -> bool {
@@ -768,6 +769,13 @@ fn check_control(tag: &str, attributes: &BTreeMap<String, String>) -> Result<()>
             "expected data-stick move or look and data-deadzone in [0,1)"
         );
     }
+    ensure!(
+        !attributes.contains_key("data-floating")
+            || attributes
+                .get("data-stick")
+                .is_some_and(|kind| kind == "move"),
+        "data-floating needs data-stick move"
+    );
     if let Some(kind) = attributes.get("data-button") {
         ensure!(
             matches!(kind.as_str(), "press" | "hold") && attributes.contains_key("data-action"),

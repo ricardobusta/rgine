@@ -781,6 +781,15 @@ node tools/test-views.mjs
 - Moving the optional shaders into the package kept the 29 captures unchanged. `python3 tools/test-next.py m2_34_pixel_package_has_no_realistic_shaders` builds a pixel-perfect game of sprites and searches every file of its web package, including the player, for a line that identifies each shader. It finds none. Adding a realistic camera to the same scene brings the solid, outline and sky shaders. The release Linux player contains none of them either.
 - WebGPU runs in a container without a GPU when Chrome starts with `--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --enable-features=Vulkan,UseSkiaRenderer --use-vulkan=swiftshader --use-angle=vulkan`. It draws slowly there, so the probes of views, players, Sunwake, streaming, the arcade, Verdant Walk and the preview ran with longer waits than in the repository. With them, every web probe that also has a WebGL2 mode passed on `BrowserWebGpu`. The web lane of acceptance cases passed there too. Its live catalog case failed once, when the preview read `game.toml` while the test was still writing it, and passed when repeated. The instance grid probe was not run on WebGPU.
 
+Touch controls on 2026-12-24: `node tools/test-touch.mjs EXTRACTED_GALLERY_DIRECTORY`
+opens seven gallery games on a simulated phone of 390 x 844 and 844 x 390. It checks
+that every button is in reach, that the floating stick starts where the finger lands,
+and that a second finger turns the camera at the same time. It passed on Chrome
+WebGL2 with software rendering. Prism Rush, Ember Depths and Lantern Isles passed on
+WebGPU with software rendering too. The Sunwake, arcade, Target Run, Verdant and orchard
+probes passed on WebGL2. The native stick and camera drag pass host tests. WebGPU on a
+GPU and physical phones were not run.
+
 Mac follow-up on 2026-12-23 at `c269f93`, before the optional shaders moved
 into the package: `tools/build-web`, `tools/build-macos`, and `tools/check` passed.
 The `native-macos` lane passed 5 cases. The three ignored `view::` GPU tests

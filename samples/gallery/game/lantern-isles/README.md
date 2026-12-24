@@ -1,7 +1,9 @@
 # Lantern Isles
 
 A 3D platformer on floating islands. Open it with **3** in the gallery menu.
-Move with WASD or the arrow keys and jump with Space. Light the three lanterns
+Move with WASD or the arrow keys and jump with Space. On a touch
+screen, a stick starts wherever a finger lands on the left half, and **Jump** is on
+the right. Light the three lanterns
 to open the lighthouse, then walk to its door. Coins, a time and a best time
 give a reason to play again. A lantern is also the place where the fox returns
 after a fall. Jump on a beetle to flip it away.

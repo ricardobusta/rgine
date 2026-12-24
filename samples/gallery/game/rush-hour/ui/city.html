@@ -10,8 +10,11 @@ button:hover{background:#1d4a80}
 .count small{display:block;font:600 11px system-ui;color:#bcd3ee}
 .off{opacity:.35}
 .keys{position:absolute;right:20px;bottom:24px;font-size:13px;color:#e3eefb}
+.pad{display:none}
 @media(max-width:900px){.keys,p{display:none}}
+@media(pointer:coarse){.keys{display:none}.pad{display:grid;position:absolute;right:20px;top:50%;transform:translateY(-50%);grid-template-columns:repeat(2,52px);gap:8px}.pad button{width:52px;height:52px;padding:0;font-size:22px;touch-action:none}}
 </style>
 <div class="top"><div><h1>Rush Hour</h1><p>The engine moves every person. Change how many share the streets.</p></div><button data-action="Escape">Menu</button></div>
 <div class="bar"><button data-action="fewer" data-visible="canRemove">Fewer</button><div class="count"><span data-bind="crowd"></span><small>people walking</small></div><button data-action="more" data-visible="canAdd">More</button><button data-action="p"><span data-bind="pauseLabel"></span></button></div>
+<div class="pad"><button data-move="KeyA" aria-label="Turn left">‹</button><button data-move="KeyD" aria-label="Turn right">›</button><button data-move="KeyW" aria-label="Zoom in">+</button><button data-move="KeyS" aria-label="Zoom out">−</button></div>
 <div class="keys">A D turn · W S zoom</div>

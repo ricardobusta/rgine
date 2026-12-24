@@ -1569,6 +1569,12 @@ press, so a scene can show touch controls when they are needed. Outside buttons
 the browser host also sends `interact` for a tap. A script with its own touch
 buttons can give them separate action names and ignore that one.
 
+Add `data-floating` to a `move` stick to cover the left half of the screen. The stick then appears where the finger lands, and the finger moves around that anchor. Its full strength is 44 CSS pixels away. A finger that lands anywhere else outside the buttons turns the camera, as in a HUD with `data-move` or `data-look`, and sends no `interact`. Place the stick before the buttons in the HUD so that buttons over it stay reachable. The faint stick of an idle control rests at the bottom left. Set `--anchor-x` and `--anchor-y` in CSS to move it. First-person games should use this layout.
+
+```html
+<div data-stick="move" data-floating aria-label="Move"></div>
+```
+
 A `look` stick produces look deltas. A `hold` button repeats its action each simulation step. Each active control captures one pointer, so players can move and act simultaneously. The host clears contacts on cancellation, focus loss, resize and scene replacement.
 
 For 3D scripts, a mesh entity with `movable: true` accepts a frame pose in `poses[entity_id]` with world x, y, z and yaw in degrees. Omitted poses fall back to the authored position and zero yaw. Set `state.hidden[entity_id]` to hide an entity. The renderer retains vertex data on the GPU, updates a small transform buffer and draws each visible moving mesh. A movable mesh requires a registered RGM asset. Its script owns collision and cannot attach static bounds.

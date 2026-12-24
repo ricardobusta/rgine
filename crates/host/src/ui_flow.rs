@@ -10,7 +10,8 @@ use crate::{
     ui_font,
     ui_html::{HudMarkupNode, OPEN_CONTROLS},
     ui_layout::{
-        HudControl, HudLayout, HudRect, PlacedHudNode, bound_runs, bound_text, state_truthy,
+        HeldControl, HudControl, HudLayout, HudRect, PlacedHudNode, bound_runs, bound_text,
+        state_truthy,
     },
     ui_shape::{FontSet, Glyph, Shaper, has_rtl},
 };
@@ -109,7 +110,7 @@ pub(crate) struct State {
     /// The button of the selected language.
     pub pressed: bool,
     /// See [`Shown::contact`].
-    pub contact: Option<[f32; 2]>,
+    pub contact: Option<HeldControl>,
     /// Replaces the content of the element.
     pub text: Option<String>,
 }
@@ -122,7 +123,7 @@ pub(crate) struct Source<'a> {
     pub selected: Option<&'a str>,
     pub inputs: Option<&'a InputMapper>,
     /// Held controls by node ID, with the offset of a stick's knob.
-    pub contacts: Option<&'a BTreeMap<String, [f32; 2]>>,
+    pub contacts: Option<&'a BTreeMap<String, HeldControl>>,
 }
 
 impl Source<'_> {
@@ -2128,7 +2129,7 @@ p{margin:0;padding-inline-start:40px}
             "<div data-stick='move'></div><button data-button='hold' data-action='go'>Go</button>",
         );
         let state = json!({});
-        let show = |contacts: Option<&BTreeMap<String, [f32; 2]>>| {
+        let show = |contacts: Option<&BTreeMap<String, HeldControl>>| {
             pad.layout_native(
                 SCREEN,
                 2.,
@@ -2151,7 +2152,8 @@ p{margin:0;padding-inline-start:40px}
             [
                 Some(HudControl::Stick {
                     look: false,
-                    deadzone: 0.14
+                    deadzone: 0.14,
+                    floating: false,
                 }),
                 Some(HudControl::Hold)
             ]
@@ -2164,9 +2166,54 @@ p{margin:0;padding-inline-start:40px}
             let matrices: Vec<_> = boxes.map(|paint| paint.matrix).collect();
             matrices[1]
         };
-        let held = show(Some(&BTreeMap::from([("0".to_owned(), [5., -3.])])));
+        let held = show(Some(&BTreeMap::from([(
+            "0".to_owned(),
+            HeldControl {
+                knob: [5., -3.],
+                anchor: None,
+            },
+        )])));
         let (from, to) = (knob(&idle), knob(&held));
         assert_eq!([to[4] - from[4], to[5] - from[5]], [10., -6.]);
+    }
+
+    #[test]
+    fn floating_sticks_show_where_the_finger_landed() {
+        let pad = hud("<div data-stick='move' data-floating></div>");
+        let state = json!({});
+        let show = |contacts: Option<&BTreeMap<String, HeldControl>>| {
+            let source = crate::ui_html::HudSource {
+                state: (&state).into(),
+                localization: None,
+                selected: None,
+                inputs: None,
+                contacts,
+            };
+            let layout = pad.layout_native(SCREEN, 2., source).unwrap();
+            // The middles of the ring and of the knob.
+            let middles: Vec<_> = layout
+                .paint
+                .iter()
+                .filter_map(|paint| match &paint.shape {
+                    Shape::Box(shape) => Some([
+                        paint.matrix[4] + shape.rect.x + shape.rect.width / 2.,
+                        paint.matrix[5] + shape.rect.y + shape.rect.height / 2.,
+                    ]),
+                    _ => None,
+                })
+                .collect();
+            (layout.nodes[0].rect, middles)
+        };
+        let (rect, idle) = show(None);
+        assert_eq!(rect.width, SCREEN.width as f32 / 2.);
+        assert_eq!(rect.height, SCREEN.height as f32);
+        assert_eq!(idle[0], idle[1]);
+        let held = HeldControl {
+            knob: [5., -3.],
+            anchor: Some([60., 70.]),
+        };
+        let (_, held) = show(Some(&BTreeMap::from([("0".to_owned(), held)])));
+        assert_eq!(held, [[120., 140.], [130., 134.]]);
     }
 
     /// Everything the samples use must also work without a browser.

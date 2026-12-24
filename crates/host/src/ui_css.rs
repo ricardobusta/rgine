@@ -1,6 +1,9 @@
 //! Stylesheets of HUDs that need document layout: selectors, media queries,
 //! the cascade and computed values. Lengths resolve to physical pixels.
-use crate::{ui_html::HudMarkupNode, ui_layout::HudRect};
+use crate::{
+    ui_html::HudMarkupNode,
+    ui_layout::{HeldControl, HudRect},
+};
 use anyhow::{Result, ensure};
 use rgine_runtime::Viewport;
 use std::{cmp::Ordering, collections::BTreeMap, sync::Arc};
@@ -30,7 +33,14 @@ transform:translate(var(--stick-x,0px),var(--stick-y,0px));box-shadow:0 2px 12px
 [data-safe-area] [data-stick]{left:24px}
 [data-safe-area] [data-stick=\"look\"]{left:auto;right:24px}
 [data-safe-area] [data-button]{right:24px}
+[data-stick][data-floating]{left:0;right:auto;top:0;bottom:0;width:50%;aspect-ratio:auto;border:0;border-radius:0;background:none;opacity:.5}
+[data-stick][data-floating]::before,[data-stick][data-floating]::after{content:\"\";position:absolute;inset:auto;box-sizing:border-box;
+border-radius:50%;left:var(--anchor-x,calc(env(safe-area-inset-left) + 88px));top:var(--anchor-y,calc(100% - env(safe-area-inset-bottom) - 88px))}
+[data-stick][data-floating]::before{width:128px;height:128px;margin:-64px 0 0 -64px;border:1px solid #ffffff8c;background:#10122170}
+[data-stick][data-floating]::after{width:46px;height:46px;margin:-23px 0 0 -23px}
+[data-safe-area] [data-floating]::before,[data-safe-area] [data-floating]::after{left:var(--anchor-x,88px);top:var(--anchor-y,calc(100% - 88px))}
 [data-active]{background:#39436faa;border-color:currentColor}
+[data-stick][data-floating][data-active]{background:none;opacity:1}
 [hidden]{display:none}
 [data-safe-area]{position:fixed!important;box-sizing:border-box;top:env(safe-area-inset-top)!important;
 right:env(safe-area-inset-right)!important;bottom:env(safe-area-inset-bottom)!important;left:env(safe-area-inset-left)!important}
@@ -63,7 +73,7 @@ pub(crate) struct Shown {
     pub empty: bool,
     /// A finger or the mouse holds this control, and moved the knob of a stick
     /// by these authored pixels.
-    pub contact: Option<[f32; 2]>,
+    pub contact: Option<HeldControl>,
 }
 
 pub(crate) fn elements(markup: &[HudMarkupNode]) -> Vec<Element> {
@@ -727,7 +737,17 @@ impl Sheet {
         let knob = shown[index].contact.filter(|_| generated.is_none());
         let knob: Vec<_> = knob
             .into_iter()
-            .flat_map(|[x, y]| [("--stick-x", x), ("--stick-y", y)])
+            .flat_map(
+                |HeldControl {
+                     knob: [x, y],
+                     anchor,
+                 }| {
+                    let anchor = anchor.map(|[x, y]| [("--anchor-x", x), ("--anchor-y", y)]);
+                    [("--stick-x", x), ("--stick-y", y)]
+                        .into_iter()
+                        .chain(anchor.into_iter().flatten())
+                },
+            )
             .map(|(name, offset)| Declaration {
                 name: name.into(),
                 value: format!("{offset}px"),
@@ -1778,6 +1798,10 @@ impl Computed {
             "min-height" => set(&mut self.min[1], auto(value)),
             "max-width" => set(&mut self.max[0], auto(value)),
             "max-height" => set(&mut self.max[1], auto(value)),
+            "aspect-ratio" if value == "auto" => {
+                self.aspect = None;
+                true
+            }
             "aspect-ratio" => {
                 let (width, height) = value.split_once('/').unwrap_or((value, "1"));
                 let ratio = units.number(width).zip(units.number(height));
