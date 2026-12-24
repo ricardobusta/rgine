@@ -1,6 +1,5 @@
 // Run the exported player with a fresh browser profile for each storage failure.
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild, openSample} from "./browser-host.mjs";
+import {hostBuild, openSample, launchChrome, patience} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 
 const directory = process.argv[2];
@@ -26,7 +25,7 @@ async function checkpoint(page, record) {
 }
 
 async function exercise(page, mode, failure) {
-    page.setDefaultTimeout(12000);
+    page.setDefaultTimeout(12000 * patience);
     const errors = [];
     page.on("pageerror", error => errors.push(String(error)));
     const stored = {
@@ -116,7 +115,7 @@ async function exercise(page, mode, failure) {
 
 let browser;
 try {
-    browser = await chromium.launch({channel:"chrome", headless:true});
+    browser = await launchChrome();
     for (const mode of ["default", "webgl2"]) {
         for (const failure of cases) {
             const page = await browser.newPage({viewport:{width:960, height:720}});

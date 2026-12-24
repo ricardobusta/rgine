@@ -1,6 +1,5 @@
 // Compare the same fixed scene with the decoder worker and the local fallback.
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild, openSample} from "./browser-host.mjs";
+import {hostBuild, openSample, launchChrome, patience} from "./browser-host.mjs";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 
@@ -9,7 +8,7 @@ assert(directory,"usage: node tools/test-decode.mjs EXPORTED_GALLERY");
 const {server,base}=await hostBuild(directory);
 let browser;
 try {
-    browser=await chromium.launch({channel:"chrome",headless:true});
+    browser=await launchChrome();
     console.log("Chrome",browser.version());
     for(const backend of ["default","webgl2"]){
         const page=await browser.newPage({viewport:{width:1280,height:720}});
@@ -63,7 +62,7 @@ try {
         let expected;
         for(const mode of ["fallback","worker","blocked"]){
             await page.goto(base+"/?backend="+backend+"&"+mode);
-            await page.waitForFunction(()=>window.drawFrame,null,{polling:25,timeout:20000});
+            await page.waitForFunction(()=>window.drawFrame,null,{polling:25,timeout:20000 * patience});
             // One tick shows the menu. The next opens the meadow, which loads and decodes its media.
             await page.evaluate(()=>window.drawFrame(0));
             await page.evaluate(()=>window.drawFrame(17));
@@ -82,7 +81,7 @@ try {
             // An earlier timestamp draws again without advancing the simulation.
             await page.evaluate(()=>window.drawFrame(0));
             const actualBackend=await page.locator("canvas").getAttribute("data-backend");
-            if(backend==="webgl2")assert.equal(actualBackend,"Gl");
+            assert.equal(actualBackend,backend==="webgl2"?"Gl":"BrowserWebGpu");
             const shot=await page.screenshot();
             assert(shot.length>100000,"empty scene");
             const hash=createHash("sha256").update(shot).digest("hex");

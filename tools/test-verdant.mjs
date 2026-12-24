@@ -1,5 +1,4 @@
-import { chromium } from "../.toolchain/node_modules/playwright-core/index.mjs";
-import { hostBuild, openSample } from "./browser-host.mjs";
+import { hostBuild, openSample, launchChrome, patience } from "./browser-host.mjs";
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -24,13 +23,14 @@ await mkdir(captures,{recursive:true});
 const {server,base} = await hostBuild(directory);
 let browser;
 try {
-    browser = await chromium.launch({channel:"chrome",headless:true});
+    browser = await launchChrome();
     for (const backend of ["webgpu","webgl2"]) {
         const page = await browser.newPage({viewport:{width:1280,height:720}});
+        page.setDefaultTimeout(30000 * patience);
         const errors=[];
         page.on("pageerror",error=>errors.push(String(error)));
         await page.goto(base+"/?backend="+backend);
-        await page.waitForFunction(()=>document.querySelector("canvas")?.dataset.backend, null, {timeout:15000});
+        await page.waitForFunction(()=>document.querySelector("canvas")?.dataset.backend, null, {timeout:15000 * patience});
         const canvas=page.locator("canvas");
         assert.equal(await canvas.getAttribute("data-backend"),backend==="webgpu"?"BrowserWebGpu":"Gl");
         await openSample(page,5);

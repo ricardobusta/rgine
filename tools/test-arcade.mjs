@@ -1,5 +1,4 @@
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild, openSample} from "./browser-host.mjs";
+import {hostBuild, openSample, launchChrome, patience} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 import {mkdir,readFile} from "node:fs/promises";
 
@@ -22,10 +21,10 @@ const visits={
 const {server,base} = process.argv[2].startsWith("http:") ? {base:process.argv[2]} : await hostBuild(process.argv[2]);
 let browser;
 try {
-    browser = await chromium.launch({channel:"chrome",headless:true});
+    browser = await launchChrome();
     for (const mode of ["default","webgl2"]) {
         const page = await browser.newPage({viewport:{width:768,height:672},hasTouch:true});
-        page.setDefaultTimeout(6000);
+        page.setDefaultTimeout(6000 * patience);
         const errors=[];
         page.on("pageerror",error=>errors.push(String(error)));
         page.on("console",msg=>{if(msg.type()==="error" && !msg.text().includes("404")) errors.push(msg.text());});
@@ -39,8 +38,9 @@ try {
                 }
                 while(ticks>0){
                     const count=Math.min(6,ticks);
-                    now+=count*1000/60;
+                    now += count * 16.667;
                     await frame(now);
+                    await window.gpuIdle?.();
                     ticks-=count;
                 }
             };
@@ -174,7 +174,7 @@ try {
             const {completed,levels,best,...rest}=(await loadProgress()).payload.games.arcade;
             assert.deepEqual([completed,levels,rest],[["push","jump"],{jump:2,leap:1},{version:2}]);
             assert.deepEqual(Object.keys(best).sort(),["jump-0","jump-1","jump-2","leap-0"]);
-            await page.reload({timeout:30000});
+            await page.reload({timeout:30000 * patience});
             await page.locator("canvas[data-backend]").waitFor();
             await step(4);
             assert.equal(await progress.textContent(),"2");
@@ -300,13 +300,13 @@ try {
         ["ja","Rgine ギャラリー","ltr"]
     ]) {
         const page=await browser.newPage({viewport:{width:768,height:672}});
-        page.setDefaultTimeout(6000);
+        page.setDefaultTimeout(6000 * patience);
         await page.addInitScript(()=>{
             let frame,now;
             window.requestAnimationFrame=callback=>{frame=callback;};
             window.advance=async ticks=>{
                 if(now===undefined){now=performance.now();performance.now=()=>now;}
-                while(ticks-->0){now+=1000/60;await frame(now);}
+                while(ticks-->0){now+=16.667;await frame(now);await window.gpuIdle?.();}
             };
         });
         await page.goto(base+"/?locale="+tag);
@@ -330,13 +330,13 @@ try {
     });
     await seedPage.close();
     const switchPage=await saveContext.newPage();
-    switchPage.setDefaultTimeout(6000);
+    switchPage.setDefaultTimeout(6000 * patience);
     await switchPage.addInitScript(()=>{
         let frame,now;
         window.requestAnimationFrame=callback=>{frame=callback;};
         window.advance=async ticks=>{
             if(now===undefined){now=performance.now();performance.now=()=>now;}
-            while(ticks-->0){now+=1000/60;await frame(now);}
+            while(ticks-->0){now+=16.667;await frame(now);await window.gpuIdle?.();}
         };
     });
     await switchPage.goto(base+"/");

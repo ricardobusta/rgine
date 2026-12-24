@@ -1,5 +1,4 @@
-import { chromium } from "../.toolchain/node_modules/playwright-core/index.mjs";
-import { hostBuild } from "./browser-host.mjs";
+import { hostBuild, launchChrome, patience } from "./browser-host.mjs";
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -13,7 +12,7 @@ assert((await readFile(join(directory,"NOTICES.txt"),"utf8")).includes("Rhai 1.2
 const {server, base} = await hostBuild(directory);
 let browser;
 try {
-    browser = await chromium.launch({channel:"chrome", headless:true});
+    browser = await launchChrome();
     for (const mode of ["default","webgl2"]) {
         const page = await browser.newPage({viewport:{width:800,height:500},hasTouch:true});
         await page.addInitScript(()=>{
@@ -35,10 +34,10 @@ try {
             if (message.type() === "error" && !message.text().includes("404")) errors.push(message.text());
         });
         await page.goto(base + "/?backend=" + mode);
-        await page.waitForFunction(() => document.querySelector("canvas").dataset.backend || document.querySelector("#status").textContent !== "Loading…", null, {timeout:10000});
+        await page.waitForFunction(() => document.querySelector("canvas").dataset.backend || document.querySelector("#status").textContent !== "Loading…", null, {timeout:10000 * patience});
         assert.deepEqual(errors, []);
         const backend = await page.locator("canvas").getAttribute("data-backend");
-        if (mode === "webgl2") assert.equal(backend,"Gl");
+        assert.equal(backend, mode === "webgl2" ? "Gl" : "BrowserWebGpu");
         assert(backend);
         const result = await page.evaluate(async mode => {
             const {openSaves} = await import("./saves.js");
@@ -77,13 +76,13 @@ try {
             migrationRolledBack:true,newerSchemaRejected:true});
         const bound = key => page.locator('[data-bind="' + key + '"]');
         await page.keyboard.press("ArrowLeft");
-        await page.waitForFunction(() => document.querySelector("canvas").dataset.audio === "running", null, {timeout:5000});
+        await page.waitForFunction(() => document.querySelector("canvas").dataset.audio === "running", null, {timeout:5000 * patience});
         assert.equal(await bound("column").innerText(), "0");
         await page.waitForTimeout(80);
         assert.deepEqual(await page.evaluate(()=>audioProbe),{decoded:1,started:1},
             "one simulation sound event must decode and play only once");
         await page.touchscreen.tap(436,100);
-        await page.waitForFunction(() => document.querySelector("[data-bind=column]")?.innerText === "3", null, {timeout:3000});
+        await page.waitForFunction(() => document.querySelector("[data-bind=column]")?.innerText === "3", null, {timeout:3000 * patience});
         assert.equal(await bound("centerX").innerText(), "437");
         const png = await page.screenshot({path:join("target","probe-" + mode + ".png")});
         const samples = await page.evaluate(async bytes => {
@@ -96,7 +95,7 @@ try {
             assert(samples[index].every((v,i)=> Math.abs(v-expected[i]) <= 2), JSON.stringify(samples));
         }
         await page.setViewportSize({width:400, height:800});
-        await page.waitForFunction(() => document.querySelector("[data-bind=centerX]")?.innerText === "350", null, {timeout:3000});
+        await page.waitForFunction(() => document.querySelector("[data-bind=centerX]")?.innerText === "350", null, {timeout:3000 * patience});
         assert.deepEqual(errors, []);
         console.log(mode, backend, samples, "keyboard, audio, touch, reflow, IndexedDB migration, rollback and retry passed");
         await page.close();

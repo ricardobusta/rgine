@@ -1,11 +1,11 @@
 // Edit localization catalogs in a running preview and check both HUD paths.
+import {launchChrome} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {once} from "node:events";
 import {readFile, rename, writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {createInterface} from "node:readline";
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
 
 const root = process.argv[2];
 assert(root, "usage: node tools/test-live-localized-hud.mjs PROJECT_DIRECTORY");
@@ -35,7 +35,7 @@ try {
         {stdio:["ignore", "pipe", "inherit"]});
     const first = await createInterface({input:server.stdout})[Symbol.asyncIterator]().next();
     assert(!first.done, "preview host failed to start");
-    browser = await chromium.launch({channel:"chrome", headless:true});
+    browser = await launchChrome();
     for (const backend of ["default", "webgl2"]) {
         await save(hud, markup);
         await save(manifest, catalog(locale("fr", "ltr", "Pret")));

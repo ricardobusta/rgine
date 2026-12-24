@@ -12,10 +12,9 @@ use rgine_runtime::{
     Viewport,
 };
 use serde_json::Value;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-};
+#[cfg(not(target_arch = "wasm32"))]
+use std::collections::BTreeSet;
+use std::{collections::BTreeMap, sync::Arc};
 
 const TAGS: &[&str] = &[
     "div", "section", "span", "button", "strong", "em", "br", "p", "h1", "h2", "h3", "small",

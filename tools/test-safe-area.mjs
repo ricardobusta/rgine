@@ -1,7 +1,6 @@
 // Check the shipped HUD's safe content node while the world remains full bleed.
 import assert from "node:assert/strict";
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, launchChrome, patience} from "./browser-host.mjs";
 
 const directory = process.argv[2];
 assert(directory, "usage: node tools/test-safe-area.mjs PACKAGE_DIRECTORY");
@@ -9,7 +8,7 @@ const pixel = process.argv[3] === "--pixel";
 const {base, server} = await hostBuild(directory);
 let browser;
 try {
-    browser = await chromium.launch({channel:"chrome", headless:true});
+    browser = await launchChrome();
     for (const backend of ["default", "webgl2"]) {
         const page = await browser.newPage({viewport:{width:400, height:800},
             deviceScaleFactor:pixel ? 2 : 1, hasTouch:true});
@@ -51,7 +50,7 @@ try {
                 try {
                     await page.waitForFunction(expected => Object.entries(expected).every(([side, value]) =>
                         document.querySelector(`[data-bind="safe${side[0].toUpperCase() + side.slice(1)}"]`)?.textContent === String(value)),
-                    scriptInsets, {timeout:5000});
+                    scriptInsets, {timeout:5000 * patience});
                 } catch (error) {
                     const observed = await page.locator('[data-bind^="safe"]').evaluateAll(nodes =>
                         Object.fromEntries(nodes.map(node => [node.dataset.bind, node.textContent])));

@@ -1,5 +1,4 @@
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, launchChrome} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {join} from "node:path";
@@ -10,7 +9,7 @@ for (const backend of ["rapier2d", "rapier3d"]) assert(notices.includes(backend 
 const {server, base} = await hostBuild(directory);
 let browser;
 try {
-    browser = await chromium.launch({channel: "chrome", headless: true});
+    browser = await launchChrome();
     for (const mode of ["default", "webgl2"]) {
         const page = await browser.newPage();
         const errors = [];

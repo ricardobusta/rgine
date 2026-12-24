@@ -1,11 +1,10 @@
 // Inject failures into packaged browser games and check the error window.
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {mkdtemp, readdir, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, launchChrome, patience} from "./browser-host.mjs";
 
 const root = await mkdtemp(join(tmpdir(), "rgine-errors-"));
 const builds = {};
@@ -66,7 +65,7 @@ async function exercise(context, profile, mode) {
     }
     async function progress() {
         const before = await state("ticks");
-        await page.waitForFunction(value => window.rgineProbe().ticks > value + 5, before, {timeout:5000});
+        await page.waitForFunction(value => window.rgineProbe().ticks > value + 5, before, {timeout:5000 * patience});
     }
     // Read committed state through the page's own snapshot calls.
     await page.route("**/rgine_render.js", async route => {
@@ -77,6 +76,7 @@ async function exercise(context, profile, mode) {
             "        return this.raw_snapshot();\n    }\n    raw_snapshot() {")});
     });
     await open();
+    assert.equal(await canvas.getAttribute("data-backend"), mode === "webgl2" ? "Gl" : "BrowserWebGpu");
     await progress();
 
     // A checkpoint written before the failures must survive them.
@@ -155,7 +155,7 @@ async function exercise(context, profile, mode) {
     for (let count = 2; count <= 4; count++) {
         await choice("resume").click();
         await page.waitForFunction(n => document.querySelector("#rgine-error")?.shadowRoot.querySelector("textarea").value.includes("Occurrences: " + n),
-            count, {timeout:5000});
+            count, {timeout:5000 * patience});
         assert.equal(await panel.count(), 1);
     }
     assert.equal(await panel.locator('[data-error="count"]').innerText(), "This error happened 4 times.");
@@ -223,7 +223,7 @@ async function exercise(context, profile, mode) {
     console.log(profile, mode, "error window passed");
 }
 
-const browser = await chromium.launch({channel:"chrome", headless:true});
+const browser = await launchChrome();
 try {
     await Promise.all(["development", "release"].map(async profile => {
         for (const mode of ["default", "webgl2"]) {

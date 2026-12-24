@@ -1,11 +1,10 @@
 // Use the packaged Wasm player and streaming path without a wall clock or UI loop.
 // Scenarios arrive through stdin so no test input has to be shipped in the game.
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, launchChrome, patience} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 
-async function replay({seed, steps, gl}) {
+async function replay({seed, steps, gl, patience}) {
     const {default: init, Player} = await import("./rgine_render.js");
     const {prepare, transfer} = await import("./stream.js");
     await init();
@@ -25,7 +24,7 @@ async function replay({seed, steps, gl}) {
                 } catch (error) {
                     if (!error.assetPaths?.length) throw error;
                     const controller = new AbortController();
-                    const timer = setTimeout(() => controller.abort(), 15000);
+                    const timer = setTimeout(() => controller.abort(), 15000 * patience);
                     try {
                         if (!await transfer(game, project, input, error, validate, controller)) {
                             const status = document.querySelector("#asset-transfer")?.textContent;
@@ -37,6 +36,7 @@ async function replay({seed, steps, gl}) {
                 }
             }
             game.draw(canvas.width, canvas.height);
+            await window.gpuIdle?.();
             const stats = JSON.parse(game.render_stats());
             const frame = game.snapshot();
             if (stats.transferBytes !== 0 || stats.scene !== JSON.parse(frame).scene) {
@@ -55,7 +55,7 @@ const {base, server} = await hostBuild(process.argv[2]);
 const output = {};
 let browser;
 try {
-    browser = await chromium.launch({channel:"chrome", headless:true});
+    browser = await launchChrome();
     for (const backend of ["BrowserWebGpu", "Gl"]) {
         output[backend] = {};
         for (const [name, scenario] of Object.entries(scenarios)) {
@@ -71,7 +71,7 @@ try {
                     body:'<!doctype html><link rel="icon" href="data:,"><canvas width="320" height="180"></canvas>'
                 }));
                 await page.goto(base + "/replay.html");
-                const result = await page.evaluate(replay, {...scenario, gl:backend === "Gl"});
+                const result = await page.evaluate(replay, {...scenario, gl:backend === "Gl", patience});
                 assert.equal(result.backend, backend, "requested renderer was unavailable");
                 assert.deepEqual(errors, []);
                 output[backend][name] = result.frames;

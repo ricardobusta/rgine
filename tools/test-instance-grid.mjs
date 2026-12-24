@@ -1,4 +1,4 @@
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
+import {launchChrome, patience} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {createInterface} from "node:readline";
@@ -13,10 +13,10 @@ try{
     const first=await lines[Symbol.asyncIterator]().next();
     assert(!first.done,"preview host failed to start");
     const base=first.value.trim();
-    browser=await chromium.launch({channel:"chrome",headless:true});
+    browser=await launchChrome();
     for(const mode of ["default","webgl2"]){
         const page=await browser.newPage({viewport:{width:1280,height:720}});
-        page.setDefaultTimeout(7000);
+        page.setDefaultTimeout(7000 * patience);
         const errors=[];
         page.on("pageerror",error=>errors.push(String(error)));
         page.on("console",message=>{
@@ -27,7 +27,7 @@ try{
             window.requestAnimationFrame=callback=>{frame=callback;};
             window.advance=async ticks=>{
                 if(now===undefined){now=performance.now();performance.now=()=>now;}
-                while(ticks-->0){now+=1000/60;await frame(now);}
+                while(ticks-->0){now+=16.667;await frame(now);await window.gpuIdle?.();}
             };
         });
         try{

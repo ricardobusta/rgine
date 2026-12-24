@@ -38,10 +38,14 @@ jobs:
       - run: python3 tools/test-suite.py migration
   browser:
     runs-on: ubuntu-latest
+    env:
+      # The runner has no GPU. See launchChrome in tools/browser-host.mjs.
+      RGINE_SOFTWARE_GPU: "1"
     steps:
       - uses: actions/checkout@v6.0.3
         with:
           fetch-depth: 0
+      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
       - run: python3 tools/check-tree.py --staged
       - run: rustup target add wasm32-unknown-unknown
       - run: tools/cargo check --locked --target wasm32-unknown-unknown -p rgine-runtime --features physics-2d,physics-3d

@@ -1,6 +1,5 @@
 // Exercise actual browser requests, cancellation and digest verification on a cooked gallery.
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild, openSample} from "./browser-host.mjs";
+import {hostBuild, openSample, launchChrome, patience} from "./browser-host.mjs";
 import {readFile,stat} from "node:fs/promises";
 import {join} from "node:path";
 import assert from "node:assert/strict";
@@ -19,10 +18,10 @@ const total=await bytes(all);
 const {server,base}=await hostBuild(directory);
 let browser;
 try {
-    browser=await chromium.launch({channel:"chrome",headless:true});
+    browser=await launchChrome();
     for(const backend of ["default","webgl2"]) {
         const page=await browser.newPage();
-        page.setDefaultTimeout(6500);
+        page.setDefaultTimeout(6500 * patience);
         await page.addInitScript(()=>{
             window.decoding={active:0,hold:false,held:false,results:[]};
             window.Worker=class extends Worker {
@@ -70,6 +69,7 @@ try {
             const panel=page.locator("#asset-transfer");
             const title=page.locator('[data-bind="title"]');
             await page.locator(".grid").waitFor();
+            assert.equal(await page.locator("canvas").getAttribute("data-backend"),backend==="webgl2"?"Gl":"BrowserWebGpu");
             const startupDecode=await page.evaluate(()=>decoding);
             assert.equal(startupDecode.active,0);
             assert(startupDecode.results.every(([path])=>path.startsWith("game/menu/assets/textures/cover-")),"the menu decodes only its covers");

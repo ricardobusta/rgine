@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, launchChrome} from "./browser-host.mjs";
 
 const directory = process.argv[2];
 assert(directory, "usage: node tools/test-canvas-localized-hud.mjs PACKAGE_DIRECTORY");
@@ -8,7 +7,7 @@ const {base, server} = await hostBuild(directory);
 let browser;
 
 try {
-    browser = await chromium.launch({channel:"chrome", headless:true});
+    browser = await launchChrome();
     for (const backend of ["default", "webgl2"]) for (const density of [1, 2]) {
         const captures = [];
         for (const tag of ["en", "fr"]) {

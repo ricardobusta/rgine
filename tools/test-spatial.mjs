@@ -1,12 +1,11 @@
 // Drive the shipped DOM controls and observe parameters on real Web Audio nodes.
 import assert from "node:assert/strict";
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, launchChrome} from "./browser-host.mjs";
 
 const {server, base} = await hostBuild(process.argv[2]);
 let browser;
 try {
-    browser = await chromium.launch({channel:"chrome", headless:true});
+    browser = await launchChrome();
     for (const [mode, backend] of [["default", "BrowserWebGpu"], ["webgl2", "Gl"]]) {
         const page = await browser.newPage();
         const errors = [];

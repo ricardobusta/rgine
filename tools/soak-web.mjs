@@ -7,8 +7,7 @@ import {createServer} from "node:net";
 import {readFile, readdir} from "node:fs/promises";
 import {setTimeout as sleep} from "node:timers/promises";
 import {parseArgs} from "node:util";
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, launchChrome} from "./browser-host.mjs";
 
 const {values:options, positionals:[folder]} = parseArgs({allowPositionals:true, options:{
     minutes:{type:"string", default:"30"},
@@ -79,7 +78,7 @@ async function openPage(port, url) {
 
 const {base, server} = await hostBuild(folder);
 const port = await freePort();
-const browser = await chromium.launch({channel:"chrome", headless:true, args:[`--remote-debugging-port=${port}`]});
+const browser = await launchChrome({args:[`--remote-debugging-port=${port}`]});
 try {
     const send = await openPage(port, base + (options.backend === "Gl" ? "/?backend=webgl2" : "/"));
     const read = async expression => {

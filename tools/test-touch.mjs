@@ -1,7 +1,6 @@
 // Play the gallery with simulated fingers on a phone screen in both directions.
 // Usage: node tools/test-touch.mjs EXTRACTED_GALLERY_DIRECTORY [GAME...]
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, launchChrome, patience} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 import {mkdir} from "node:fs/promises";
 
@@ -21,11 +20,12 @@ const [directory, ...wanted] = process.argv.slice(2);
 const {server, base} = await hostBuild(directory);
 let browser;
 try {
-    browser = await chromium.launch({channel:"chrome",headless:true});
+    browser = await launchChrome();
     for (const mode of ["default","webgl2"]) for (const name of wanted.length ? wanted : Object.keys(games)) {
         const game = games[name];
         assert(game, "unknown game " + name);
         const page = await browser.newPage({viewport:{width:390,height:844}, isMobile:true, hasTouch:true});
+        page.setDefaultTimeout(30000 * patience);
         const errors = [];
         page.on("pageerror", error => errors.push(String(error)));
         page.on("console", msg => { if (msg.type() === "error" && !msg.text().includes("404")) errors.push(msg.text()); });
@@ -39,8 +39,9 @@ try {
                 }
                 while (ticks > 0) {
                     const count = Math.min(6, ticks);
-                    now += count * 1000 / 60;
+                    now += count * 16.667;
                     await frame(now);
+                    await window.gpuIdle?.();
                     ticks -= count;
                 }
             };

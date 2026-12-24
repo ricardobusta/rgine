@@ -1,8 +1,7 @@
 // Play two releases of a game with Rust modules in the browser. The first gets
 // its save back, reports failures and stops after a panic. The second reads
 // that save, and the first then leaves the newer one alone.
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, launchChrome, patience} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 import {mkdtemp, rm, symlink} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -17,7 +16,7 @@ async function exercise(browser, mode) {
     const {server, base} = await hostBuild(current);
     const context = await browser.newContext({viewport:{width:640, height:400}});
     const page = await context.newPage();
-    page.setDefaultTimeout(15000);
+    page.setDefaultTimeout(15000 * patience);
     const canvas = page.locator("canvas[data-backend]");
     const panel = page.locator("#rgine-error");
     const choice = name => panel.locator(`button[data-error="${name}"]`);
@@ -32,7 +31,7 @@ async function exercise(browser, mode) {
     });
     const snapshot = () => page.evaluate(() => window.rgineProbe?.() ?? null);
     async function until(test) {
-        for (const end = Date.now() + 15000; Date.now() < end; await page.waitForTimeout(20)) {
+        for (const end = Date.now() + 15000 * patience; Date.now() < end; await page.waitForTimeout(20)) {
             const game = await snapshot();
             if (game && test(game)) return;
         }
@@ -125,7 +124,7 @@ async function exercise(browser, mode) {
     console.log(mode, "native modules passed");
 }
 
-const browser = await chromium.launch({channel:"chrome", headless:true});
+const browser = await launchChrome();
 try {
     await Promise.all(["default", "webgl2"].map(mode => exercise(browser, mode)));
 } finally {

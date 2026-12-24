@@ -133,6 +133,19 @@ loopback listener and permission to launch Chrome. The optional Codex
 app-server check uses an isolated Git repository and has separate host
 requirements. It is outside `all`.
 
+Browser probes expect both WebGPU and WebGL2, and fail when the page falls back
+to another backend. On a Linux machine without a GPU, such as the CI runner, install
+`mesa-vulkan-drivers` and draw in software:
+
+```sh
+RGINE_SOFTWARE_GPU=1 python3 tools/test-suite.py web
+```
+
+The variable starts Chrome with the switches in `tools/browser-host.mjs`, multiplies
+time limits by ten and waits for each frame to finish drawing. Assertions stay the
+same. These runs check behavior and pixels, not speed or a real graphics driver.
+On a computer with a GPU, leave the variable unset.
+
 The replay runner scans `fixtures/*/game.toml` and `samples/*/game.toml`.
 Each named route must have at least one assertion. The [baseline](../tools/replay-baseline.json)
 records required routes and minimum counts. When adding a permanent route,

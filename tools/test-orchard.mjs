@@ -1,5 +1,4 @@
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild, openSample} from "./browser-host.mjs";
+import {hostBuild, openSample, launchChrome, patience} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 
 const directory=process.argv[2];
@@ -7,7 +6,7 @@ assert(directory,"usage: node tools/test-orchard.mjs BUILD_DIRECTORY");
 const {server,base}=await hostBuild(directory);
 let browser;
 try{
-    browser=await chromium.launch({channel:"chrome",headless:true});
+    browser=await launchChrome();
     for(const mode of ["default","webgl2"]){
         const context=await browser.newContext({viewport:{width:900,height:760}});
         const seed=await context.newPage();
@@ -21,7 +20,7 @@ try{
         await seed.close();
 
         const page=await context.newPage();
-        page.setDefaultTimeout(30000);
+        page.setDefaultTimeout(30000 * patience);
         const errors=[];
         page.on("pageerror",error=>errors.push(String(error)));
         page.on("console",message=>{
@@ -34,11 +33,12 @@ try{
             window.setCalendar=value=>{calendar=value;};
             window.advance=async ticks=>{
                 if(now===undefined){now=performance.now();performance.now=()=>now;}
-                while(ticks-->0){now+=1000/60;await frame(now);}
+                while(ticks-->0){now+=16.667;await frame(now);await window.gpuIdle?.();}
             };
         });
         await page.goto(base+"/?backend="+mode);
         await page.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
+        assert.equal(await page.locator("canvas").getAttribute("data-backend"),mode==="webgl2"?"Gl":"BrowserWebGpu");
         await page.evaluate(()=>window.advance(1));
         await openSample(page,6,ticks=>page.evaluate(n=>window.advance(n),ticks));
         const text=key=>page.locator(`[data-bind=${key}]`).first().textContent();

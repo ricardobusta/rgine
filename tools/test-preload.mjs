@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {setTimeout as sleep} from "node:timers/promises";
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, launchChrome} from "./browser-host.mjs";
 
 const folder = process.argv[2];
 const {files} = JSON.parse(await readFile(join(folder, "project.json"), "utf8"));
@@ -12,7 +11,7 @@ const names = new Map(Object.entries(files).map(([path, hash]) => [hash, path]))
 const {base, server} = await hostBuild(folder);
 let browser;
 try {
-    browser = await chromium.launch({channel:"chrome", headless:true});
+    browser = await launchChrome();
     for (const backend of ["BrowserWebGpu", "Gl"]) {
         const page = await browser.newPage({viewport:{width:480, height:320}});
         const errors = [], warnings = [], events = [];

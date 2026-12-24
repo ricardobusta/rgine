@@ -1,13 +1,12 @@
 // Edit live physics bodies through the inspector of a development export of
 // fixtures/physics. Build it with tools/build-web --inspector physics-2d,physics-3d.
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, launchChrome} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 
 const {server, base} = await hostBuild(process.argv[2]);
 let browser;
 try {
-    browser = await chromium.launch({channel:"chrome", headless:true});
+    browser = await launchChrome();
     for (const mode of ["default", "webgl2"]) {
         const page = await browser.newPage();
         const errors = [];

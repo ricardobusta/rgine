@@ -1,6 +1,5 @@
 // Replay against the actual exported player. The replay stays outside the build.
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, launchChrome} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 import {readFile, writeFile} from "node:fs/promises";
 import {createHash} from "node:crypto";
@@ -14,7 +13,7 @@ const report = {wasmSha256:createHash("sha256").update(wasm).digest("hex"), runs
 const {server,base} = await hostBuild(directory);
 let browser;
 try {
-    browser = await chromium.launch({channel:"chrome", headless:true});
+    browser = await launchChrome();
     report.chrome = browser.version();
     for (const gl of [false,true]) {
         const page = await browser.newPage({viewport:{width:1280,height:720}});

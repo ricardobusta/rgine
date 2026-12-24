@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, launchChrome} from "./browser-host.mjs";
 
 // The browser decodes the screenshot, so the check does not parse PNG filters.
 async function pixel(page, x, y) {
@@ -31,7 +30,7 @@ async function shows(page, x, color) {
 const preview = process.argv[2] === "--preview";
 const target = process.argv[preview ? 3 : 2];
 let host, server;
-const browser = await chromium.launch({channel:"chrome", headless:true});
+const browser = await launchChrome();
 try {
     if (preview) {
         server = spawn("target/debug/rgine", ["--project", target, "preview"], {stdio:["ignore", "pipe", "pipe"]});

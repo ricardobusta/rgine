@@ -1,6 +1,5 @@
 // Two synthetic controllers and a keyboard in the packaged web player.
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, launchChrome, patience} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 
 const directory = process.argv[2];
@@ -30,11 +29,11 @@ async function play(backend) {
     };
     await open();
     const used = await page.locator("canvas").getAttribute("data-backend");
-    if (backend === "webgl2") assert.equal(used, "Gl");
+    assert.equal(used, backend === "webgl2" ? "Gl" : "BrowserWebGpu");
     const value = key => page.locator(`[data-bind="${key}"]`).textContent();
     const boxes = async () => (await value("boxes")).split(",").map(Number);
     const until = (key, text) => page.waitForFunction(([key, text]) =>
-        document.querySelector(`[data-bind="${key}"]`)?.textContent.includes(text), [key, text], {timeout:5000});
+        document.querySelector(`[data-bind="${key}"]`)?.textContent.includes(text), [key, text], {timeout:5000 * patience});
     const prompt = player => page.locator("[data-prompt]").nth(player - 1).textContent();
     const tap = async (index, button) => {
         for (const down of [true, false]) {
@@ -53,7 +52,7 @@ async function play(backend) {
     // Each stick moves its own box. A software renderer may take a while to show it.
     const moved = (index, limit) => page.waitForFunction(([index, limit]) =>
         Number(document.querySelector('[data-bind="boxes"]').textContent.split(",")[index]) > limit,
-    [index, limit], {timeout:5000});
+    [index, limit], {timeout:5000 * patience});
     await push(0, 1, 0, 0, 0);
     await moved(0, -1.4);
     let [x1, y1, x2, y2] = await boxes();
@@ -105,7 +104,7 @@ async function play(backend) {
     const dialog = page.locator("#rgine-input-settings");
     const cell = (id, device) => dialog.locator(`[data-capture="${device}"][data-id="${id}"]`);
     const message = text => page.waitForFunction(text =>
-        document.querySelector("#rgine-input-settings output").textContent.includes(text), text, {timeout:5000});
+        document.querySelector("#rgine-input-settings output").textContent.includes(text), text, {timeout:5000 * patience});
     await cell("fire", "keyboard").click();
     await page.keyboard.press("KeyM");
     await message("M is already bound to Fire of player 2");
@@ -163,7 +162,7 @@ async function play(backend) {
 }
 
 try {
-    browser = await chromium.launch({channel:"chrome", headless:true});
+    browser = await launchChrome();
     for (const backend of ["default", "webgl2"]) {
         console.log(backend, await play(backend), "two controllers, shared menu, reconnection, contacts, remapping and match view passed");
     }

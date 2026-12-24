@@ -1,11 +1,14 @@
 """Compare each authored MCP checkpoint with the actual packaged Wasm player."""
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 import tomllib
 
+# Matches `patience` in browser-host.mjs. Machines without a GPU also run replays slowly.
+PATIENCE = 10 if os.environ.get("RGINE_SOFTWARE_GPU") == "1" else 1
 
 # A complete game plays for minutes by the same rules. The native replays run all
 # of it, and this comparison of every single frame stops after so many steps.
@@ -53,7 +56,7 @@ def native_preview(cli, route):
     lines = [json.dumps(req) for req in requests]
     lines.insert(1, json.dumps(dict(jsonrpc="2.0", method="notifications/initialized")))
     result = subprocess.run([*cli, "mcp"], input="\n".join(lines) + "\n", stdout=subprocess.PIPE,
-                            text=True, check=True, timeout=90)
+                            text=True, check=True, timeout=90 * PATIENCE)
     responses = result.stdout.splitlines()
     assert len(responses) == len(requests), (len(responses), len(requests))
     frames = []
@@ -119,7 +122,7 @@ def check(cli, folder, routes, sources):
             steps.append(dict(input=json.dumps(event), held=json.dumps(held_input(event)), ticks=step.get("ticks", 1)))
         payload[name] = dict(seed=route["seed"], steps=steps)
     web = json.loads(subprocess.check_output(["node", "tools/replay-web.mjs", folder],
-                                             input=json.dumps(payload).encode(), timeout=600))
+                                             input=json.dumps(payload).encode(), timeout=600 * PATIENCE))
     assert set(web) == {"Gl", "BrowserWebGpu"}
     for results in web.values():
         assert results.keys() == routes.keys()
@@ -128,7 +131,7 @@ def check(cli, folder, routes, sources):
         shown = route["steps"][:STEPS]
         authored = native_preview(cli, {**route, "steps":shown})
         cooked = json.loads(subprocess.check_output([*cli, "test", "--scenario", name, "--target", "web"],
-                                                    timeout=180))
+                                                    timeout=180 * PATIENCE))
         assert cooked["assertions"] == sum(len(step.get("expect", {})) for step in route["steps"]) > 0
         assert cooked["cook"]["revision"] == package["revision"] == authored[0]["appliedRevision"]
         for backend, results in web.items():

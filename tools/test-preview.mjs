@@ -1,5 +1,5 @@
 // Measure from a scene write through a visible HUD change in a running player.
-import { chromium } from "../.toolchain/node_modules/playwright-core/index.mjs";
+import {launchChrome, patience} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -42,7 +42,7 @@ try {
     const lines = createInterface({input:server.stdout});
     const first = await lines[Symbol.asyncIterator]().next();
     assert(!first.done, "preview host failed to start");
-    browser = await chromium.launch({channel:"chrome",headless:true});
+    browser = await launchChrome();
     for (const mode of ["default", "webgl2"]) {
         const page = await browser.newPage({viewport:{width:400,height:800}});
         const errors = [];
@@ -62,7 +62,7 @@ try {
         await page.goto(first.value + "?backend=" + mode);
         const waitCenter = expected => page.waitForFunction(
             value => document.querySelector("[data-bind=centerX]")?.innerText === String(value),
-            expected, {timeout:5000});
+            expected, {timeout:5000 * patience});
         await page.waitForSelector("[data-bind=column]");
         await page.mouse.click(350, 50);
         await waitCenter(350);
@@ -110,7 +110,7 @@ try {
         // both leave the old player interactive until a good edit arrives.
         const status = page.locator("#status");
         await writeFile(path,"{");
-        await status.waitFor({state:"visible", timeout:5000});
+        await status.waitFor({state:"visible", timeout:5000 * patience});
         assert.match(await status.innerText(), /board.json/);
         // The rejected edit stops play in the error window until it is dismissed.
         const rejected = page.locator('#rgine-error button[data-error="resume"]');
@@ -119,10 +119,10 @@ try {
         await page.keyboard.press("ArrowLeft");
         await waitCenter(250);
         await resize(0);
-        await page.waitForFunction(() => document.querySelector("#status").textContent.includes("Invalid board size"), null, {timeout:5000});
+        await page.waitForFunction(() => document.querySelector("#status").textContent.includes("Invalid board size"), null, {timeout:5000 * patience});
         await resize(5);
         await waitCenter(200);
-        await status.waitFor({state:"hidden", timeout:5000});
+        await status.waitFor({state:"hidden", timeout:5000 * patience});
         // A good edit also closes a window that is still open.
         await page.locator("#rgine-error").waitFor({state:"detached"});
         assert.match(await readFile(join(root,".rgine/logs/preview.log"),"utf8"), /Invalid board size/);
@@ -130,10 +130,10 @@ try {
         const hud = join(root, "board.html");
         const original = await readFile(hud,"utf8");
         await writeFile(hud, "<unsupported></unsupported>");
-        await status.waitFor({state:"visible", timeout:5000});
+        await status.waitFor({state:"visible", timeout:5000 * patience});
         assert.equal(await page.locator("[data-bind=column]").innerText(), "2");
         await writeFile(hud, original.replace("Placement test","New title"));
-        await page.getByText("New title").waitFor({timeout:5000});
+        await page.getByText("New title").waitFor({timeout:5000 * patience});
         await writeFile(hud, original);
         await resize(4);
         await waitCenter(250);
@@ -144,7 +144,7 @@ try {
             const cli = (...args) => JSON.parse(execFileSync("target/debug/rgine",["--project",root,...args]));
             const {revision,nextRevision} = cli("plan",file);
             const seen = page.waitForResponse(response => response.url().endsWith("revision="+nextRevision)
-                && response.status()===204, {timeout:5000});
+                && response.status()===204, {timeout:5000 * patience});
             cli("apply",file,"--revision",revision,"--next-revision",nextRevision,"--operation",mode+"-"+id);
             await seen;
             const pixel = await page.evaluate(async bytes => {
@@ -171,7 +171,7 @@ try {
         assert.deepEqual(errors, []);
         elapsed.sort((a,b) => a-b);
         const backend = await page.locator("canvas").getAttribute("data-backend");
-        if (mode === "webgl2") assert.equal(backend, "Gl");
+        assert.equal(backend, mode === "webgl2" ? "Gl" : "BrowserWebGpu");
         console.log(backend, "Lighting and hierarchy passed. 20 saves to HUD (ms)", {median:(elapsed[9]+elapsed[10])/2,p95:elapsed[18]});
         await page.close();
     }

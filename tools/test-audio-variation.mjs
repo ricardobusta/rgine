@@ -4,8 +4,7 @@ import {execFileSync} from "node:child_process";
 import {cp, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, launchChrome, patience} from "./browser-host.mjs";
 
 const root = await mkdtemp(join(tmpdir(), "rgine-audio-variation-"));
 const build = join(root, ".rgine/builds/web");
@@ -56,7 +55,7 @@ probe = "probe.json"
     const index=JSON.parse(await readFile(join(build,"project.json"),"utf8"));
     const hashes=Object.fromEntries(["soft","hard"].map(id=>[id,index.files[index.assets[id].path]]));
     ({server,base}=await hostBuild(build));
-    browser=await chromium.launch({channel:"chrome",headless:true});
+    browser=await launchChrome();
 
     for(const [mode,backend] of [["default","BrowserWebGpu"],["webgl2","Gl"]]) {
         const page=await browser.newPage();
@@ -110,7 +109,7 @@ probe = "probe.json"
             await page.keyboard.press("p");
             await page.evaluate(()=>window.advance(1));
             try {
-                await page.waitForFunction(count=>audioProbe.started.length>=count,i+1,{polling:30,timeout:10000});
+                await page.waitForFunction(count=>audioProbe.started.length>=count,i+1,{polling:30,timeout:10000 * patience});
             } catch(error) {
                 console.error({mode,i,want,probe:await page.evaluate(()=>audioProbe),
                     body:await page.locator("body").innerText(),errors,requests});

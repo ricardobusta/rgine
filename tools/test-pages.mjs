@@ -1,10 +1,10 @@
 // Open the home page and the built gallery as GitHub Pages serves it: below a subpath, with
 // directory indexes and no special headers.
+import {launchChrome} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
 import {readFile} from "node:fs/promises";
 import {extname, join, normalize} from "node:path";
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
 
 const site = process.argv[2] ?? "target/pages/site";
 const mount = "/rgine/";
@@ -25,7 +25,7 @@ const base = "http://127.0.0.1:" + server.address().port;
 const {versionLabel} = JSON.parse(await readFile(join(site, "play/project.json")));
 let browser;
 try {
-    browser = await chromium.launch({channel:"chrome", headless:true});
+    browser = await launchChrome();
     for (const mode of ["default", "webgl2"]) {
         const page = await browser.newPage({viewport:{width:1100,height:700}});
         const errors = [];

@@ -1083,9 +1083,10 @@ which drew with the GPU on WebGPU and WebGL2. The 242 comparisons matched, and
 the macOS app passed the checks listed above for the Linux player. The packages
 held 11,279,193 bytes for the web and 18,097,729 bytes for the app.
 
-Fourteen other browser tests cannot pass in the container: its WebGPU
-screenshots are blank, and software rendering exceeds several time limits. They
-also fail there at `ed57d23` without this change. On the Mac, twelve of them
+Fourteen other browser tests could not pass in the container at that time: its
+WebGPU screenshots were blank, and software rendering exceeded several time
+limits. [Software rendering](#browser-tests-without-a-gpu) for the web lane has
+fixed that since. On the Mac, twelve of them
 passed and two failed, in the same way at `eb7ffaf` without this change. Both
 causes are fixed since, and both tests pass on the Mac:
 
@@ -1099,6 +1100,31 @@ causes are fixed since, and both tests pass on the Mac:
 These runs do not cover Windows, the iOS Simulator, Android, a release export
 from a committed game, or a real game's bottleneck. They measure no performance
 gain: the counter is too small for that.
+
+## Browser tests without a GPU
+
+The CI runner has no GPU, and Chrome then offers no WebGPU adapter, so the web
+lane stopped at its first replay. With `RGINE_SOFTWARE_GPU=1` the
+[browser host](../tools/browser-host.mjs) draws WebGPU with Chrome's own SwiftShader
+and WebGL2 with Mesa's lavapipe. Every probe of the lane that opens the default
+backend now fails unless it gets WebGPU, instead of accepting WebGL2.
+
+On 2026-12-24 the complete lane passed in 2,253 seconds in a Linux container with
+four CPU cores, Chrome for Testing 159 and lavapipe with LLVM 20.1.2, on engine
+0.1.10 with the [portable math](architecture.md#portable-math) change. That
+includes the 28 gallery replays on both backends and the 19 acceptance cases.
+At 0.1.14 every step passed again, in two parts because the first run
+was interrupted after the gallery. After the move onto the sprite animation work
+that followed, the gallery replays, the acceptance cases and the probes of sprites,
+the arcade and five fixtures passed again. At 0.1.16, with the new arcade, orchard
+and Rush Hour games, all 31 gallery replays and the probes of the gallery passed,
+run one by one. The lane has not run on the hosted CI runner yet.
+
+A slow page load could also make a test lose its first tick: its clock advanced by
+1000 / 60 ms, which rounding left just short of a tick. The clocks now advance by
+16.667 ms.
+
+These runs say nothing about speed or about the drivers of real GPUs.
 
 ## Profiling interface
 

@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild} from "./browser-host.mjs";
+import {hostBuild, launchChrome} from "./browser-host.mjs";
 
 const {base, server} = await hostBuild(process.argv[2]);
 let browser;
 try {
-    browser = await chromium.launch({channel:"chrome", headless:true});
+    browser = await launchChrome();
     for (const backend of ["BrowserWebGpu", "Gl"]) {
         const page = await browser.newPage({viewport:{width:160, height:120}});
         try {

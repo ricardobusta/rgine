@@ -1,5 +1,4 @@
-import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {hostBuild, openSample} from "./browser-host.mjs";
+import {hostBuild, openSample, launchChrome, patience} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 import {mkdir} from "node:fs/promises";
 
@@ -10,10 +9,10 @@ await mkdir(captures, {recursive:true});
 const {server, base} = await hostBuild(directory);
 let browser;
 try {
-    browser = await chromium.launch({channel:"chrome", headless:true});
+    browser = await launchChrome();
     for (const mode of ["default", "webgl2"]) {
         const page = await browser.newPage({viewport:{width:1280, height:720}, hasTouch:true});
-        page.setDefaultTimeout(5000);
+        page.setDefaultTimeout(5000 * patience);
         const errors = [];
         page.on("pageerror", error => errors.push(String(error)));
         page.on("console", msg => {
@@ -30,8 +29,9 @@ try {
                 }
                 while (ticks > 0) {
                     const count = Math.min(8, ticks);
-                    now += count * 1000 / 60;
+                    now += count * 16.667;
                     await frame(now);
+                    await window.gpuIdle?.();
                     ticks -= count;
                 }
             };
@@ -58,7 +58,7 @@ try {
             await page.goto(base + "/?backend=" + mode);
             await page.waitForFunction(() => document.querySelector("canvas").dataset.backend, null, {polling:50});
             await step(3);
-            if (mode === "webgl2") assert.equal(await page.locator("canvas").getAttribute("data-backend"), "Gl");
+            assert.equal(await page.locator("canvas").getAttribute("data-backend"), mode === "webgl2" ? "Gl" : "BrowserWebGpu");
             await openSample(page, 1, step);
         };
         try {
