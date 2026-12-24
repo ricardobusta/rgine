@@ -3,8 +3,12 @@
 Run: blender -b GAME/source/GAME.blend --python export_models.py
 Each collection needs a triangle_limit property. Animated collections also
 need frames and may set frame_start (default 1).
+
+Blender's bevel can change the last bit of a UV between runs. An existing model
+stays as it is when every value matches within TOLERANCE.
 """
 
+from array import array
 import importlib.util
 import json
 import math
@@ -21,6 +25,14 @@ CONVERTER = ROOT / "crates/rgine/src/model_import.py"
 spec = importlib.util.spec_from_file_location("rgine_model_import", CONVERTER)
 model_import = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(model_import)
+TOLERANCE = 1e-6
+
+
+def same_model(old, new):
+    if len(old) != len(new) or old[:4] != new[:4]:
+        return False
+    return old == new or all(abs(a - b) <= TOLERANCE
+                             for a, b in zip(array("f", old[4:]), array("f", new[4:])))
 
 
 def collection_meshes(collection):
@@ -93,7 +105,7 @@ def export_frame(collection, name, limit, output):
             output.mkdir(parents=True, exist_ok=True)
             destination = output / f"{name}.rgm"
             payload = rgm.read_bytes()
-            if not destination.exists() or destination.read_bytes() != payload:
+            if not destination.exists() or not same_model(destination.read_bytes(), payload):
                 destination.write_bytes(payload)
             return {"file": destination.name, **report, "bytes": len(payload)}
     finally:
