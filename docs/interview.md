@@ -84,6 +84,12 @@ and [realistic materials](architecture.md#realistic-materials). Complete the
 materials before global illumination. Accept web features only after a hosted
 itch.io check.
 
+**Sprite authoring defaults.** Keep the six-integer rectangle and use a
+map for optional transforms. The sprite camera scrolls scripted sprites
+in whole logical pixels independently of the tilemap and HUD. The 16-sheet
+limit per scene, scale and pivot limits, and eight-bit tint and opacity are
+initial implementation choices. See the [sprite contract](architecture.md#sprite-contract).
+
 **CPU particle scope.** Use the fixed simulation tick and the scene's
 sprite atlas for [2D emitters](architecture.md#cpu-particle-emitters).
 Draw them between script sprites and foreground tiles. Choose particle

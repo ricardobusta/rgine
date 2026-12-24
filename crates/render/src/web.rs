@@ -457,11 +457,11 @@ impl Player {
 
     pub fn render_stats(&self) -> String {
         let assets = self.renderer.gpu_assets();
-        let (tiles, sprite_upload) = self
+        let (tiles, sprite_upload, sprite_draws) = self
             .renderer
             .sprites
             .as_ref()
-            .map_or((0, 0), sprites::Batch::stats);
+            .map_or((0, 0, 0), sprites::Batch::stats);
         serde_json::json!({
             "memory":self.game.memory(),
             "gpuAssets":assets,
@@ -473,6 +473,7 @@ impl Player {
             "triangles":self.renderer.submitted_triangles(),
             "tileCount":tiles,
             "spriteUploadBytes":sprite_upload,
+            "spriteDrawCalls":sprite_draws,
             "meshDrawCalls":self.renderer.mesh_draw_calls,
             "meshInstances":self.renderer.mesh_instances,
             "instanceUploadBytes":self.renderer.instance_upload_bytes,

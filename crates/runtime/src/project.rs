@@ -116,6 +116,9 @@ pub struct Asset {
     /// Source coordinate space when an atlas is cooked at reduced resolution.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sprite_grid: Option<[u32; 2]>,
+    /// Sprite sampling on both axes. Defaults to nearest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sprite_filter: Option<MaterialFilter>,
     #[serde(default)]
     pub dependencies: Vec<String>,
 }
@@ -265,6 +268,11 @@ pub struct Scene {
     pub(crate) entity_ids: Arc<[String]>,
     #[serde(default)]
     pub atlas: Option<String>,
+    /// Additional PNG assets available to scripted sprites.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sprite_atlases: Vec<String>,
+    #[serde(skip)]
+    sprite_grids: Vec<[u32; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tilemap: Option<crate::Tilemap>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -362,6 +370,14 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// Resolved sprite IDs and source grids, default atlas first.
+    pub fn sprite_sheets(&self) -> impl Iterator<Item = (&String, [u32; 2])> {
+        self.atlas
+            .iter()
+            .chain(&self.sprite_atlases)
+            .zip(self.sprite_grids.iter().copied())
+    }
+
     /// The camera that follows the player and receives the pointers.
     pub fn main_view(&self) -> &crate::SceneView {
         self.views
@@ -866,6 +882,8 @@ pub fn schemas() -> Value {
         "game.toml": schema_for!(Manifest),
         "scene": schema_for!(Scene),
         "tileEdit": schema_for!(crate::TileEdit),
+        "sprite": schema_for!(crate::Sprite),
+        "spriteCamera": schema_for!([i32; 2]),
         "particleBurst": schema_for!(crate::ParticleBurst),
         "prefab": schema_for!(Components),
         "scenario": schema_for!(Scenario),
@@ -1163,7 +1181,7 @@ impl Project {
         let grids: BTreeMap<_, _> = self
             .scenes
             .values()
-            .filter_map(|s| s.atlas.as_ref().map(|id| (id, s.atlas_size)))
+            .flat_map(Scene::sprite_sheets)
             .collect();
         let material_grids: BTreeMap<_, _> = self
             .scenes
@@ -1780,25 +1798,34 @@ impl Project {
                     entity.id
                 );
             }
-            if let Some(id) = &scene.atlas {
+            ensure!(
+                scene.sprite_atlases.is_empty() || scene.atlas.is_some(),
+                "{path}: sprite_atlases requires atlas"
+            );
+            ensure!(
+                scene.sprite_atlases.len() < 16,
+                "{path}: at most 16 sprite atlases per scene"
+            );
+            let mut declared = BTreeSet::new();
+            for id in scene.atlas.iter().chain(&scene.sprite_atlases) {
+                ensure!(declared.insert(id), "{path}: duplicate sprite atlas {id}");
+                let grid;
                 let asset = manifest
                     .assets
                     .get(id)
                     .with_context(|| format!("{path}: missing atlas {id}"))?;
                 ensure!(asset.path.ends_with(".png"), "{path}: expected a PNG atlas");
                 if let Some(index) = index {
-                    scene.atlas_size = *index
+                    grid = *index
                         .grids
                         .get(id)
                         .with_context(|| format!("{path}: missing atlas grid {id}"))?;
                     ensure!(
-                        scene.atlas_size.iter().all(|n| (1..=2048).contains(n)),
+                        grid.iter().all(|n| (1..=2048).contains(n)),
                         "{path}: invalid atlas grid"
                     );
                     ensure!(
-                        asset
-                            .sprite_grid
-                            .is_none_or(|size| size == scene.atlas_size),
+                        asset.sprite_grid.is_none_or(|size| size == grid),
                         "{path}: atlas grid mismatch"
                     );
                 } else {
@@ -1810,16 +1837,20 @@ impl Project {
                         w <= 2048 && h <= 2048 && info.info().animation_control.is_none(),
                         "{path}: portable atlas must be static and at most 2048 pixels per side"
                     );
-                    scene.atlas_size = asset.sprite_grid.unwrap_or([w, h]);
-                    let [x, y] = scene.atlas_size;
+                    grid = asset.sprite_grid.unwrap_or([w, h]);
+                    let [x, y] = grid;
                     ensure!(
                         x >= w && y >= h && x <= 2048 && y <= 2048,
                         "{path}: invalid sprite_grid"
                     );
                 }
+                scene.sprite_grids.push(grid);
                 if !scene.required.contains(id) {
                     scene.required.push(id.clone());
                 }
+            }
+            if let Some(grid) = scene.sprite_grids.first() {
+                scene.atlas_size = *grid;
             }
             if let Some(tilemap) = &scene.tilemap {
                 tilemap

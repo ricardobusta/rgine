@@ -42,6 +42,12 @@ The `presentationCue` schema describes items returned in the Rhai `present`
 array. Use preview tools to inspect the current cue and pool occupancy. Use
 `profile_run` to measure occupancy and overflow across the requested frames.
 
+For [sprites](architecture.md#sprite-contract), inspect the scene's `atlas`
+and `sprite_atlases`, the asset's `sprite_filter` and the `sprite` and
+`spriteCamera` schemas. Edit the registered Rhai script's `sprites` and
+`sprite_camera` results, then check `sprites` and `spriteCamera` in a
+preview snapshot. An invalid sprite rejects the tick or reload.
+
 For [CPU particle emitters](architecture.md#cpu-particle-emitters), inspect
 `scene.particles` and the `particleBurst` schema. A batch edit can use
 `{"op":"set_particles","scene":"room","particles":...}` to replace the

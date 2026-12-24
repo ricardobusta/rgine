@@ -362,7 +362,7 @@ A scene script can define `view(state, view, event)` beside `update(state, event
 | --- | --- | --- |
 | Holds | The match, equal for every player | What one screen shows and plays |
 | Reads | `state`, controls, scene data, seed, tick, saves, physics and services | The new `state`, and its own `view` map from the last tick. The event adds `viewport`, `calendar`, `target`, `aim`, `locale`, `local_player`, `input.pointers` and `input.touch` |
-| Returns | `state`, `poses`, `frames`, `crowds`, `animations`, `active`, `tiles`, `physics`, `scene`, `checkpoint`, asset leases and services | `view`, `camera`, `highlight`, `sprites`, `tilemap_offset`, `emit_particles`, `present`, `sound` and `spatial_sound` |
+| Returns | `state`, `poses`, `frames`, `crowds`, `animations`, `active`, `tiles`, `physics`, `scene`, `checkpoint`, asset leases and services | `view`, `camera`, `highlight`, `sprites`, `sprite_camera`, `tilemap_offset`, `emit_particles`, `present`, `sound` and `spatial_sound` |
 
 - `update` runs first. An attempt to read a screen value there, or to return a camera or sound from it, is a script error.
 - `view` receives a copy of the state. Changing the copy has no effect, and returning `state` is an error. To play a sound when the score changes, keep the last shown score in the `view` map and compare.
@@ -714,13 +714,51 @@ A script moves the other cameras with `cameras: #{backdrop: [x, y, z, yaw, pitch
 
 ### Sprite contract
 
-Status **Accepted, not implemented** · A sprite is currently six integers: source position, size and destination. It has no transform or tint, and a scene uses one atlas.
+A scene names its default PNG sheet in `atlas` and can add up to 15 more
+in `sprite_atlases`, for example `"atlas":"tiles","sprite_atlases":["actors"]`.
+Each ID refers to a distinct asset entry in `game.toml`. The scene requires
+all of them while active and counts each against its GPU budget. Static
+sheets may be up to 2048 × 2048. The cooker keeps the original coordinate
+grid of each sheet when resizing. The optional browser BC3 upload applies
+to the default atlas. Additional sheets use the portable PNG path.
 
-- Each sprite can set rotation around a pivot, scale on both axes, horizontal and vertical flip, tint and opacity. Omitted values keep the current appearance.
-- A sprite names its atlas from the scene's declared assets. Draw order is preserved across atlases, and the renderer batches neighboring sprites that share one.
-- Existing six-integer sprites remain valid.
-- In [pixel-perfect views](#view-styles), camera scrolling moves in whole logical pixels. Rotated and scaled sprites are drawn on the logical grid, before enlargement to the display.
-- Atlases choose nearest or linear filtering. Nearest stays the default.
+Set `sprite_filter = "linear"` on an asset to interpolate neighbouring
+texels when scaling up or down. The default is `"nearest"`. Pad regions
+on a linearly filtered sheet to keep colours from crossing tile edges.
+
+Return up to 4096 sprites from `update`, or from `view` in a scene with a
+separate view function. A rectangle gives integer source x, y, width and
+height, then destination x and y. The source must fit its sheet. A map
+wraps the same rectangle in `rect` and adds optional fields.
+
+```rhai
+#{state:s, sprite_camera:[32,0], sprites:[
+    [0,0,16,16,32,0],
+    #{rect:[0,0,16,16,40,8], atlas:"actors", pivot:[8,16],
+      scale:[2,1], rotation:15, flip:[true,false],
+      tint:[1,0.75,0.5], opacity:0.8}
+]}
+```
+
+- `atlas` defaults to the scene's main sheet, which also supplies tiles and particles.
+- `flip` reverses the source horizontally and vertically. Both start false.
+- `scale` starts at `[1,1]`. Each factor must be positive and at most 4096.
+  Apply scale first and then clockwise `rotation` in degrees, initially zero.
+  Both keep the same `pivot` fixed. Its coordinates are unscaled pixels from
+  the top left, defaulting to the centre, each within ±65536.
+- `tint` multiplies linear RGB and `opacity` multiplies alpha. Each channel
+  ranges from zero to one and defaults to one. The GPU receives eight bits
+  per channel. The lit shader applies the tint before lighting.
+- `sprite_camera` is the top left of the sprite view in whole logical
+  pixels. It defaults to `[0,0]` each frame. Moving right by one moves the
+  sprites left by one. The tilemap has its own `tilemap_offset`. Particles,
+  HUDs and 3D camera poses keep their existing coordinates.
+
+The main camera draws sprites in list order between background tiles and
+particles. Consecutive quads that use the same sheet and lighting mode
+share a draw call. The browser reports `spriteDrawCalls` for this whole
+batch, including tiles and particles. Pixel-perfect cameras transform and
+blend on their logical grid before nearest enlargement.
 
 ### Realistic materials
 
@@ -1562,7 +1600,7 @@ This is the default for every scene. A scene or camera replaces it with its own 
 
 The scene's minimum horizontal field of view can widen the camera for portrait displays. Use `event.viewport` for logical coordinates and safe area insets. Surface pointers map through the same scale and offsets. Clicks in the bars can produce coordinates outside the logical view. A project controls how to fill additional space. The arcade centres the playfield with a finite decorative border around its 2D backgrounds.
 
-Declare a PNG asset ID in the scene's `atlas` field to include it in scene residency. The portable path accepts static images up to 2048 × 2048. The script's optional `sprites` list contains up to 4096 integer rectangles in draw order, each with source x, y, width, height and destination x, y. Source rectangles must lie inside the atlas. The renderer samples nearest texels and alpha blends after opaque geometry.
+The [sprite contract](#sprite-contract) covers logical coordinates, scrolling, transforms, atlas selection and filtering.
 
 Use these controls inside a scene HUD. Declare the button action in the manifest. Use CSS to position additional controls and handle safe areas.
 
@@ -1653,7 +1691,7 @@ authored tiles. MCP scene inspection and batch editing use the same schema.
 
 Each map has up to 16 layers, 512 chunks and 65,536 cells. The renderer
 reuses the existing sprite batch and skips vertex uploads when the map,
-sprites and viewport are unchanged. When they change, it rebuilds the
+sprites, sprite camera and viewport are unchanged. When they change, it rebuilds the
 visible batch. Streaming tile data and tile collision remain open.
 
 ### 2D lighting

@@ -252,14 +252,17 @@ pub fn run_with_progress(
             output.into()
         };
         if matches!(transform, Transform::Texture) {
-            for scene in project.scenes.values() {
-                if let Some(id) = &scene.atlas
-                    && manifest.assets[id].path == path
+            for (id, grid) in project
+                .scenes
+                .values()
+                .flat_map(|scene| scene.sprite_sheets())
+            {
+                if manifest.assets[id].path == path
                     && profile
                         .png_max_edge
-                        .is_some_and(|limit| scene.atlas_size.iter().any(|n| *n > limit))
+                        .is_some_and(|limit| grid.iter().any(|n| *n > limit))
                 {
-                    manifest.assets.get_mut(id).unwrap().sprite_grid = Some(scene.atlas_size);
+                    manifest.assets.get_mut(id).unwrap().sprite_grid = Some(grid);
                 }
             }
         }

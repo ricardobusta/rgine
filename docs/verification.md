@@ -287,7 +287,16 @@ idempotence and rejects newer versions and invalid stage IDs.
 
 The [Pocket Orchard sample](../samples/gallery/game/pocket-orchard/README.md) runs five controlled-calendar replays for growth, capped offline accrual, fake provider results, clock rollback, and v1 save migration. Its browser test restores a legacy checkpoint, advances time without waiting, persists a claim across reload, checks the upgraded storage cap, and rejects cancelled, failed, unavailable, unsolicited, and duplicate rewards. The probe runs against exported WebGPU and WebGL2 builds and is included in CI. This verifies save and progression behavior; it does not measure an instanced rendering workload or sustained physical-device performance.
 
-The [Target Run sample](../samples/gallery/game/target-run/README.md) has four headless scenarios: a full round with 61 aimed hits, shots that meet wood or an owl, pause and retry, and versioned best-score restore. Its browser probe shoots with real mouse clicks, hits a moving monster, pauses, plays to the end of a round and restores a stored best score on WebGPU and WebGL2. These are contract-sized gameplay checks, not a production combat or performance benchmark.
+The [Target Run sample](../samples/gallery/game/target-run/README.md) has four
+headless scenarios. The five-wave [round](../samples/gallery/game/target-run/tests/round.json)
+checks 46 hits on 36 monsters, combo increases, scoring on the third hit
+of a brute, three stars and the best-score checkpoint. On macOS at
+`cc271e8` with local changes, `python3 tools/test-parity.py samples/gallery
+--scenario round` passed all 80 assertions and compared 95 snapshots on
+each Chrome backend with the native preview. The other routes
+check wood and owl hits, pause and retry, and versioned best-score restore.
+The [browser probe](../tools/test-target-run.mjs) uses mouse clicks, hits a
+moving monster, pauses and restores a stored best score on WebGPU and WebGL2.
 
 The [Instance Grid profile](../fixtures/instance-grid/report.md) ran 300 measured release frames after 30 warmups at 1280 × 720 on Apple M3 Max/Metal, with positive GPU intervals on all frames. It recorded 256 instances in two main-view mesh draws, 5,120 changed-transform upload bytes per frame, and 7,732 GPU asset bytes. The [browser counter probe](../tools/test-instance-grid.mjs) also verified zero uploads for a frozen workload and 240-instance compaction on WebGPU and WebGL2. This is a desktop smoke workload, not a mobile performance or sustained thermal result.
 
@@ -362,6 +371,48 @@ published a new mesh when the source was repaired and its geometry moved.
 The local WebKit test removed both original model files after export and
 rendered the 24 packaged triangles on WebGL2 and WebGPU. It served only the
 packaged runtime files.
+
+## Sprite transforms and atlases
+
+On an Apple silicon Mac with local changes over `cc271e8`, the debug CLI
+and the development package built with the optimized Wasm host ran the
+[three sprite probes](../tools/acceptance/test_sprites.py). The first replay
+originally stopped at an unknown `sprite_filter` in the manifest.
+
+- `python3 tools/test-next.py m2_33_sprite_contract` mixes old rectangles
+  and maps, checks a separate view function, and replays after cooking all
+  sheets down to one pixel. It rejects out-of-bounds sources, duplicate and
+  undeclared sheets, invalid fields and an 87-byte GPU limit for 88 bytes
+  of textures. A separate stdio MCP check read both schemas, rejected a
+  reload with opacity 1.5, kept the previous tick, revision and sprites,
+  then applied opacity 0.25 at the same tick.
+- `python3 tools/test-next.py m2_33_sprite_capture` checks one 1280 × 720
+  Metal capture. It samples an asymmetric four-colour pattern after a pivot
+  rotation, unequal scales and both flips. Overlap pixels check draw order,
+  tint and opacity across sheets. A black-to-white ramp checks interpolation.
+- After `tools/build-web`, `python3 tools/test-next.py m2_33_sprite_package`
+  serves the package locally. Both backends compare the entry and two step
+  snapshots to the native MCP preview. Chrome WebGPU and WebGL2 each present two
+  160 × 120 frames from an 80 × 60 grid. Six sprites on three sheets
+  produce four draw calls. The [browser probe](../tools/test-sprites.mjs)
+  checks the colours, a one-pixel camera move and uniform 2 × 2 blocks.
+
+On both Chrome backends a live 320 × 240 preview showed a replacement PNG
+on the second sheet. An invalid opacity opened the error window. A corrected
+script changed the tint and closed the window while keeping the replacement
+sheet. The existing `jump` replay matched the native preview at all seven
+snapshots per backend. The live Two Views check also returned to the same
+GPU payload and render-target byte counts after repeated scene switches.
+
+The quick suite passed 54 acceptance tests and 47 authored routes with
+602 assertions. The GPU and web acceptance lanes passed 12 and 20 tests
+respectively, including their controls. The 28 offscreen renderer tests
+also passed on Metal. These are correctness checks without warmup or
+timing samples. Vertex
+storage now includes four bytes of colour per vertex, increasing the upload
+from 96 to 120 bytes per changed quad, including tiles and particles.
+Other native backends, physical mobile devices and hosted itch.io remain
+untested for this change.
 
 ## 2D lighting
 

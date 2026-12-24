@@ -1,4 +1,19 @@
 use super::*;
+use rgine_runtime::{MaterialFilter, StyledSprite};
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Vertex {
+    xyuv: [f32; 4],
+    color: [u8; 4],
+}
+
+struct Atlas {
+    bind: wgpu::BindGroup,
+    hash: blake3::Hash,
+    filter: MaterialFilter,
+    bytes: u64,
+}
 
 #[cfg(target_arch = "wasm32")]
 pub(super) struct Compressed {
@@ -8,11 +23,9 @@ pub(super) struct Compressed {
 
 pub(super) struct Batch {
     pipeline: wgpu::RenderPipeline,
-    bind: wgpu::BindGroup,
-    hash: String,
+    atlases: Vec<Atlas>,
     buffer: wgpu::Buffer,
-    atlas_bytes: u64,
-    vertices: Vec<[f32; 4]>,
+    vertices: Vec<Vertex>,
     tile_frame: Option<TileFrame>,
     tiles: usize,
     upload_bytes: u64,
@@ -30,6 +43,7 @@ struct Lighting {
 }
 
 struct Run {
+    atlas: usize,
     lit: bool,
     vertices: std::ops::Range<u32>,
 }
@@ -77,12 +91,16 @@ struct TileFrame {
     revision: String,
     signature: (u64, u64),
     viewport: [u32; 2],
-    sprites: Vec<[i32; 6]>,
+    sprites: Vec<rgine_runtime::Sprite>,
+    camera: [i32; 2],
 }
 
 impl Batch {
     pub(super) fn sizes(&self) -> (u64, u64) {
-        (self.buffer.size(), self.atlas_bytes)
+        (
+            self.buffer.size(),
+            self.atlases.iter().map(|a| a.bytes).sum(),
+        )
     }
 
     pub(super) fn triangles(&self) -> u32 {
@@ -90,28 +108,28 @@ impl Batch {
     }
 
     #[cfg(target_arch = "wasm32")]
-    pub(super) fn stats(&self) -> (usize, u64) {
-        (self.tiles, self.upload_bytes)
+    pub(super) fn stats(&self) -> (usize, u64, usize) {
+        (self.tiles, self.upload_bytes, self.runs.len())
     }
 
     fn allocate(device: &wgpu::Device, sprites: usize) -> wgpu::Buffer {
         device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("sprite vertices"),
-            size: sprites.max(1).next_power_of_two() as u64 * 6 * 16,
+            size: sprites.max(1).next_power_of_two() as u64 * 6 * size_of::<Vertex>() as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         })
     }
 
-    fn new(
+    fn atlas(
         renderer: &Renderer,
+        texture_layout: &wgpu::BindGroupLayout,
         image: &rgine_runtime::Image,
-        hash: String,
         path: &str,
-        lit: bool,
-    ) -> Self {
+        hash: blake3::Hash,
+        filter: MaterialFilter,
+    ) -> Atlas {
         let device = &renderer.device;
-        let format = renderer.format;
         #[cfg(target_arch = "wasm32")]
         let compressed = renderer
             .compressed_sprite
@@ -124,6 +142,65 @@ impl Batch {
             None
         };
         let pixels = compressed.unwrap_or(&image.rgba);
+        let texture = device.create_texture_with_data(
+            &renderer.queue,
+            &wgpu::TextureDescriptor {
+                label: Some("sprite atlas"),
+                size: wgpu::Extent3d {
+                    width: image.width,
+                    height: image.height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: if compressed.is_some() {
+                    wgpu::TextureFormat::Bc3RgbaUnormSrgb
+                } else {
+                    wgpu::TextureFormat::Rgba8UnormSrgb
+                },
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            pixels,
+        );
+        let view = texture.create_view(&Default::default());
+        let mode = match filter {
+            MaterialFilter::Nearest => wgpu::FilterMode::Nearest,
+            MaterialFilter::Linear => wgpu::FilterMode::Linear,
+        };
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: mode,
+            min_filter: mode,
+            ..Default::default()
+        });
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: texture_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+        Atlas {
+            bind,
+            hash,
+            filter,
+            bytes: pixels.len() as u64,
+        }
+    }
+
+    fn new(renderer: &Renderer, game: &Session, scene: &rgine_runtime::Scene) -> Self {
+        let device = &renderer.device;
+        let format = renderer.format;
+        let lit = scene.lighting_2d.is_some();
         let shader = device.create_shader_module(wgpu::include_wgsl!("sprites.wgsl"));
         let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("sprite atlas layout"),
@@ -160,9 +237,9 @@ impl Batch {
                     entry_point: Some("vertex"),
                     compilation_options: Default::default(),
                     buffers: &[wgpu::VertexBufferLayout {
-                        array_stride: 16,
+                        array_stride: size_of::<Vertex>() as u64,
                         step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![0=>Float32x4],
+                        attributes: &wgpu::vertex_attr_array![0=>Float32x4, 1=>Unorm8x4],
                     }],
                 },
                 primitive: Default::default(),
@@ -239,52 +316,26 @@ impl Batch {
                 current: None,
             }
         });
-        let texture = device.create_texture_with_data(
-            &renderer.queue,
-            &wgpu::TextureDescriptor {
-                label: Some("sprite atlas"),
-                size: wgpu::Extent3d {
-                    width: image.width,
-                    height: image.height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: if compressed.is_some() {
-                    wgpu::TextureFormat::Bc3RgbaUnormSrgb
-                } else {
-                    wgpu::TextureFormat::Rgba8UnormSrgb
-                },
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            pixels,
-        );
-        let view = texture.create_view(&Default::default());
-        let sampler = device.create_sampler(&Default::default());
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &texture_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
-        });
+        let atlases = scene
+            .sprite_sheets()
+            .map(|(id, _)| {
+                let asset = &game.project.manifest.assets[id];
+                let image = game.assets.image(id).expect("active scene owns its atlas");
+                Self::atlas(
+                    renderer,
+                    &texture_layout,
+                    image,
+                    &asset.path,
+                    game.project.source_hash(&asset.path),
+                    asset.sprite_filter.unwrap_or(MaterialFilter::Nearest),
+                )
+            })
+            .collect();
         let buffer = Self::allocate(device, 1);
         Self {
             pipeline,
-            bind,
-            hash,
+            atlases,
             buffer,
-            atlas_bytes: pixels.len() as u64,
             vertices: Vec::new(),
             tile_frame: None,
             tiles: 0,
@@ -306,28 +357,31 @@ impl Batch {
             renderer.compressed_sprite = None;
             renderer.drop_sprites();
         }
-        let Some(id) = &scene.atlas else {
+        if scene.atlas.is_none() {
             renderer.drop_sprites();
             return;
-        };
-        let path = &game.project.manifest.assets[id].path;
-        let hash = game.project.source_hash(path).to_hex();
+        }
         if renderer.sprites.as_ref().is_none_or(|batch| {
-            batch.hash != hash.as_str() || batch.lighting.is_some() != scene.lighting_2d.is_some()
+            batch.lighting.is_some() != scene.lighting_2d.is_some()
+                || batch
+                    .atlases
+                    .iter()
+                    .map(|a| (a.hash, a.filter))
+                    .ne(scene.sprite_sheets().map(|(id, _)| {
+                        let asset = &game.project.manifest.assets[id];
+                        (
+                            game.project.source_hash(&asset.path),
+                            asset.sprite_filter.unwrap_or(MaterialFilter::Nearest),
+                        )
+                    }))
         }) {
             renderer.drop_sprites();
-            let image = game.assets.image(id).expect("active scene owns its atlas");
-            renderer.sprites = Some(Self::new(
-                renderer,
-                image,
-                hash.to_string(),
-                path,
-                scene.lighting_2d.is_some(),
-            ));
+            renderer.sprites = Some(Self::new(renderer, game, scene));
         }
         let batch = renderer.sprites.as_mut().unwrap();
         batch.upload_bytes = 0;
         let view = [game.frame.viewport.width, game.frame.viewport.height];
+        let camera = game.frame.sprite_camera.unwrap_or_default();
         let tilemap = scene.tilemap.as_ref().zip(game.tilemap());
         let particle_count = game.particle_stats().map_or(0, |stats| stats.active);
         if let (Some(lighting), Some(config)) = (&mut batch.lighting, &scene.lighting_2d) {
@@ -342,6 +396,7 @@ impl Batch {
                     && prior.revision == game.project.revision
                     && prior.signature == tiles.signature()
                     && prior.viewport == view
+                    && prior.camera == camera
                     && prior.sprites == game.frame.sprites
             }) {
                 return;
@@ -352,36 +407,81 @@ impl Batch {
                 signature: (0, 0),
                 viewport: [0, 0],
                 sprites: Vec::new(),
+                camera,
             });
             prior.scene.clone_from(&scene.id);
             prior.revision.clone_from(&game.project.revision);
             prior.signature = tiles.signature();
             prior.viewport = view;
+            prior.camera = camera;
             prior.sprites.clone_from(&game.frame.sprites);
         } else {
             batch.tile_frame = None;
         }
         batch.vertices.clear();
         batch.runs.clear();
-        let mut quad = |[u, v, tw, th]: [i32; 4], [x, y, w, h]: [f32; 4], lit: bool| {
-            if batch.lighting.is_some() {
-                let start = batch.vertices.len() as u32;
-                if let Some(run) = batch.runs.last_mut().filter(|run| run.lit == lit) {
-                    run.vertices.end += 6;
-                } else {
-                    batch.runs.push(Run {
-                        lit,
-                        vertices: start..start + 6,
+        let mut quad = |[u, v, tw, th]: [i32; 4],
+                        [x, y, w, h]: [f32; 4],
+                        lit: bool,
+                        style: Option<&StyledSprite>| {
+            let (atlas, grid) =
+                style
+                    .and_then(|s| s.atlas.as_ref())
+                    .map_or((0, scene.atlas_size), |id| {
+                        let (slot, (_, grid)) = scene
+                            .sprite_sheets()
+                            .enumerate()
+                            .find(|(_, (name, _))| *name == id)
+                            .expect("validated sprite atlas");
+                        (slot, grid)
                     });
-                }
+            let start = batch.vertices.len() as u32;
+            if let Some(run) = batch
+                .runs
+                .last_mut()
+                .filter(|run| run.atlas == atlas && run.lit == lit)
+            {
+                run.vertices.end += 6;
+            } else {
+                batch.runs.push(Run {
+                    atlas,
+                    lit,
+                    vertices: start..start + 6,
+                });
+            }
+            let mut color = [255; 4];
+            let mut flip = [false; 2];
+            let mut origin = [x, y];
+            let mut right = [w, 0.];
+            let mut down = [0., h];
+            if let Some(style) = style {
+                let [r, g, b] = style.tint;
+                color = [r, g, b, style.opacity].map(|v| (v * 255.).round() as u8);
+                flip = style.flip;
+                let [px, py] = style.pivot.unwrap_or([w * 0.5, h * 0.5]);
+                let [sx, sy] = style.scale;
+                let (sin, cos) = (style.rotation % 360.).to_radians().sin_cos();
+                origin = [
+                    x + px - cos * px * sx + sin * py * sy,
+                    y + py - sin * px * sx - cos * py * sy,
+                ];
+                right = [cos * w * sx, sin * w * sx];
+                down = [-sin * h * sy, cos * h * sy];
             }
             for (s, t) in [(0., 0.), (1., 0.), (0., 1.), (0., 1.), (1., 0.), (1., 1.)] {
-                batch.vertices.push([
-                    2. * (x + s * w) / view[0] as f32 - 1.,
-                    1. - 2. * (y + t * h) / view[1] as f32,
-                    (u as f32 + s * tw as f32) / scene.atlas_size[0] as f32,
-                    (v as f32 + t * th as f32) / scene.atlas_size[1] as f32,
-                ]);
+                let x = origin[0] + s * right[0] + t * down[0];
+                let y = origin[1] + s * right[1] + t * down[1];
+                let s = if flip[0] { 1. - s } else { s };
+                let t = if flip[1] { 1. - t } else { t };
+                batch.vertices.push(Vertex {
+                    xyuv: [
+                        2. * x / view[0] as f32 - 1.,
+                        1. - 2. * y / view[1] as f32,
+                        (u as f32 + s * tw as f32) / grid[0] as f32,
+                        (v as f32 + t * th as f32) / grid[1] as f32,
+                    ],
+                    color,
+                });
             }
         };
         if let Some((map, tiles)) = tilemap {
@@ -390,20 +490,28 @@ impl Batch {
                 rgine_runtime::TilePhase::Background,
                 scene.atlas_size,
                 view,
-                |sprite, rect, lit| quad(sprite, rect.map(|n| n as f32), lit),
+                |sprite, rect, lit| quad(sprite, rect.map(|n| n as f32), lit, None),
             );
         }
         let light_sprites = scene
             .lighting_2d
             .as_ref()
             .is_some_and(|lighting| lighting.sprites);
-        for &[u, v, w, h, x, y] in &game.frame.sprites {
-            quad([u, v, w, h], [x, y, w, h].map(|n| n as f32), light_sprites);
+        for sprite in &game.frame.sprites {
+            let ([u, v, w, h, x, y], style) = sprite.parts();
+            let x = x.saturating_sub(camera[0]) as f32;
+            let y = y.saturating_sub(camera[1]) as f32;
+            quad(
+                [u, v, w, h],
+                [x, y, w as f32, h as f32],
+                light_sprites,
+                style,
+            );
         }
         for particle in game.particles() {
             let [x, y] = particle.position;
             let size = particle.size;
-            quad(particle.sprite, [x, y, size, size], particle.lit);
+            quad(particle.sprite, [x, y, size, size], particle.lit, None);
         }
         if let Some((map, tiles)) = tilemap {
             tiles.visible(
@@ -411,17 +519,18 @@ impl Batch {
                 rgine_runtime::TilePhase::Foreground,
                 scene.atlas_size,
                 view,
-                |sprite, rect, lit| quad(sprite, rect.map(|n| n as f32), lit),
+                |sprite, rect, lit| quad(sprite, rect.map(|n| n as f32), lit, None),
             );
         }
         let count = batch.vertices.len() / 6;
         batch.tiles = count - game.frame.sprites.len() - particle_count;
-        if count as u64 * 96 > batch.buffer.size() {
+        let bytes = size_of_val(batch.vertices.as_slice()) as u64;
+        if bytes > batch.buffer.size() {
             renderer.fences.retired_bytes += batch.buffer.size();
             batch.buffer = Self::allocate(&renderer.device, count);
         }
         if !batch.vertices.is_empty() {
-            batch.upload_bytes = count as u64 * 96;
+            batch.upload_bytes = bytes;
             renderer
                 .queue
                 .write_buffer(&batch.buffer, 0, bytemuck::cast_slice(&batch.vertices));
@@ -433,21 +542,15 @@ impl Batch {
             return;
         }
         pass.set_vertex_buffer(0, self.buffer.slice(..));
-        if let Some(lighting) = &self.lighting {
-            for run in &self.runs {
-                if run.lit {
-                    pass.set_pipeline(&lighting.pipeline);
-                    pass.set_bind_group(1, &lighting.binding, &[]);
-                } else {
-                    pass.set_pipeline(&self.pipeline);
-                }
-                pass.set_bind_group(0, &self.bind, &[]);
-                pass.draw(run.vertices.clone(), 0..1);
+        for run in &self.runs {
+            if let Some(lighting) = self.lighting.as_ref().filter(|_| run.lit) {
+                pass.set_pipeline(&lighting.pipeline);
+                pass.set_bind_group(1, &lighting.binding, &[]);
+            } else {
+                pass.set_pipeline(&self.pipeline);
             }
-        } else {
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.bind, &[]);
-            pass.draw(0..self.vertices.len() as u32, 0..1);
+            pass.set_bind_group(0, &self.atlases[run.atlas].bind, &[]);
+            pass.draw(run.vertices.clone(), 0..1);
         }
     }
 }

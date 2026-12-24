@@ -379,14 +379,18 @@ impl Residency {
                     .read_info()
                     .with_context(|| path.clone())?;
                 let (w, h) = info.info().size();
-                if let Some(scene) = project
+                if let Some((_, size)) = project
                     .scenes
                     .values()
-                    .find(|scene| scene.atlas.as_ref() == Some(id))
+                    .flat_map(crate::Scene::sprite_sheets)
+                    .find(|(name, _)| *name == id)
                 {
                     let grid = project.manifest.assets[id].sprite_grid.unwrap_or([w, h]);
                     ensure!(
-                        w <= grid[0] && h <= grid[1] && grid == scene.atlas_size,
+                        w <= grid[0]
+                            && h <= grid[1]
+                            && grid == size
+                            && info.info().animation_control.is_none(),
                         "invalid atlas dimensions for {path}"
                     );
                 }

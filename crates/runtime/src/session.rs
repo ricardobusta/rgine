@@ -200,7 +200,9 @@ pub struct Snapshot {
     #[serde(skip)]
     pub local_player: u8,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub sprites: Vec<[i32; 6]>,
+    pub sprites: Vec<crate::Sprite>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sprite_camera: Option<[i32; 2]>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub poses: std::collections::BTreeMap<String, [f64; 4]>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -391,6 +393,7 @@ impl Session {
             locale: default_locale(&project.manifest),
             local_player: 0,
             sprites: Vec::new(),
+            sprite_camera: None,
             poses: Default::default(),
             frames: BTreeMap::new(),
             crowds: BTreeMap::new(),
@@ -653,6 +656,7 @@ impl Session {
         frame.modules = update.modules.states;
         frame.module_digest = update.modules.digest;
         frame.sprites = update.sprites;
+        frame.sprite_camera = update.sprite_camera;
         frame.poses = update.poses;
         frame.frames = update.frames;
         frame.crowds = update.crowds;
@@ -1133,6 +1137,7 @@ impl Session {
                 next.view_state = update.view_state;
             }
             next.sprites = update.sprites;
+            next.sprite_camera = update.sprite_camera;
             next.poses = update.poses;
             next.frames = update.frames;
             next.crowds = update.crowds;
@@ -1335,6 +1340,7 @@ fn activate(
     frame.modules = change.modules.states;
     frame.module_digest = change.modules.digest;
     frame.sprites = change.sprites;
+    frame.sprite_camera = change.sprite_camera;
     frame.poses = change.poses;
     frame.frames = change.frames;
     frame.crowds = change.crowds;
@@ -1512,7 +1518,6 @@ fn dispatch(
             "restoring physics requires saved input in a fresh world without physics commands"
         );
     }
-    let [width, height] = scene.atlas_size;
     ensure!(
         changes.active.is_empty() || changes.scene.is_none(),
         "{}: apply entity activation in the current scene before changing scenes",
@@ -1593,19 +1598,7 @@ fn dispatch(
             scene.script
         );
     }
-    ensure!(changes.sprites.len() <= 4096, "too many sprites");
-    for &[x, y, w, h, _, _] in &changes.sprites {
-        ensure!(
-            x >= 0
-                && y >= 0
-                && w > 0
-                && h > 0
-                && x.saturating_add(w) <= width as i32
-                && y.saturating_add(h) <= height as i32,
-            "{}: sprite outside scene atlas",
-            scene.script
-        );
-    }
+    crate::sprite::validate(scene, &changes.sprites)?;
     if let Some(id) = &changes.sound {
         let clips = project
             .manifest

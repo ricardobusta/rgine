@@ -1,18 +1,19 @@
 @group(0) @binding(0) var atlas: texture_2d<f32>;
-@group(0) @binding(1) var nearest: sampler;
+@group(0) @binding(1) var sampling: sampler;
 struct Sprite {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) clip_xy: vec2<f32>,
+    @location(2) color: vec4<f32>,
 };
-@vertex fn vertex(@location(0) xyuv: vec4<f32>) -> Sprite {
-    return Sprite(vec4<f32>(xyuv.xy,0.,1.), xyuv.zw, xyuv.xy);
+@vertex fn vertex(@location(0) xyuv: vec4<f32>, @location(1) color: vec4<f32>) -> Sprite {
+    return Sprite(vec4<f32>(xyuv.xy,0.,1.), xyuv.zw, xyuv.xy, color);
 }
 @fragment fn fragment(input: Sprite) -> @location(0) vec4<f32> {
-    return textureSample(atlas,nearest,input.uv);
+    return textureSample(atlas,sampling,input.uv) * input.color;
 }
 @fragment fn encode_srgb(input: Sprite) -> @location(0) vec4<f32> {
-    return display_color(textureSample(atlas,nearest,input.uv));
+    return display_color(textureSample(atlas,sampling,input.uv) * input.color);
 }
 
 fn display_color(c: vec4<f32>) -> vec4<f32> {
@@ -32,7 +33,7 @@ struct Lighting {
 
 fn lit_color(input: Sprite) -> vec4<f32> {
     let pixel = (input.clip_xy * vec2<f32>(0.5, -0.5) + 0.5) * lighting.viewport_count.xy;
-    let texel = textureSample(atlas, nearest, input.uv);
+    let texel = textureSample(atlas, sampling, input.uv) * input.color;
     var irradiance = lighting.ambient.rgb;
     for (var i = 0u; i < u32(lighting.viewport_count.z); i += 1u) {
         let light = lighting.lights[i];

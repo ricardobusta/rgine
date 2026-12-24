@@ -28,7 +28,9 @@ struct ViewChanges {
     #[serde(default)]
     highlight: Vec<String>,
     #[serde(default)]
-    sprites: Vec<[i32; 6]>,
+    sprites: Vec<crate::Sprite>,
+    #[serde(default, deserialize_with = "crate::sprite::camera")]
+    sprite_camera: Option<[i32; 2]>,
     tilemap_offset: Option<[i32; 2]>,
     #[serde(default)]
     emit_particles: Vec<crate::ParticleBurst>,
@@ -68,7 +70,9 @@ pub struct Changes {
     #[serde(default)]
     pub release: Vec<String>,
     #[serde(default)]
-    pub sprites: Vec<[i32; 6]>,
+    pub sprites: Vec<crate::Sprite>,
+    #[serde(default, deserialize_with = "crate::sprite::camera")]
+    pub sprite_camera: Option<[i32; 2]>,
     #[serde(default)]
     pub tiles: Vec<crate::TileEdit>,
     pub tilemap_offset: Option<[i32; 2]>,
@@ -156,6 +160,7 @@ impl Changes {
             ("cameras", !self.cameras.is_empty()),
             ("highlight", !self.highlight.is_empty()),
             ("sprites", !self.sprites.is_empty()),
+            ("sprite_camera", self.sprite_camera.is_some()),
             ("tilemap_offset", self.tilemap_offset.is_some()),
             ("emit_particles", !self.emit_particles.is_empty()),
             ("present", !self.present.is_empty()),
@@ -448,6 +453,7 @@ impl Script {
         changes.cameras = result.cameras;
         changes.highlight = result.highlight;
         changes.sprites = result.sprites;
+        changes.sprite_camera = result.sprite_camera;
         changes.tilemap_offset = result.tilemap_offset;
         changes.emit_particles = result.emit_particles;
         changes.present = result.present;

@@ -108,7 +108,11 @@ impl Manifest {
 /// targets and driver memory come on top.
 pub fn scene_gpu_bytes(scene: &Scene, assets: &Residency) -> u64 {
     let pixels = |id: &Option<String>| id.as_deref().and_then(|id| assets.image(id));
-    let mut bytes = pixels(&scene.atlas).map_or(0, |image| image.rgba.len() as u64);
+    let mut bytes = scene
+        .sprite_sheets()
+        .filter_map(|(id, _)| assets.image(id))
+        .map(|image| image.rgba.len() as u64)
+        .sum::<u64>();
     bytes += pixels(&scene.sky_image).map_or(0, |image| image.rgba.len() as u64);
     if let Some(image) = pixels(&scene.material_atlas) {
         let levels =
