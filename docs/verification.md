@@ -742,6 +742,28 @@ node tools/test-views.mjs
 - Moving the optional shaders into the package kept the 29 captures unchanged. `python3 tools/test-next.py m2_34_pixel_package_has_no_realistic_shaders` builds a pixel-perfect game of sprites and searches every file of its web package, including the player, for a line that identifies each shader. It finds none. Adding a realistic camera to the same scene brings the solid, outline and sky shaders. The release Linux player contains none of them either.
 - WebGPU runs in a container without a GPU when Chrome starts with `--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --enable-features=Vulkan,UseSkiaRenderer --use-vulkan=swiftshader --use-angle=vulkan`. It draws slowly there, so the probes of views, players, Sunwake, streaming, the arcade, Verdant Walk and the preview ran with longer waits than in the repository. With them, every web probe that also has a WebGL2 mode passed on `BrowserWebGpu`. The web lane of acceptance cases passed there too. Its live catalog case failed once, when the preview read `game.toml` while the test was still writing it, and passed when repeated. The instance grid probe was not run on WebGPU.
 
+Mac follow-up on 2026-12-23, branch `verify-view-styles-mac` at
+`c269f93`: `tools/build-web`, `tools/build-macos`, and `tools/check` passed.
+The `native-macos` lane passed 5 cases. The three ignored `view::` GPU tests
+passed on the Apple M3 Max Metal adapter when run with graphics access.
+`tools/test-views.mjs` and `tools/test-instance-grid.mjs` passed on Chrome
+WebGPU and WebGL2; the packaged arcade browser probe also passed on both.
+The full web lane passed gallery parity, orchard, arcade, streaming, and live
+preview, then stopped in `tools/test-errors.mjs`: its old graphics-error text
+does not match the current camera size-limit diagnostic. The affected camera
+code is being changed in another session; this branch leaves it untouched.
+
+Chrome WebGPU opened Pocket Arcade from gallery key 7 and Two Views from key 8.
+The macOS player opened both scenes from temporary direct-entry copies because
+macOS denied synthetic keystrokes from the test process. Offscreen Metal and
+Chrome captures at 1280 × 720 show the same Two Views world layout and sampled
+colors; minor moving details differ because the browser had advanced ticks.
+The Pocket Arcade world art is present on Metal, but its native HUD renders
+the CSS grid text at the upper left instead of the browser's centered stage
+menu, and the full-screen overlay darkens the background differently. This is
+part of the still-open native HUD work in M2.1. These temporary captures stay
+under the project's ignored `.rgine/visual` directory.
+
 `rgine profile --render` now draws a pixel-perfect scene at its logical resolution. Earlier versions drew it at 1280 × 720, so their GPU times are not comparable.
 
 ## Object outlines
