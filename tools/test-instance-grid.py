@@ -4,7 +4,7 @@ import subprocess
 import sys
 import tempfile
 
-sample = Path("samples/gallery/game/instance-grid")
+sample = Path("fixtures/instance-grid")
 outputs = ("assets/models/marker.rgm", "scenes/field.json")
 with tempfile.TemporaryDirectory(prefix="rgine-instance-grid-") as temporary:
     # The generators write into the sample folder that contains them.

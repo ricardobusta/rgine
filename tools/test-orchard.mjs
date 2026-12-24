@@ -40,7 +40,7 @@ try{
         await page.goto(base+"/?backend="+mode);
         await page.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
         await page.evaluate(()=>window.advance(1));
-        await openSample(page,4,ticks=>page.evaluate(n=>window.advance(n),ticks));
+        await openSample(page,6,ticks=>page.evaluate(n=>window.advance(n),ticks));
         assert.equal(await page.locator("[data-bind=credits]").textContent(),"12");
         assert.equal(await page.locator("[data-bind=pending]").textContent(),"10",
             "legacy save should migrate and accrue through the controlled startup interval");
@@ -60,7 +60,7 @@ try{
         await page.reload();
         await page.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
         await page.evaluate(()=>window.advance(1));
-        await openSample(page,4,ticks=>page.evaluate(n=>window.advance(n),ticks));
+        await openSample(page,6,ticks=>page.evaluate(n=>window.advance(n),ticks));
         assert.equal(await page.locator("[data-bind=credits]").textContent(),"72",
             "claimed progress should survive an application reload");
         assert.equal(await page.locator("[data-bind=claims]").textContent(),"1");
@@ -120,7 +120,7 @@ try{
         await page.reload();
         await page.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
         await page.evaluate(()=>window.advance(1));
-        await openSample(page,4,ticks=>page.evaluate(n=>window.advance(n),ticks));
+        await openSample(page,6,ticks=>page.evaluate(n=>window.advance(n),ticks));
         assert.equal(await page.locator("[data-bind=credits]").textContent(),"21712");
         await page.locator('[data-fake-reward="confirmed"]').click();
         await page.evaluate(()=>window.advance(1));

@@ -1,0 +1,16 @@
+{
+  "seed": 4,
+  "steps": [
+    {"input":{"actions":["4"]},"expect":{"/scene":"city","/crowds/strollers/count":1000,"/crowds/crossers/tick":0.0}},
+    {"input":{"actions":["more"]},"expect":{"/state/people":2000,"/state/crowd":"2,000"}},
+    {"input":{"actions":["more"]},"expect":{"/crowds/strollers/count":4000,"/state/canAdd":false}},
+    {"input":{"actions":["fewer"]},"expect":{"/state/people":2000,"/state/canAdd":true}},
+    {"ticks":1137,"expect":{"/state/clock":1140,"/crowds/crossers/tick":0.0}},
+    {"ticks":300,"expect":{"/crowds/crossers/tick":300.0}},
+    {"input":{"actions":["p"]},"expect":{"/state/paused":true,"/state/pauseLabel":"Resume"}},
+    {"ticks":60,"expect":{"/state/clock":1440,"/crowds/crossers/tick":300.0}},
+    {"input":{"actions":["p"]}},
+    {"ticks":399,"expect":{"/crowds/crossers/tick":600.0}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu"}}
+  ]
+}

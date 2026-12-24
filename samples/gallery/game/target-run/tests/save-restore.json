@@ -1,8 +1,9 @@
 {
-  "seed": 23,
+  "seed": 1,
   "steps": [
     {"input":{"saved":{"version":1,"games":{"target_run":{"version":1,"bestScore":4}}}}},
-    {"input":{"actions":["3"]},"ticks":1,"expect":{"/state/bestScore":4,"/state/status":"Best score restored"}},
-    {"input":{"actions":["jump"]},"ticks":1,"expect":{"/state/score":1,"/state/bestScore":4}}
+    {"input":{"actions":["2"]},"expect":{"/state/best":4,"/state/bestText":"Best score 4"}},
+    {"ticks":3599,"expect":{"/state/over":false}},
+    {"expect":{"/state/over":true,"/state/newBest":false,"/state/saves/target_run/bestScore":4}}
   ]
 }

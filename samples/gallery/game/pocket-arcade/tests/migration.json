@@ -1,10 +1,8 @@
 {
   "seed": 73,
   "steps": [
-    {"input":{"saved":{"version":1,"games":{"arcade":{"version":1,"completed":["jump","push","jump"]}}}}},
-    {"input":{"actions":["7"]},"expect":{"/scene":"arcade","/state/completionCount":2,
-      "/checkpoint/games/arcade":{"version":2,"completed":["jump","push"]}}},
-    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu"}},
-    {"input":{"actions":["7"]},"expect":{"/state/completionCount":2,"/state/saves/arcade/version":2}}
+    {"input":{"saved":{"version":1,"games":{"arcade":{"version":1,"completed":["jump","push","jump"]}}}},"expect":{"/scene":"menu","/state/completionCount":2,"/state/done1":true,"/state/done3":false,"/checkpoint/games/arcade":{"version":2,"completed":["jump","push"]}}},
+    {"input":{"actions":["retro_3"]},"expect":{"/scene":"aim"}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/state/completionCount":2,"/state/saves/arcade/version":2}}
   ]
 }

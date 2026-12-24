@@ -1376,9 +1376,11 @@ fn dispatch(
         .entities
         .iter()
         .find(|e| Some(&e.id) == frame.target.as_ref());
+    let (origin, direction) = frame.view();
+    let aim = json!({"origin":origin.to_array(), "direction":direction.to_array()});
     let mut event = json!({"phase":phase,"tick":frame.tick,"seed":frame.seed,"dt":1./TICK_RATE as f64,
         "data":(phase != "step").then_some(&scene.data),
-        "target":target,"input":controls,"viewport":frame.viewport,"calendar":frame.calendar,
+        "target":target,"aim":aim,"input":controls,"viewport":frame.viewport,"calendar":frame.calendar,
         "services":service_events,"animations":animation.actors_event(scene)});
     #[cfg(feature = "scene-inspector")]
     if let Some(target) = target {

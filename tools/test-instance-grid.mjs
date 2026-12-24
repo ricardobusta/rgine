@@ -1,10 +1,9 @@
 import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {openSample} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {createInterface} from "node:readline";
 
-const project=process.argv[2]??"samples/gallery";
+const project=process.argv[2]??"fixtures/instance-grid";
 const server=spawn("target/debug/rgine",["--project",project,"preview"],{
     stdio:["ignore","pipe","inherit"]
 });
@@ -37,7 +36,6 @@ try{
             // The panel loads after the renderer and samples only the frames that follow.
             await page.waitForFunction(()=>document.querySelector("#rgine-stats"),null,{polling:50});
             await page.evaluate(()=>window.advance(1));
-            await openSample(page,6,ticks=>page.evaluate(n=>window.advance(n),ticks));
             await page.evaluate(()=>window.advance(36));
             await page.waitForFunction(()=>{
                 const raw=document.querySelector("#rgine-stats")?.dataset.resources;

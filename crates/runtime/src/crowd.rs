@@ -21,6 +21,9 @@ pub struct Crowd {
     pub speed: [f32; 2],
     /// Distance walked during one cycle of the mesh frames.
     pub stride: f32,
+    /// Keep the figures in groups instead of spreading them over the paths.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub groups: Option<CrowdGroups>,
     #[serde(skip)]
     pub(crate) routes: Vec<Route>,
 }
@@ -38,6 +41,15 @@ pub struct CrowdMember {
     pub lod: Vec<MeshLod>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pbr: Option<Pbr>,
+}
+
+/// Groups that start at equal distances along all paths together.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CrowdGroups {
+    pub count: u32,
+    /// Distance along the path that one group takes up.
+    pub length: f32,
 }
 
 /// A closed loop. The last point leads back to the first.
@@ -167,6 +179,12 @@ impl Crowd {
             slow >= 0. && fast >= slow && fast <= 100. && (0.01..=1000.0).contains(&self.stride),
             "crowd speed must be an increasing pair from 0 to 100, and stride from 0.01 to 1000"
         );
+        if let Some(groups) = self.groups {
+            ensure!(
+                (1..=1024).contains(&groups.count) && (0.0..=1000.0).contains(&groups.length),
+                "crowd groups need a count from 1 to 1024 and a length from 0 to 1000"
+            );
+        }
         self.routes = self.paths.iter().map(Route::new).collect::<Result<_>>()?;
         Ok(())
     }
@@ -178,7 +196,11 @@ impl Crowd {
     /// The pose of figure `index` at `tick`. Longer paths carry more figures.
     pub fn pose(&self, index: u32, tick: f64) -> CrowdPose {
         let total: f64 = self.routes.iter().map(Route::length).sum();
-        let mut start = spread(index, 0.618_033_988_749_895) * total;
+        let place = spread(index, 0.618_033_988_749_895);
+        let mut start = self.groups.map_or(place * total, |groups| {
+            let group = f64::from(index % groups.count) / f64::from(groups.count);
+            (group * total + place * f64::from(groups.length)) % total
+        });
         let mut route = &self.routes[0];
         for next in &self.routes {
             route = next;
@@ -197,7 +219,9 @@ impl Crowd {
         let [x, z] = [ahead[0] - position[0], ahead[2] - position[2]];
         let length = x.hypot(z).max(1e-6);
         CrowdPose {
-            member: index as usize % self.members.len(),
+            // Every group mixes the members.
+            member: (index / self.groups.map_or(1, |groups| groups.count)) as usize
+                % self.members.len(),
             position,
             facing: [x / length, z / length],
             cycle: (walked / f64::from(self.stride)).rem_euclid(1.) as f32,
@@ -231,6 +255,7 @@ mod tests {
             paths: vec![square(0.), square(100.)],
             speed: [1., 2.],
             stride: 1.5,
+            groups: None,
             routes: Vec::new(),
         };
         crowd.compile().unwrap();
@@ -267,6 +292,26 @@ mod tests {
         let crowd = crowd();
         assert_eq!(crowd.pose(7, 1234.), crowd.pose(7, 1234.));
         assert_ne!(crowd.pose(7, 1234.), crowd.pose(7, 1235.));
+    }
+
+    #[test]
+    fn groups_stay_together_and_reach_the_next_place() {
+        let mut crowd = crowd();
+        crowd.paths.truncate(1);
+        crowd.speed = [1., 1.];
+        crowd.groups = Some(CrowdGroups {
+            count: 4,
+            length: 2.,
+        });
+        crowd.compile().unwrap();
+        // One side of the square is ten seconds long.
+        for (tick, corner) in [(0., [0., 0.]), (600., [10., 0.]), (2400., [0., 0.])] {
+            for index in (0..crowd.count).step_by(4) {
+                let [x, _, z] = crowd.pose(index, tick).position;
+                let away = (x - corner[0]).hypot(z - corner[1]);
+                assert!(away < 3.5, "{index} is {away} from its corner at {tick}");
+            }
+        }
     }
 
     #[test]

@@ -1,5 +1,11 @@
 # Verdant Reach
 
+**This scene is the engine's graphics benchmark.** It should come to use every
+graphics feature of the engine, at the highest quality a device can show. The
+present version stays as it is until those features arrive. Then the scene must
+grow with them: [M3.1](../../../../docs/checklist.md) sets its targets, and each
+new graphics feature is finished only after it is used and measured here.
+
 Choose **Verdant Reach** in the menu. Follow the trail along the west bank and turn right onto the timber deck. Click to capture the mouse, use WASD to walk, and press E when the prompt appears to hear the falls. Escape releases the pointer, and a second Escape returns to the menu.
 
 The scene uses the full browser drawing buffer. Retro scaling is an explicit project choice through `[pixel]` in `game.toml`, which the gallery leaves out.

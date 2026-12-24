@@ -7,7 +7,9 @@ const directory = process.argv[2];
 const cases = process.argv[3] ? [process.argv[3]] : ["denied", "abort"];
 const {server, base} = await hostBuild(directory);
 
-const progress = targetRun => ({version:1, games:{target_run:targetRun}});
+// Restarting Sunwake always asks for a checkpoint with this record.
+const fresh = {version:2, hall:false, parts:[false, false, false], complete:false};
+const progress = (sunwake, targetRun) => ({version:1, games:{sunwake, ...(targetRun && {target_run:targetRun})}});
 
 async function checkpoint(page, record) {
     return page.evaluate(async seed => {
@@ -28,10 +30,10 @@ async function exercise(page, mode, failure) {
     const errors = [];
     page.on("pageerror", error => errors.push(String(error)));
     const stored = {
-        abort: {version:1, payload:progress({version:1, bestScore:0})},
-        rejected: {version:1, payload:progress({version:99, bestScore:87, futureField:[9, 4]})},
-        newer: {version:2, payload:progress({version:1, bestScore:87, futureField:[9, 4]})},
-        concurrent: {version:2, payload:progress({version:1, bestScore:94, futureField:[7, 6]})}
+        abort: {version:1, payload:progress({...fresh, hall:true})},
+        rejected: {version:1, payload:progress({version:99, hall:true, futureField:[9, 4]})},
+        newer: {version:2, payload:progress({...fresh, hall:true, futureField:[9, 4]}, {version:1, bestScore:87})},
+        concurrent: {version:2, payload:progress({...fresh, hall:true, futureField:[7, 6]}, {version:1, bestScore:94})}
     };
     const original = stored[failure];
     if (failure === "denied") {
@@ -64,8 +66,13 @@ async function exercise(page, mode, failure) {
 
     const canvas = page.locator("canvas[data-backend]");
     const warning = page.locator("#storage-warning");
-    const score = page.locator(".panel").first();
-    const best = page.locator(".panel").nth(1);
+    const label = page.locator("[data-bind=label]");
+    const objective = page.locator("[data-bind=objective]");
+    const restart = async () => {
+        await page.keyboard.press("Enter");
+        await objective.waitFor();
+        await page.keyboard.press("r");
+    };
     await page.goto(base + "/?backend=" + mode);
     await canvas.waitFor();
     assert.equal(await canvas.getAttribute("data-backend"), mode === "webgl2" ? "Gl" : "BrowserWebGpu");
@@ -73,40 +80,32 @@ async function exercise(page, mode, failure) {
         // A script that fails on a save is a defect. Play continues without it.
         await page.locator('#rgine-error button[data-error="resume"]').click();
     }
-    await openSample(page, 3);
-    await score.filter({hasText:"0 / 5"}).waitFor();
+    await openSample(page, 1);
+    // Only a record that the game can read continues an earlier crossing.
+    await label.filter({hasText:failure === "abort" ? "Continue crossing" : "Begin crossing"}).waitFor();
     if (failure === "concurrent") {
         // A second connection upgrades the slot after the older player has started.
-        assert.equal(await best.innerText(), "BEST\n0");
         assert.deepEqual(await checkpoint(page, original), original);
     }
     if (failure === "denied" || failure === "rejected") await warning.waitFor();
-    await page.keyboard.press("Space");
-    await score.filter({hasText:"1 / 5"}).waitFor();
+    await restart();
+    await warning.waitFor();
+    assert.equal(await canvas.getAttribute("data-save"), "unavailable");
     if (failure === "denied") {
-        assert.equal(await canvas.getAttribute("data-save"), "unavailable");
         assert.equal(await warning.count(), 1);
-        assert.equal(await best.innerText(), "BEST\n1");
     } else if (failure === "abort") {
-        await warning.waitFor();
         assert.equal(await page.evaluate(() => window.abortedCheckpoint), true);
-        assert.equal(await canvas.getAttribute("data-save"), "unavailable");
         assert.deepEqual(await checkpoint(page), original, "aborted write changed durable state");
-        await page.locator('.top [data-action="restart"]').click();
+        await page.keyboard.press("r");
         await page.locator('canvas[data-save="saved"]').waitFor();
-        assert.deepEqual(await checkpoint(page), {version:1, payload:progress({version:1, bestScore:1})});
+        assert.deepEqual(await checkpoint(page), {version:1, payload:progress(fresh)});
         await page.reload();
         await canvas.waitFor();
-        await openSample(page, 3);
-        await best.filter({hasText:"1"}).waitFor();
-        assert.equal(await best.innerText(), "BEST\n1");
+        await openSample(page, 1);
+        await label.filter({hasText:"Begin crossing"}).waitFor();
     } else {
-        // Restart requests another checkpoint even when the best score did not change.
-        await page.locator('.top [data-action="restart"]').click();
-        await score.filter({hasText:"0 / 5"}).waitFor();
+        await page.keyboard.press("r");
         assert.deepEqual(await checkpoint(page), original, failure + " save was overwritten after restart");
-        await warning.waitFor();
-        assert.equal(await canvas.getAttribute("data-save"), "unavailable");
         await page.reload();
         await warning.waitFor();
         assert.deepEqual(await checkpoint(page), original);

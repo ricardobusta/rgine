@@ -1,6 +1,6 @@
 # Pocket Arcade
 
-Nine single-screen or single-course games. Press **7** in the gallery menu. Each game starts from the arcade menu and takes seconds to replay. The artwork, sounds and small 3D meshes are original to this sample.
+Nine single-screen or single-course games in the **Retro** row of the gallery menu. Each takes seconds to replay. The artwork, sounds and small 3D meshes are original to this sample.
 
 From the engine checkout, build once and open the URL printed by preview.
 
@@ -10,14 +10,14 @@ tools/build-web
 target/debug/rgine --project samples/gallery preview --port 8731
 ```
 
-Click or tap a card, or press its number. Use arrow keys or WASD and Space. On touch screens use the stick and action button. Press **R** to restart and **Escape** to return, first to the arcade menu and then to the gallery. If the browser captures the mouse, Escape may release it first.
+Click or tap a cover, or choose it with the arrow keys and press Enter. Use arrow keys or WASD and Space. On touch screens use the stick and action button. Press **R** to restart and **Escape** to return to the menu. If the browser captures the mouse, Escape may release it first.
 
 The menu counts unique stages cleared. The browser stores progress for the
 current origin. Retrying a stage preserves your clears, and replaying a clear
 counts once. The record is `arcade` in the [gallery save](../../README.md#saves). The sample upgrades version 1 checkpoints to version 2 by removing
 duplicates and preserving the order of first completion.
 
-| Key | Scene and replay | Goal and controls |
+| Cover | Scene and replay | Goal and controls |
 | --- | --- | --- |
 | 1 | Cloudstep · `jump` | Run right and jump across the gaps. |
 | 2 | Cargo Cove · `push` | Push two crates onto the pads. Space undoes the last move. |
@@ -31,7 +31,7 @@ duplicates and preserving the order of first completion.
 
 ## Edit and replay
 
-The menu uses [menu.rhai](scripts/menu.rhai). The first six games share [play.rhai](scripts/play.rhai). The last three share [three.rhai](scripts/three.rhai). Each scene has its own JSON, HUD instructions and deterministic route. For a quick reload check, edit `data.goal` in [leap.json](scenes/leap.json) while Sky Steps is running. The HUD changes without a restart. Mesh shape changes require running `python3 samples/gallery/game/pocket-arcade/source/mini3d.py`. The per-scene sprite sheets, crystals and sounds can be regenerated with `python3 samples/gallery/game/pocket-arcade/source/art.py`.
+The [gallery menu](../menu/scripts/menu.rhai) opens the games and counts the clears. The first six games share [play.rhai](scripts/play.rhai). The last three share [three.rhai](scripts/three.rhai). Each scene has its own JSON, HUD instructions and deterministic route. For a quick reload check, edit `data.goal` in [leap.json](scenes/leap.json) while Sky Steps is running. The HUD changes without a restart. Mesh shape changes require running `python3 samples/gallery/game/pocket-arcade/source/mini3d.py`. The per-scene sprite sheets, crystals and sounds can be regenerated with `python3 samples/gallery/game/pocket-arcade/source/art.py`.
 
 ```sh
 target/debug/rgine --project samples/gallery test --scenario leap
@@ -52,11 +52,11 @@ The menu has small English, Arabic and Japanese catalogs. Open the preview with 
 
 ## Inspect performance
 
-Press **F3** in the live preview, or open it with `?stats=1`. The overlay reports frame timing, CPU update plus UI time, render submission, triangles and engine-managed asset bytes. Switching from the menu to Sky Steps should release the menu atlas. For a fixed replay with GPU timestamps where available, run `target/debug/rgine --project samples/gallery profile --scenario leap --warmup 3 --frames 70 --render`. See the [measurement notes](../../../../docs/verification.md#asset-cooking-and-memory-checks).
+Press **F3** in the live preview, or open it with `?stats=1`. The overlay reports frame timing, CPU update plus UI time, render submission, triangles and engine-managed asset bytes. For a fixed replay with GPU timestamps where available, run `target/debug/rgine --project samples/gallery profile --scenario leap --warmup 3 --frames 70 --render`. See the [measurement notes](../../../../docs/verification.md#asset-cooking-and-memory-checks).
 
 ## Check scene loading
 
-The menu fetches its own background and HUD at startup. Other scenes acquire their media when you open them. Cancel a slow transition with Escape or the Cancel button. Retry a failed fetch without restarting the game. A browser may reuse previously fetched data from its HTTP cache.
+The menu fetches its covers and HUD at startup. Other scenes acquire their media when you open them. Cancel a slow transition with Escape or the Cancel button. Retry a failed fetch without restarting the game. A browser may reuse previously fetched data from its HTTP cache.
 
 Run `target/debug/rgine --project samples/gallery test --scenario kart --target web` to check a cooked racing replay in the native simulator. The `bundleReads` result covers the entire route, including repeated reads. Run `node tools/test-stream.mjs EXTRACTED_GALLERY_DIRECTORY` to verify actual browser requests, cancellation and recovery.
 

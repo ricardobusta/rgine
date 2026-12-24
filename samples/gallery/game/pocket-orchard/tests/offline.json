@@ -1,7 +1,7 @@
 {
   "seed": 73,
   "steps": [
-    {"input":{"actions":["4"]},"expect":{"/scene":"orchard"}},
+    {"input":{"actions":["6"]},"expect":{"/scene":"orchard"}},
     {"input":{"calendar":1000},"expect":{"/state/last":1000}},
     {"input":{"lifecycle":"suspend","calendar":1010},"expect":{"/state/pending":10,"/state/status":"Progress saved for your return","/checkpoint/games/orchard/version":2}},
     {"input":{"lifecycle":"resume","calendar":1050},"expect":{"/state/pending":50,"/state/last":1050,"/state/status":"Welcome back"}},

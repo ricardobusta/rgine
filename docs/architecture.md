@@ -239,7 +239,7 @@ by authored project files.
 - Expose fixed simulation time, monotonic elapsed time, and calendar time separately. Test sessions can advance the simulation at arbitrary speed and supply a controlled calendar for suspend/resume and offline progression. Use monotonic time for timing and calendar time for saved timestamps. Games own elapsed-time limits and economy policy.
 - Pausing gameplay stops its ticks and timers while the UI can continue to handle input. Real-time scenarios can check ordered trigger and overlap events, scheduled waves, and cooldowns through game commands. When a pooled gameplay object is reused, reset its state and issue a fresh handle generation so stale callbacks cannot affect the new object.
 - Game scripts compose interaction conditions and ordered actions using stable
-  entity IDs, inventory state, and fixed ticks. The [Signal Vault sample](../samples/gallery/game/signal-vault/README.md)
+  entity IDs, inventory state, and fixed ticks. The [Signal Vault fixture](../fixtures/signal-vault/README.md)
   uses an animated panel and a separately controlled blocker for its gate.
   Return `active: #{panel: false}` to deactivate an entity in the current
   scene, or return `true` for that ID to reactivate it. The patch commits
@@ -357,7 +357,7 @@ A scene script can define `view(state, view, event)` beside `update(state, event
 | | `update` | `view` |
 | --- | --- | --- |
 | Holds | The match, equal for every player | What one screen shows and plays |
-| Reads | `state`, controls, scene data, seed, tick, saves, physics and services | The new `state`, and its own `view` map from the last tick. The event adds `viewport`, `calendar`, `target`, `locale`, `local_player`, `input.pointers` and `input.touch` |
+| Reads | `state`, controls, scene data, seed, tick, saves, physics and services | The new `state`, and its own `view` map from the last tick. The event adds `viewport`, `calendar`, `target`, `aim`, `locale`, `local_player`, `input.pointers` and `input.touch` |
 | Returns | `state`, `poses`, `frames`, `crowds`, `animations`, `active`, `tiles`, `physics`, `scene`, `checkpoint`, asset leases and services | `view`, `camera`, `highlight`, `sprites`, `tilemap_offset`, `emit_particles`, `present`, `sound` and `spatial_sound` |
 
 - `update` runs first. An attempt to read a screen value there, or to return a camera or sound from it, is a script error.
@@ -541,7 +541,7 @@ input, physical-device distribution and save validation on hardware remain open.
 
 Use one renderer boundary with two build-time profiles. **Portable** starts with static 3D mesh rendering, depth, UV-mapped PNG material atlases (RGM2), legacy vertex-colour meshes (RGM1), basic forward lighting, and 2D UI compositing for the standalone sample. It uses a conservative shader feature set and small memory budgets. **Advanced** can add higher-quality lighting, shadows, compute passes, and larger streaming budgets as benchmarks justify them. A portable build can omit advanced passes, shaders, and related assets. The exporter validates required features, cooks textures and assets for the target, and reports declared substitutes or incompatibilities. The preview displays the actual backend and feature profile. Start web delivery with an HTTPS static host, single-threaded baseline and feature detection. Set concrete browser and device floors after running standalone workloads.
 
-The portable renderer batches movable entities that share a mesh and material into one instanced draw. It compacts visible instance transforms and uploads only changed contiguous ranges. Native and preview statistics report main-view mesh draw calls, visible instances, changed transform bytes, submitted triangles, and GPU payload sizes. [The generated instance-grid sample](../samples/gallery/game/instance-grid/README.md) exercises this path and records a [release Metal profile](../samples/gallery/game/instance-grid/report.md). The runtime also exposes a fixed-capacity `PresentationPool<T>` for short-lived, non-authoritative effects and feedback. Construction reserves slot and free-list storage; inserts reject on overflow, generation-checked handles prevent stale access, and stats report occupancy, high-water use, and rejected inserts. Pool operations do not grow their buffers. Gameplay outcomes stay in the simulation. Build portable 2D projects with the sprite/atlas and UI modules they use. [Standalone samples](design.md#standalone-test-portfolio).
+The portable renderer batches movable entities that share a mesh and material into one instanced draw. It compacts visible instance transforms and uploads only changed contiguous ranges. Native and preview statistics report main-view mesh draw calls, visible instances, changed transform bytes, submitted triangles, and GPU payload sizes. [The generated instance-grid sample](../fixtures/instance-grid/README.md) exercises this path and records a [release Metal profile](../fixtures/instance-grid/report.md). The runtime also exposes a fixed-capacity `PresentationPool<T>` for short-lived, non-authoritative effects and feedback. Construction reserves slot and free-list storage; inserts reject on overflow, generation-checked handles prevent stale access, and stats report occupancy, high-water use, and rejected inserts. Pool operations do not grow their buffers. Gameplay outcomes stay in the simulation. Build portable 2D projects with the sprite/atlas and UI modules they use. [Standalone samples](design.md#standalone-test-portfolio).
 
 Use the first-person interaction fixture to validate an optional portable object highlight. Evaluate a small mask pass and screen-space composite, resize its render target with the viewport, and measure it independently. Interaction state supplies the selected entity, and the renderer owns the highlight implementation. [Testing and profiling](verification.md).
 
@@ -698,7 +698,7 @@ A script moves the other cameras with `cameras: #{backdrop: [x, y, z, yaw, pitch
 - **Packaging.** The prebuilt player contains only the shaders for sprites, composition and the HUD. The cook step adds those for solid geometry, outlines, water, the sky and view effects as data files, when a camera of a shipped scene draws with them. The choice follows the content, because both styles share the geometry shader: a pixel-perfect game made of sprites ships none of them. One with 3D models ships `solid` and `outline`, because any script can highlight an entity. The command line tools contain them all, to draw projects that are not cooked.
 - **Tiers.** A [rendering tier](#rendering-tiers) describes what a device or build can do. The view style describes what the author wants. On a weaker target a realistic view uses fallbacks within its own style and never becomes pixel art. A pixel-perfect view looks the same on every tier.
 
-[Two Views](../samples/gallery/game/two-views/README.md) shows a pixel-perfect map over a realistic scene, and pixel sprites over a realistic backdrop.
+[Two Views](../fixtures/views/README.md) shows a pixel-perfect map over a realistic scene, and pixel sprites over a realistic backdrop.
 
 ### Sprite contract
 
@@ -1557,6 +1557,11 @@ A `look` stick produces look deltas. A `hold` button repeats its action each sim
 
 For 3D scripts, a mesh entity with `movable: true` accepts a frame pose in `poses[entity_id]` with world x, y, z and yaw in degrees. Omitted poses fall back to the authored position and zero yaw. Set `state.hidden[entity_id]` to hide an entity. The renderer retains vertex data on the GPU, updates a small transform buffer and draws each visible moving mesh. A movable mesh requires a registered RGM asset. Its script owns collision and cannot attach static bounds.
 
+`event.target` is the nearest entity with authored `bounds` within three units of
+the centre of the view. Moving meshes have no bounds. To hit them or anything
+farther away, test your own shapes against `event.aim`, which holds the `origin`
+of the main camera and its unit `direction`.
+
 ### Point and spot lights
 
 Add up to eight `local_lights` to a scene's `lighting` settings. A point
@@ -1703,8 +1708,11 @@ Each pose depends only on the figure's number and the clock. A crowd has no stat
 to save, and replays repeat it exactly. `width` spreads the figures around the
 line, and longer paths carry more of them. The members are shared out evenly.
 `stride` is the distance walked in one cycle of the frames.
+`"groups": {"count": 4, "length": 3}` starts the figures in four groups at equal
+distances along the paths, each three units long. With one speed the groups stay
+together, for example to cross a street.
 
-Return `crowds: #{people: #{count: 200, tick: s.clock}}` to show fewer figures or
+Return `crowds: #{people: #{count: 200, tick: s.clock.to_float()}}` to show fewer figures or
 to run their clock from the script, for example to pause them. `count` cannot
 exceed the scene's. Figures have no ID, collision or picking, and do not avoid
 each other. They cast shadows and appear in every camera that shows the world.

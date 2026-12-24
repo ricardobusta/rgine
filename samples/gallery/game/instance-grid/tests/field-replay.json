@@ -1,8 +1,0 @@
-{
-  "seed": 31,
-  "steps": [
-    {"input":{"actions":["6"]},"expect":{"/scene":"field"}},
-    {"input":{"actions":[]},"ticks":1,"expect":{"/state/instanceCount":256,"/state/tick":1}},
-    {"input":{"actions":[]},"ticks":59,"expect":{"/state/instanceCount":256,"/state/tick":60}}
-  ]
-}

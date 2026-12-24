@@ -1691,6 +1691,6 @@ p{margin:0}
         let mut count = 0;
         let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/gallery/game");
         visit(&samples, &mut count);
-        assert!(count >= 14);
+        assert!(count >= 11);
     }
 }

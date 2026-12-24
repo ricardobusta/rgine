@@ -1,11 +1,10 @@
 // Check a pixel-perfect camera beside a realistic one, and memory across view style switches.
 import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
-import {openSample} from "./browser-host.mjs";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {createInterface} from "node:readline";
 
-const project=process.argv[2]??"samples/gallery";
+const project=process.argv[2]??"fixtures/views";
 const server=spawn("target/debug/rgine",["--project",project,"preview"],{
     stdio:["ignore","pipe","inherit"]
 });
@@ -64,7 +63,6 @@ try{
             await page.waitForFunction(()=>document.querySelector("canvas")?.dataset.backend,null,{polling:50});
             await page.waitForFunction(()=>document.querySelector("#rgine-stats"),null,{polling:50});
             await step(1);
-            await openSample(page,8,step);
             const baseline=await open(realistic);
             assert(baseline.targets>0,"camera targets must be counted");
             assert.deepEqual(await page.locator("canvas").evaluate(c=>[c.width,c.height]),[1280,720]);

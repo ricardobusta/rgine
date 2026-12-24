@@ -145,7 +145,7 @@ class Layout(ProjectCase):
         chime = (self.root / "game/sunwake/assets/audio/chime.wav").read_bytes()
         changes = [{"op": "move_file", "from": old, "to": new} for old, new in {
             "game/sunwake/scenes/court.json": "game/dawn/scenes/court.json",
-            "game/sunwake/scripts/court.rhai": "game/dawn/scripts/yard.rhai",
+            "game/sunwake/scripts/sanctuary.rhai": "game/dawn/scripts/yard.rhai",
             "game/sunwake/assets/audio/chime.wav": "game/shared/assets/audio/chime.wav",
             "game/sunwake/ui/court.html": "game/dawn/ui/court.html",
             "game/sunwake/prefabs/prism.json": "game/shared/prefabs/prism.json",
@@ -166,8 +166,8 @@ class Layout(ProjectCase):
         self.assertEqual((self.root / "game/shared/assets/audio/chime.wav").read_bytes(), chime)
         # Only the script path changes in the scene, and comments survive.
         self.assertEqual((self.root / "game/dawn/scenes/court.json").read_text(),
-                         text.replace("game/sunwake/scripts/court.rhai", "game/dawn/scripts/yard.rhai"))
-        self.assertIn("# signal-vault\n", (self.root / "game.toml").read_text())
+                         text.replace("game/sunwake/scripts/sanctuary.rhai", "game/dawn/scripts/yard.rhai"))
+        self.assertIn("# target-run\n", (self.root / "game.toml").read_text())
         moved = self.invoke("test", "--scenario", "crossing")
         self.assertEqual(moved["snapshot"]["state"], replay["snapshot"]["state"])
         self.invoke("move", "game.toml", "game/game.toml", reject="not a registered")
@@ -188,7 +188,7 @@ class Layout(ProjectCase):
     def test_m2_35_interrupted_move_recovers(self):
         self.copy_project("samples/gallery")
         moves = {"game/sunwake/assets/audio/chime.wav": "game/new/audio/chime.wav",
-                 "game/sunwake/scripts/court.rhai": "game/new/court.rhai"}
+                 "game/sunwake/scripts/sanctuary.rhai": "game/new/court.rhai"}
         batch = {"changes": [{"op": "move_file", "from": a, "to": b} for a, b in moves.items()]}
         file = self.root / "batch.json"
         file.write_text(json.dumps(batch))

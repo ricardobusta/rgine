@@ -1,7 +1,7 @@
 {
   "seed": 73,
   "steps": [
-    {"input":{"actions":["4"]},"expect":{"/scene":"orchard"}},
+    {"input":{"actions":["6"]},"expect":{"/scene":"orchard"}},
     {"input":{"calendar":100},"expect":{"/state/credits":0}},
     {"input":{"calendar":100,"actions":["service_request"]},"expect":{"/state/adPending":true,"/services/rewardedAds/attempt":"reward-3"}},
     {"input":{"calendar":100,"services":[{"capability":"rewarded_ads","attempt":"reward-3","status":"cancelled"}]},"expect":{"/state/adPending":false,"/state/credits":0}},

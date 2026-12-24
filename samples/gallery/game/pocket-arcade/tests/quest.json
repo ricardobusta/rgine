@@ -1,117 +1,13 @@
 {
- "seed": 9,
- "steps": [
-  {
-   "input": {
-    "actions": [
-     "7"
-    ]
-   },
-   "expect": {
-    "/scene": "arcade"
-   }
-  },
-  {
-   "input": {
-    "movement": [
-     0,
-     0
-    ],
-    "actions": [
-     "6"
-    ]
-   },
-   "ticks": 1,
-   "expect": {
-    "/scene": "quest"
-   }
-  },
-  {
-   "input": {
-    "movement": [
-     1,
-     0
-    ],
-    "actions": []
-   },
-   "ticks": 28
-  },
-  {
-   "input": {
-    "movement": [
-     0,
-     0
-    ],
-    "actions": [
-     "jump"
-    ]
-   },
-   "ticks": 1
-  },
-  {
-   "input": {
-    "movement": [
-     0,
-     0
-    ],
-    "actions": []
-   },
-   "ticks": 14
-  },
-  {
-   "input": {
-    "movement": [
-     0,
-     0
-    ],
-    "actions": [
-     "jump"
-    ]
-   },
-   "ticks": 1
-  },
-  {
-   "input": {
-    "movement": [
-     1,
-     0
-    ],
-    "actions": []
-   },
-   "ticks": 65,
-   "expect": {
-    "/state/won": true
-   }
-  },
-  {
-   "input": {
-    "movement": [
-     0,
-     0
-    ],
-    "actions": [
-     "restart"
-    ]
-   },
-   "ticks": 1,
-   "expect": {
-    "/state/won": false
-   }
-  },
-  {
-   "input": {
-    "movement": [
-     0,
-     0
-    ],
-    "actions": [
-     "Escape"
-    ]
-   },
-   "ticks": 1,
-   "expect": {
-    "/scene": "arcade"
-   }
-  }
- ]
+  "seed": 9,
+  "steps": [
+    {"input":{"movement":[0,0],"actions":["retro_6"]},"ticks":1,"expect":{"/scene":"quest"}},
+    {"input":{"movement":[1,0],"actions":[]},"ticks":28},
+    {"input":{"movement":[0,0],"actions":["jump"]},"ticks":1},
+    {"input":{"movement":[0,0],"actions":[]},"ticks":14},
+    {"input":{"movement":[0,0],"actions":["jump"]},"ticks":1},
+    {"input":{"movement":[1,0],"actions":[]},"ticks":65,"expect":{"/state/won":true}},
+    {"input":{"movement":[0,0],"actions":["restart"]},"ticks":1,"expect":{"/state/won":false}},
+    {"input":{"movement":[0,0],"actions":["Escape"]},"ticks":1,"expect":{"/scene":"menu"}}
+  ]
 }

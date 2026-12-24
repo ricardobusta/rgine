@@ -1,0 +1,19 @@
+version = 1
+name = "Two Views"
+description = "One place in two view styles at the same time. Jump switches which camera is pixel-perfect."
+entry = "two-views"
+actions = ["jump"]
+
+[scenes]
+two-views = "scenes/garden.json"
+two-views-pixel = "scenes/board.json"
+
+[assets]
+garden = { path = "assets/garden.rgm" }
+fox = { path = "assets/fox.rgm" }
+quest-art = { path = "assets/quest.png" }
+ui-two-views = { path = "ui/views.html" }
+ui-two-views-pixel = { path = "ui/views.html" }
+
+[tests]
+two_views = "tests/switch.json"

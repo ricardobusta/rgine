@@ -84,17 +84,16 @@ try {
             await page.goto(base+"/?backend="+mode);
             await page.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
             await step(4);
-            await openSample(page,7,step);
-            await step(4);
             await page.locator('canvas[data-save="saved"]').waitFor();
-            assert.deepEqual(await loadProgress(),stored(["push"]),"opening the arcade must commit the migrated record");
+            assert.deepEqual(await loadProgress(),stored(["push"]),"the menu must commit the migrated record");
             assert.equal(await progress.textContent(),"1");
             const dimensions=()=>page.evaluate(()=>[document.querySelector("canvas").width,document.querySelector("canvas").height]);
             assert.deepEqual(await dimensions(),[768,672],"the canvas keeps the display resolution");
             assert.equal(await page.locator("canvas").getAttribute("data-backend"), mode==="webgl2"?"Gl":"BrowserWebGpu");
             await shot("menu");
             for(let i=1;i<=9;i++){
-                await press(String(i));
+                await openSample(page,"retro_"+i,step);
+                await step(1);
                 await shot(i);
                 if(i===1){
                     await hold("d",14); await hold("d",42,true); await hold("d",45,true);
@@ -125,7 +124,7 @@ try {
                 await press("r");
                 assert.equal(await page.locator(".win").isVisible(),false);
                 await press("Escape");
-                assert.equal(await page.locator("h1").textContent(),"Pocket Arcade");
+                assert.equal(await page.locator("h1").textContent(),"Rgine Gallery");
                 assert.equal(await progress.textContent(),String(Math.max(2,i)),
                     "returning to the menu preserves progress without counting a repeated clear");
             }
@@ -135,12 +134,10 @@ try {
             await page.reload();
             await page.locator("canvas[data-backend]").waitFor();
             await step(4);
-            await openSample(page,7,step);
-            await step(4);
             assert.equal(await progress.textContent(),"9");
             await page.setViewportSize({width:390,height:844});
             await page.waitForFunction(()=>document.querySelector("canvas").width===390,null,{polling:50});
-            await press("6");await step(2);
+            await openSample(page,"retro_6",step);await step(2);
             await shot("portrait");
             const center=async selector=>{
                 const box=await page.locator(selector).boundingBox();
@@ -164,7 +161,7 @@ try {
             assert.equal(await page.locator(".win").isVisible(),true,"virtual stick + attack");
             await press("Escape");
             await shot("portrait-menu");
-            await page.locator('[data-action="8"]').tap();
+            await page.locator('.grid [data-action="retro_8"]').tap();
             await step(2);
             await shot("portrait-kart");
             const gas=await center('[data-button="hold"]');
@@ -214,13 +211,13 @@ try {
                     assert.equal(Object.values(entry.gpuAssets).reduce((a,b)=>a+b),entry.gpuAssetBytes);
                     return entry;
                 };
-                const menu=await sample("arcade");
-                assert.equal(menu.gpuAssets.spriteBytes,96);
-                assert.equal(menu.gpuAssets.atlasBytes,512*448*4);
+                const menu=await sample("menu");
+                assert.equal(menu.gpuAssets.spriteBytes,0);
+                assert.equal(menu.gpuAssets.atlasBytes,0);
                 assert.equal(menu.gpuAssets.geometryBytes,0);
                 let previous;
                 for(let cycle=0;cycle<4;cycle++){
-                    await press("7");
+                    await openSample(page,"retro_7",step);
                     const scene=await sample("leap");
                     assert.equal(scene.gpuAssets.atlasBytes,0);
                     assert.equal(scene.gpuAssets.spriteBytes,0);
@@ -228,7 +225,7 @@ try {
                     if(previous)assert.deepEqual(scene,previous);
                     previous=scene;
                     await press("Escape");
-                    assert.deepEqual(await sample("arcade"),menu);
+                    assert.deepEqual(await sample("menu"),menu);
                 }
                 console.log(mode,"stable menu and leap GPU asset bytes",menu.gpuAssetBytes,previous.gpuAssetBytes);
                 await press("F3");
@@ -245,8 +242,8 @@ try {
         } finally {await page.close();}
     }
     for (const [tag,title,direction] of [
-        ["ar","أركيد الجيب","rtl"],
-        ["ja","ポケットアーケード","ltr"]
+        ["ar","معرض Rgine","rtl"],
+        ["ja","Rgine ギャラリー","ltr"]
     ]) {
         const page=await browser.newPage({viewport:{width:768,height:672}});
         page.setDefaultTimeout(6000);
@@ -261,7 +258,6 @@ try {
         await page.goto(base+"/?locale="+tag);
         await page.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
         await page.evaluate(()=>window.advance(2));
-        await openSample(page,7,ticks=>page.evaluate(n=>window.advance(n),ticks));
         assert.equal(await page.locator("html").getAttribute("lang"),tag);
         assert.equal(await page.locator("main").getAttribute("dir"),direction);
         assert.equal(await page.locator("h1").textContent(),title);
@@ -293,10 +289,9 @@ try {
     await switchPage.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
     const enter=async()=>{
         await switchPage.evaluate(()=>window.advance(2));
-        await openSample(switchPage,7,ticks=>switchPage.evaluate(n=>window.advance(n),ticks));
     };
     await enter();
-    assert.equal(await switchPage.locator("h1").textContent(),"ポケットアーケード",
+    assert.equal(await switchPage.locator("h1").textContent(),"Rgine ギャラリー",
         "legacy locale preference should migrate before the first HUD frame");
     assert.deepEqual(await switchPage.evaluate(async()=>{
         const {openSaves}=await import("./saves.js");
@@ -304,7 +299,7 @@ try {
         const record=await saves.load("locale");saves.close();return record;
     }),{version:2,payload:{tag:"ja"}});
     await switchPage.locator('[data-locale="ar"]').click();
-    assert.equal(await switchPage.locator("h1").textContent(),"أركيد الجيب");
+    assert.equal(await switchPage.locator("h1").textContent(),"معرض Rgine");
     assert.equal(await switchPage.locator('[data-locale="ar"]').getAttribute("aria-pressed"),"true");
     await switchPage.waitForFunction(async()=>{
         const {openSaves}=await import("./saves.js");
@@ -312,16 +307,16 @@ try {
         const record=await saves.load("locale");saves.close();
         return record?.version===2&&record.payload.tag==="ar";
     });
-    await switchPage.locator('[data-action="1"]').click();
+    await switchPage.locator('.grid [data-action="retro_1"]').click();
     await switchPage.evaluate(()=>window.advance(2));
     await switchPage.locator(".top [data-action=Escape]").click();
     await switchPage.evaluate(()=>window.advance(2));
-    assert.equal(await switchPage.locator("h1").textContent(),"أركيد الجيب",
+    assert.equal(await switchPage.locator("h1").textContent(),"معرض Rgine",
         "the selected locale should survive scene changes");
     await switchPage.reload();
     await switchPage.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
     await enter();
-    assert.equal(await switchPage.locator("h1").textContent(),"أركيد الجيب",
+    assert.equal(await switchPage.locator("h1").textContent(),"معرض Rgine",
         "the selected locale should survive reloads");
     await saveContext.close();
     console.log("Arabic RTL, Japanese CJK and per-key fallback passed");

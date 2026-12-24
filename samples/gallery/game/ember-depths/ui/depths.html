@@ -1,0 +1,35 @@
+<style>
+main{font:700 15px system-ui;color:#f4ece0;text-shadow:0 2px 3px #000}
+.pain{position:absolute;inset:0;background:#ff201055}
+.top{position:absolute;top:max(14px,env(safe-area-inset-top));left:20px;right:20px;display:flex;justify-content:space-between;align-items:flex-start}
+.side{display:flex;gap:8px}
+button{border:2px solid #8a7a6a;border-radius:6px;background:#1c1614e6;color:#f4ece0;font:700 14px system-ui;padding:8px 14px;cursor:pointer}
+button:hover{background:#4a2f24}
+.keys{display:flex;gap:8px}
+.slot{width:30px;height:22px;border:2px solid #6a5e54;border-radius:4px;background:#1c1614b3}
+.slot div{width:100%;height:100%}
+.bar{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:34px;padding:10px 20px 14px;background:linear-gradient(transparent,#0e0a0ad9 60%)}
+.stat{min-width:104px;text-align:center;font:800 34px/1 system-ui}
+.stat small{display:block;margin-bottom:4px;font:700 11px/1 system-ui;letter-spacing:.1em;text-transform:uppercase;color:#ffb45e}
+.cross{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:3px;height:16px;background:#f4ece0}
+.line{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:16px;height:3px;background:#f4ece0}
+.note{position:absolute;left:50%;top:26%;transform:translateX(-50%);white-space:nowrap;font:800 24px system-ui;color:#ffd08a}
+.panel{position:absolute;left:50%;top:48%;transform:translate(-50%,-50%);width:min(400px,84vw);padding:26px;border:2px solid #b5552e;border-radius:10px;background:#140e0cf2;text-align:center}
+.panel h2{margin:0 0 10px;font:800 32px/1.1 system-ui;color:#ff8a4a}
+.panel p{margin:5px 0}
+.row{display:flex;justify-content:center;gap:10px;margin-top:18px}
+.help{position:absolute;right:20px;bottom:18px;font:600 12px/1.5 system-ui;text-align:right;color:#cbbfae}
+.touch{display:none}
+@media(max-width:1000px){.help{display:none}.bar{gap:12px}.stat{min-width:70px;font-size:26px}}
+@media(pointer:coarse){.help{display:none}.touch{display:block}.fire{position:absolute;right:24px;bottom:100px;width:92px;height:92px;border-radius:50%}}
+</style>
+<div class="pain" data-visible="red"></div>
+<div class="top"><div class="side"><button data-action="Escape">Menu</button><button data-action="p" data-visible="playing">Pause</button></div><div class="keys"><div class="slot"><div style="background:#4a9dff" data-visible="keyBlue"></div></div><div class="slot"><div style="background:#ffc83d" data-visible="keyGold"></div></div><div class="slot"><div style="background:#ff4b3a" data-visible="keyRed"></div></div></div></div>
+<div class="cross" data-visible="playing"></div><div class="line" data-visible="playing"></div>
+<div class="note" data-visible="message"><span data-bind="notice"></span></div>
+<div class="bar"><div class="stat"><small>Health</small><span data-bind="health"></span></div><div class="stat"><small>Armour</small><span data-bind="armorText"></span></div><div class="stat"><small data-bind="gunText"></small><span data-bind="ammoText"></span></div></div>
+<div class="help" data-visible="playing">W A S D to run · Hold the mouse button to fire<br>1 2 3 to change guns · P to pause</div>
+<div class="touch" data-visible="playing"><div data-stick="move" aria-label="Move"></div><button class="fire" data-button="hold" data-action="interact">Fire</button></div>
+<div class="panel" data-visible="paused"><h2>Paused</h2><div class="row"><button data-action="p" data-capture>Resume</button><button data-action="restart" data-capture>Start over</button></div></div>
+<div class="panel" data-visible="dead"><h2>You fell in the depths</h2><p>Enemies beaten: <span data-bind="killText"></span></p><div class="row"><button data-action="restart" data-capture>Try again</button><button data-action="Escape">Menu</button></div></div>
+<div class="panel" data-visible="won"><h2>You reached the lift</h2><p>Time <span data-bind="timeText"></span></p><p>Enemies beaten: <span data-bind="killText"></span></p><p data-bind="bestText"></p><div class="row"><button data-action="restart" data-capture>Play again</button><button data-action="Escape">Menu</button></div></div>

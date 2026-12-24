@@ -270,7 +270,7 @@ triangle exists, and grounded character motion. The CLI regression rejects
 out-of-range indices, degenerate faces, empty meshes, and meshes attached to
 dynamic, kinematic, or sensor bodies.
 
-The [Signal Vault route](../samples/gallery/game/signal-vault/tests/escape.json) checks 32
+The [Signal Vault route](../fixtures/signal-vault/tests/escape.json) checks 32
 assertions, including a rejected out-of-order pickup, collision while the gate
 rises, cleared targeting and passage at the end of the lift, and a reset after
 completion. The [packaged browser probe](../tools/test-signal-vault.mjs) checks
@@ -287,9 +287,9 @@ idempotence and rejects newer versions and invalid stage IDs.
 
 The [Pocket Orchard sample](../samples/gallery/game/pocket-orchard/README.md) runs five controlled-calendar replays for growth, capped offline accrual, fake provider results, clock rollback, and v1 save migration. Its browser test restores a legacy checkpoint, advances time without waiting, persists a claim across reload, checks the upgraded storage cap, and rejects cancelled, failed, unavailable, unsolicited, and duplicate rewards. The probe runs against exported WebGPU and WebGL2 builds and is included in CI. This verifies save and progression behavior; it does not measure an instanced rendering workload or sustained physical-device performance.
 
-The [Target Run sample](../samples/gallery/game/target-run/README.md) has four headless scenarios for changing aim, cooldown rejection, target hits and score, scheduled reuse with generation counters, pause/resume, retry, and versioned best-score restore. Its browser probe checks a real Space fire, pauses while further fire input and 20 frame advances leave score unchanged, reloads the saved best score in WebGPU and WebGL2, and retries without losing the record. These are contract-sized gameplay checks, not a production combat or performance benchmark.
+The [Target Run sample](../samples/gallery/game/target-run/README.md) has four headless scenarios: a full round with 61 aimed hits, shots that meet wood or an owl, pause and retry, and versioned best-score restore. Its browser probe shoots with real mouse clicks, hits a moving monster, pauses, plays to the end of a round and restores a stored best score on WebGPU and WebGL2. These are contract-sized gameplay checks, not a production combat or performance benchmark.
 
-The [Instance Grid profile](../samples/gallery/game/instance-grid/report.md) ran 300 measured release frames after 30 warmups at 1280 × 720 on Apple M3 Max/Metal, with positive GPU intervals on all frames. It recorded 256 instances in two main-view mesh draws, 5,120 changed-transform upload bytes per frame, and 7,732 GPU asset bytes. The [browser counter probe](../tools/test-instance-grid.mjs) also verified zero uploads for a frozen workload and 240-instance compaction on WebGPU and WebGL2. This is a desktop smoke workload, not a mobile performance or sustained thermal result.
+The [Instance Grid profile](../fixtures/instance-grid/report.md) ran 300 measured release frames after 30 warmups at 1280 × 720 on Apple M3 Max/Metal, with positive GPU intervals on all frames. It recorded 256 instances in two main-view mesh draws, 5,120 changed-transform upload bytes per frame, and 7,732 GPU asset bytes. The [browser counter probe](../tools/test-instance-grid.mjs) also verified zero uploads for a frozen workload and 240-instance compaction on WebGPU and WebGL2. This is a desktop smoke workload, not a mobile performance or sustained thermal result.
 
 On 2026-12-16, `tools/check` passed formatting, the permissive Cargo license allow-list (211 active packages), Clippy with warnings denied, 11 CLI unit tests, 15 runtime contract tests, CLI build, and the generic stdio MCP contract. The MCP contract covers the project guide and indexed scene, prefab, asset and replay discovery; scene and prefab field edits; source reads and edits; preview/reload; revision conflicts; invalid-source recovery; replay; and profiling. The project-workspace test confirms `.rgine/` creates ignored `cache`, `builds`, `captures`, `logs`, `profiles`, `temp`, and `transactions` directories while preserving existing ignore rules. The itch HTML5 export produced and validated an 18-file contract ZIP with root `index.html` and 10,179,631 expanded bytes. Browser automation on the extracted ZIP passed on WebGPU and WebGL2 for rendering, keyboard, audio, touch, reflow, and save behavior. `python3 tools/test-codex-host.py` passed through Codex app-server discovery, edit/reload, replay, CPU profile, requested render profile with graceful no-adapter reporting, asynchronous profile cancellation/completion, and release itch export/manifest reading. It was rerun after stream-index metadata changes. The sandboxed run covered no-adapter behavior. A [second run with Metal access](#codex-gpu-profiling) covered direct and queued GPU timings. No upload to an itch.io draft has been performed. Hosted CI and mobile and desktop export readiness also remain unverified. Cargo reports a non-fatal future-compatibility warning from `block` 0.1.6.
 
@@ -771,12 +771,12 @@ On 2026-12-23 the renderer gained separate state for each [camera](architecture.
 
 ```sh
 tools/cargo test --locked -p rgine-render --lib view:: -- --ignored
-target/debug/rgine --project samples/gallery test --scenario two_views
+target/debug/rgine --project fixtures/views test --scenario two_views
 node tools/test-views.mjs
 ```
 
 - The GPU tests need a graphics adapter. One draws a pixel-perfect camera alone and then beside a realistic one, and compares its output. One puts pixel sprites over a realistic backdrop. One switches scenes 20 times and expects the starting asset and target bytes.
-- The browser probe checks that each logical pixel of the map in [Two Views](../samples/gallery/game/two-views/README.md) covers an even 4 × 4 block while the main view uses the full 1280 × 720. It then switches styles repeatedly and compares the GPU counters. It passed on WebGL2 and WebGPU with software rendering.
+- The browser probe checks that each logical pixel of the map in [Two Views](../fixtures/views/README.md) covers an even 4 × 4 block while the main view uses the full 1280 × 720. It then switches styles repeatedly and compares the GPU counters. It passed on WebGL2 and WebGPU with software rendering.
 - `tools/check`, the packaged Linux player cases and every web probe that has a WebGL2 mode passed after the change. The gallery was also played in the Linux player, switching between both scenes of Two Views and the arcade. Metal, Windows and mobile players were not run, nor WebGPU on a GPU.
 - Moving the optional shaders into the package kept the 29 captures unchanged. `python3 tools/test-next.py m2_34_pixel_package_has_no_realistic_shaders` builds a pixel-perfect game of sprites and searches every file of its web package, including the player, for a line that identifies each shader. It finds none. Adding a realistic camera to the same scene brings the solid, outline and sky shaders. The release Linux player contains none of them either.
 - WebGPU runs in a container without a GPU when Chrome starts with `--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --enable-features=Vulkan,UseSkiaRenderer --use-vulkan=swiftshader --use-angle=vulkan`. It draws slowly there, so the probes of views, players, Sunwake, streaming, the arcade, Verdant Walk and the preview ran with longer waits than in the repository. With them, every web probe that also has a WebGL2 mode passed on `BrowserWebGpu`. The web lane of acceptance cases passed there too. Its live catalog case failed once, when the preview read `game.toml` while the test was still writing it, and passed when repeated. The instance grid probe was not run on WebGPU.
@@ -820,6 +820,12 @@ captures stay under the project's ignored `.rgine/visual` directory.
 The 14 sample HUDs were drawn by the native renderer and by Chrome at 1280 × 720, 390 × 844 at 2× density and 844 × 390, over black and with the bundled Noto Sans in both. No sample uses unsupported CSS. Boxes agree within 5 pixels except in two menus. Labels in Japanese are narrower natively, because the bundled fonts lack those characters. The gallery menu at 2× is 9 pixels shorter in total, because Chrome rounds the height of small text up. The remaining differences come from kerning.
 
 On 2026-12-24 the captures of all sample and fixture scenes were also inspected on Linux with the lavapipe software adapter. Pocket Arcade now shows its centred stage grid. In the exported Linux player, clicks opened Pocket Arcade from the gallery menu and then Cargo Cove, the back button returned, and a narrow window switched to the portrait layout. macOS, Windows and mobile have not been run.
+
+## Gallery games
+
+On 2026-12-24 the replays of the gallery and of the instance grid, light puzzle and view fixtures passed on Linux. They play Sunwake, a round of Target Run, Lantern Isles and Ember Depths from start to end. Browser probes ran in Chrome with WebGL2 on a software adapter. They cover the menu and its covers, saves across games, Sunwake, Target Run with real mouse clicks, Pocket Arcade, Pocket Orchard and Verdant Reach, and the three fixtures. The Target Run probe also checks that pausing frees the mouse and that **Resume** captures it again. A host unit test checks the same for native players.
+
+`rgine profile --scenario escape` measured a median update of 1.4 ms and a p95 of 2.1 ms for Ember Depths, with a release CLI on the Linux cloud machine. WebGPU, macOS, Windows and mobile have not been run for these games.
 
 ## Object outlines
 

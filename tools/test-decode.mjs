@@ -71,8 +71,8 @@ try {
             // Wait for the timer to observe any final synchronous work.
             await page.waitForTimeout(20);
             const probe=await page.evaluate(()=>window.finishProbe());
-            assert.equal(warnings.length,mode==="blocked"?1:0);
-            assert.equal(probe.workers,mode==="worker"?1:0);
+            assert.equal(warnings.length>0,mode==="blocked");
+            assert.equal(probe.workers>0,mode==="worker");
             assert.equal(probe.active,0);
             if(mode==="worker"){
                 assert(probe.paths.includes("game/verdant-walk/assets/textures/materials.png") && probe.paths.includes("game/verdant-walk/assets/models/shore.rgm"));

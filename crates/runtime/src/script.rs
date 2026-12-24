@@ -39,8 +39,14 @@ struct ViewChanges {
 }
 
 /// Event fields that depend on the screen, its clock or its language.
-pub(crate) const LOCAL_EVENT: [&str; 5] =
-    ["viewport", "calendar", "target", "locale", "local_player"];
+pub(crate) const LOCAL_EVENT: [&str; 6] = [
+    "viewport",
+    "calendar",
+    "target",
+    "aim",
+    "locale",
+    "local_player",
+];
 /// The same for `event.input`.
 pub(crate) const LOCAL_INPUT: [&str; 4] = ["viewport", "calendar", "pointers", "touch"];
 

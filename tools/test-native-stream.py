@@ -8,8 +8,10 @@ import tomllib
 TARGETS = ("web", "macos", "windows", "linux", "ios", "android")
 # These fixtures deliberately exercise worker decoding, even if content changes.
 MEDIA = {
-    "samples/gallery": {"tour", "crossing", "resume", "walk", "field", "controls",
-                        "jump", "push", "aim", "command", "drive", "quest", "leap", "kart", "grove", "two_views"},
+    "samples/gallery": {"tour", "crossing", "resume", "walk", "round", "finish", "traffic",
+                        "jump", "push", "aim", "command", "drive", "quest", "leap", "kart", "grove"},
+    "fixtures/instance-grid": {"field", "controls"},
+    "fixtures/views": {"two_views"},
 }
 
 

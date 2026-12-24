@@ -1,14 +1,10 @@
 {
   "seed": 42,
   "steps": [
-    {"input":{"saved":{"version":1,"games":{"sunwake":{"version":1,"dawn":true,"tide":false,"complete":false}}}}},
+    {"input":{"saved":{"version":1,"games":{"sunwake":{"version":2,"hall":true,"parts":[true,false,false],"complete":false}}}}},
     {"input":{"actions":["1"]},"expect":{"/state/label":"Continue crossing"}},
-    {"input":{"actions":["start"]},"expect":{"/state/count":1,"/state/hidden/dawn":true}},
-    {"input":{"movement":[1,0]},"ticks":40},
-    {"input":{"movement":[0,1]},"ticks":44,"expect":{"/target":"tide"}},
-    {"input":{"actions":["interact"]},"expect":{"/state/count":2}},
-    {"input":{"movement":[-1,0]},"ticks":40},
-    {"input":{"movement":[0,1]},"ticks":72},
-    {"input":{"actions":["interact"]},"expect":{"/scene":"sunrise","/checkpoint/games/sunwake/complete":true,"/state/count":2,"/sound":"awaken","/assets/live":4}}
+    {"input":{"actions":["start"]},"expect":{"/scene":"court","/state/count":1,"/state/freed":[true,false,false]}},
+    {"input":{"actions":["restart"]},"expect":{"/scene":"hall","/checkpoint/games/sunwake/parts":[false,false,false]}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu"}}
   ]
 }

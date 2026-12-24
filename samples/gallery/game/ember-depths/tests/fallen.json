@@ -1,0 +1,11 @@
+{"seed":1,"steps":[
+{"input":{"actions":["7"]},"expect":{"/scene":"depths"}},
+{"input":{"held":["interact"]},"ticks":20,"expect":{"/state/ammo":[97,0,0]}},
+{"input":{"actions":["2"]},"expect":{"/state/gun":0}},
+{"input":{"actions":["p"]},"expect":{"/state/paused":true}},
+{"ticks":60,"expect":{"/state/clock":21}},
+{"input":{"actions":["p"]},"expect":{"/state/paused":false}},
+{"input":{"movement":[0,1]},"ticks":150},
+{"ticks":1500,"expect":{"/state/dead":true,"/state/health":0,"/state/playing":false}},
+{"input":{"actions":["start"]},"expect":{"/scene":"depths","/state/dead":false,"/state/health":100,"/state/kills":0}}
+]}

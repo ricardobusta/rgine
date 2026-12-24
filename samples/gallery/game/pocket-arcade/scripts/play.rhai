@@ -6,7 +6,7 @@ fn hero(s) { icon((s.clock/9)%2,s.x,s.y) }
 
 fn update(s,e) {
     let input=e.input;
-    if "Escape" in input.actions { return #{state:s, scene:"arcade"}; }
+    if "Escape" in input.actions { return #{state:#{saves:s.saves}, scene:"menu"}; }
     if "restart" in input.actions { return #{state:s, scene:s.mode}; }
     if e.phase=="enter" {
         let saves=if "saves" in s { s.saves } else { #{} };

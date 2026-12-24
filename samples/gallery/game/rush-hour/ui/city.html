@@ -1,0 +1,17 @@
+<style>
+main{font:600 15px system-ui;color:#fff;text-shadow:0 1px 3px #0b1c33}
+.top{position:absolute;top:max(14px,env(safe-area-inset-top));left:20px;right:20px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+h1{margin:0;font:800 clamp(22px,3.4vw,40px)/1 system-ui}
+p{margin:6px 0 0;font-weight:500;color:#e3eefb}
+button{border:1px solid #ffffff66;border-radius:10px;background:#10294ad9;color:#fff;font:600 15px system-ui;padding:10px 16px;cursor:pointer}
+button:hover{background:#1d4a80}
+.bar{position:absolute;bottom:max(18px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:10px;border-radius:14px;background:#0b1c33b3}
+.count{min-width:128px;text-align:center;font:800 22px/1.1 system-ui}
+.count small{display:block;font:600 11px system-ui;color:#bcd3ee}
+.off{opacity:.35}
+.keys{position:absolute;right:20px;bottom:24px;font-size:13px;color:#e3eefb}
+@media(max-width:900px){.keys,p{display:none}}
+</style>
+<div class="top"><div><h1>Rush Hour</h1><p>The engine moves every person. Change how many share the streets.</p></div><button data-action="Escape">Menu</button></div>
+<div class="bar"><button data-action="fewer" data-visible="canRemove">Fewer</button><div class="count"><span data-bind="crowd"></span><small>people walking</small></div><button data-action="more" data-visible="canAdd">More</button><button data-action="p"><span data-bind="pauseLabel"></span></button></div>
+<div class="keys">A D turn · W S zoom</div>

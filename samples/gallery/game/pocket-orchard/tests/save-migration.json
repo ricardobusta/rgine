@@ -2,6 +2,6 @@
   "seed": 73,
   "steps": [
     {"input":{"saved":{"version":1,"games":{"orchard":{"version":1,"last":1000,"pending":5,"credits":12,"level":1}}}}},
-    {"input":{"actions":["4"],"calendar":1005},"expect":{"/state/last":1005,"/state/pending":10,"/state/credits":12,"/state/level":1,"/state/claims":0,"/state/rate":3}}
+    {"input":{"actions":["6"],"calendar":1005},"expect":{"/state/last":1005,"/state/pending":10,"/state/credits":12,"/state/level":1,"/state/claims":0,"/state/rate":3}}
   ]
 }

@@ -77,11 +77,7 @@ pub struct HudDocument {
     flow: Option<crate::ui_flow::Flow>,
 }
 
-fn any_visible(
-    nodes: &[HudNode],
-    state: HudValues<'_>,
-    wanted: &dyn Fn(&HudNode) -> bool,
-) -> bool {
+fn any_visible(nodes: &[HudNode], state: HudValues<'_>, wanted: &dyn Fn(&HudNode) -> bool) -> bool {
     nodes.iter().any(|node| {
         let shown = |key: &String| state_truthy(state.get(key));
         node.visible.as_ref().is_none_or(shown)

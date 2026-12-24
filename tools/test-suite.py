@@ -24,7 +24,8 @@ WEB = {
     "fixtures/physics": ["physics"],
     "fixtures/outline": ["outline"],
     "fixtures/players": ["players"],
-    "samples/gallery": ["sunwake", "signal-vault", "target-run", "save-recovery",
+    "fixtures/signal-vault": ["signal-vault"],
+    "samples/gallery": ["sunwake", "target-run", "save-recovery",
                         "orchard", "verdant", "decode", "arcade", "stream"],
 }
 
@@ -116,8 +117,8 @@ def web():
         run("node", "tools/test-inspector.mjs", inspected, timeout=240)
     run("node", "tools/test-preview.mjs", timeout=240)
     run("node", "tools/test-errors.mjs", timeout=240)
-    run("node", "tools/test-instance-grid.mjs", "samples/gallery", timeout=240)
-    run("node", "tools/test-views.mjs", "samples/gallery", timeout=240)
+    run("node", "tools/test-instance-grid.mjs", "fixtures/instance-grid", timeout=240)
+    run("node", "tools/test-views.mjs", "fixtures/views", timeout=240)
 
 
 def migration():

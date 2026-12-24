@@ -1,7 +1,7 @@
 {
   "seed": 73,
   "steps": [
-    {"input":{"actions":["4"]},"expect":{"/scene":"orchard"}},
+    {"input":{"actions":["6"]},"expect":{"/scene":"orchard"}},
     {"input":{"calendar":1000},"expect":{"/state/rate":2,"/state/capacity":3600}},
     {"input":{"calendar":1010},"expect":{"/state/pending":10}},
     {"input":{"actions":["claim"],"calendar":1010},"expect":{"/state/credits":20,"/state/claims":1,"/checkpoint/games/orchard/version":2}},

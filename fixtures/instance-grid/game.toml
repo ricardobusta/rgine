@@ -1,0 +1,16 @@
+version = 1
+name = "Instance Grid"
+description = "256 moving entities share one mesh and one draw call. Freeze stops them and the first row can be hidden."
+entry = "field"
+actions = ["freeze", "hide_row"]
+
+[scenes]
+field = "scenes/field.json"
+
+[assets]
+marker = { path = "assets/models/marker.rgm" }
+ui-field = { path = "ui/field.html" }
+
+[tests]
+field = "tests/field-replay.json"
+controls = "tests/controls.json"

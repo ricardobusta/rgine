@@ -1,12 +1,13 @@
 {
-  "seed": 23,
+  "seed": 1,
   "steps": [
-    {"input":{"actions":["3"]},"expect":{"/scene":"range"}},
-    {"input":{"actions":["jump"]},"ticks":1,"expect":{"/state/score":1,"/state/bestScore":1}},
-    {"input":{"actions":["pause"]},"ticks":1,"expect":{"/state/paused":true,"/state/status":"Paused"}},
-    {"input":{"actions":["jump"]},"ticks":30,"expect":{"/state/score":1,"/state/clock":1,"/state/reused":0}},
-    {"input":{"actions":["pause"]},"ticks":1,"expect":{"/state/paused":false}},
-    {"input":{"actions":[]},"ticks":9,"expect":{"/state/reused":1}},
-    {"input":{"actions":["restart"]},"ticks":1,"expect":{"/state/score":0,"/state/bestScore":1,"/state/clock":0}}
+    {"input":{"actions":["2"]},"expect":{"/scene":"range"}},
+    {"input":{"actions":["interact"]},"expect":{"/state/shots":1,"/state/clock":1}},
+    {"input":{"actions":["p"]},"expect":{"/state/paused":true,"/state/playing":false}},
+    {"ticks":30,"input":{"actions":["interact"]},"expect":{"/state/clock":1,"/state/shots":1}},
+    {"input":{"actions":["p"]},"expect":{"/state/paused":false,"/state/clock":2}},
+    {"ticks":100,"expect":{"/state/clock":102}},
+    {"input":{"actions":["restart"]},"expect":{"/state/clock":1,"/state/shots":0}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu"}}
   ]
 }

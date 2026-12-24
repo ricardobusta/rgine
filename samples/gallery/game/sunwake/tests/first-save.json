@@ -1,0 +1,8 @@
+{
+  "seed": 42,
+  "steps": [
+    {"input":{"saved":{"version":1,"games":{"sunwake":{"version":1,"dawn":true,"tide":false,"complete":false}}}}},
+    {"input":{"actions":["1"]},"expect":{"/state/label":"Continue crossing","/state/saves/sunwake/version":2}},
+    {"input":{"actions":["start"]},"expect":{"/scene":"court","/state/count":0}}
+  ]
+}

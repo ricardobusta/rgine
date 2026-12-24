@@ -1,24 +1,76 @@
 <style>
-main{pointer-events:auto;display:grid;place-items:center;background:radial-gradient(ellipse at top,#2b4a63,#111a2b 70%);color:#f2f5ee;font:16px/1.45 system-ui,sans-serif}
-section{width:min(860px,92vw);text-align:center}
-h1{font-size:clamp(30px,6vw,60px);line-height:1;margin:0 0 8px}
-p{margin:0 0 4vh;color:#b9cddc}
-.grid{display:grid;gap:12px;grid-template-columns:repeat(3,1fr)}
-button{display:flex;align-items:center;gap:12px;text-align:left;padding:clamp(8px,2vh,16px);border:1px solid #7fa3ba;border-radius:8px;background:#1b2c40;color:inherit;font:700 clamp(14px,2vw,19px) system-ui;cursor:pointer}
-button:hover,button:focus-visible{background:#2c4964;border-color:#f2f5ee}
-strong{background:#ffd48a;color:#1b2333;font:bold 17px monospace;padding:8px 12px;border-radius:5px}
-em{display:block;font:500 12px system-ui;color:#b9cddc;margin-top:3px}
-@media(max-width:700px){.grid{grid-template-columns:repeat(2,1fr);gap:8px}strong{padding:4px 8px}}
-@media(max-height:480px){p{display:none}h1{font-size:28px;margin-bottom:12px}}
+main{pointer-events:auto;box-sizing:border-box;height:100%;display:flex;flex-direction:column;justify-content:space-between;gap:10px;padding:18px 4vw 30px;background:radial-gradient(ellipse at top,#34406e,#141830 72%);color:#f6f3ff;font:500 15px/1.4 system-ui,sans-serif;--g:min(11.5vw,22vh);--r:min(9vw,14.5vh)}
+.bar{display:flex;align-items:center;justify-content:space-between}
+h1{margin:0;font:800 24px/1 system-ui}
+h2{margin:0 0 9px;font:700 13px/1 system-ui;letter-spacing:.14em;text-transform:uppercase;color:#b7bfe6}
+.languages{display:flex;gap:6px}
+.languages button{padding:5px 10px;border:1px solid #6f7bb0;border-radius:8px;background:#232a4c;color:#f6f3ff;font:600 12px system-ui;cursor:pointer}
+.languages button[aria-pressed="true"]{background:#4b5796;border-color:#f6f3ff}
+.stage{height:27vh}
+.hero{display:flex;align-items:center;gap:3vw;height:27vh}
+.hero small{display:block;font:600 13px/1.2 system-ui;color:var(--ink)}
+.hero strong{display:block;margin:6px 0 8px;font:800 clamp(28px,5.4vh,54px)/1.05 system-ui}
+.hero p{margin:0 0 14px;max-width:44ch;color:#d5daf2}
+.hero button{padding:10px 26px;border:0;border-radius:22px;background:var(--ink);color:#1b1f3a;font:700 15px system-ui;cursor:pointer}
+.hero .art{width:27vh;height:27vh}
+.row{display:flex;justify-content:space-between;gap:12px}
+.card{position:relative;padding:0;border:0;background:none;color:#f6f3ff;text-align:center;cursor:pointer;font:600 13px/1.2 system-ui;width:var(--g)}
+.card .art{width:var(--g);height:var(--g);background:#232a4c}
+.card span{display:block;margin-top:9px}
+.card em{display:block;font:500 11px/1.2 system-ui;color:#b7bfe6}
+.card .ring{position:absolute;top:-5px;left:-5px;width:calc(var(--g) + 4px);height:calc(var(--g) + 4px);border:3px solid #fff2c9;border-radius:6px}
+.retro .card{width:var(--r);font-size:12px}
+.retro .card .art{width:var(--r);height:var(--r);image-rendering:pixelated}
+.retro .card .ring{width:calc(var(--r) + 4px);height:calc(var(--r) + 4px)}
+.retro .card span strong{color:#ffe08a}
+.label{display:flex;justify-content:space-between}
+.label p{margin:0;font:600 12px/1 system-ui;color:#b7bfe6}
+.games{margin-bottom:16px}
+.keys{position:absolute;right:4vw;bottom:9px;font:500 12px/1 system-ui;color:#b7bfe6}
+button:focus-visible{outline:3px solid #fff2c9;outline-offset:3px}
+@media(pointer:coarse){.keys{display:none}}
+@media(max-height:520px){.stage{display:none}main{--g:min(13.4vw,28vh);--r:min(9vw,20vh);padding-top:10px;gap:6px}.card em{display:none}}
+@media(max-aspect-ratio:1/1){.stage,.keys{display:none}main{--g:min(28vw,15vh);--r:min(28vw,11vh);justify-content:flex-start;gap:18px}.row{flex-wrap:wrap;justify-content:space-around;gap:12px 8px}.card em{display:none}}
 </style>
-<section><h1>Rgine Gallery</h1><p>Choose a sample. Escape returns here.</p>
+<div class="bar"><h1 data-l10n="sample_title">Rgine Gallery</h1><div class="languages" role="group" aria-label="Language"><button data-locale="en">EN</button><button data-locale="ar">AR</button><button data-locale="ja">JA</button></div></div>
+<div class="stage">
+<div data-visible="pick0"><div class="hero" style="--ink:#ffcd89"><div class="art" data-image="cover-sunwake"></div><div><small>Puzzle and exploration</small><strong>Sunwake</strong><p>Turn mirrors to guide a beam of light, rebuild the artifact and wake the sun.</p><button data-action="1">Play</button></div></div></div>
+<div data-visible="pick1"><div class="hero" style="--ink:#ffb467"><div class="art" data-image="cover-target-run"></div><div><small>Shooting stall</small><strong>Target Run</strong><p>Monsters hide behind painted wood in a forest clearing. You have one minute.</p><button data-action="2" data-capture>Play</button></div></div></div>
+<div data-visible="pick2"><div class="hero" style="--ink:#ffd27a"><div class="art" data-image="cover-lantern-isles"></div><div><small>3D platformer</small><strong>Lantern Isles</strong><p>A small fox jumps from island to island and lights the way to the lighthouse.</p><button data-action="3">Play</button></div></div></div>
+<div data-visible="pick3"><div class="hero" style="--ink:#9fd0ff"><div class="art" data-image="cover-rush-hour"></div><div><small>Crowd simulation</small><strong>Rush Hour</strong><p>Watch up to four thousand people share one city crossing.</p><button data-action="4">Play</button></div></div></div>
+<div data-visible="pick4"><div class="hero" style="--ink:#a5e08a"><div class="art" data-image="cover-verdant-walk"></div><div><small>Forest walk</small><strong>Verdant Reach</strong><p>A quiet path under old oaks, down to the waterfall.</p><button data-action="5">Play</button></div></div></div>
+<div data-visible="pick5"><div class="hero" style="--ink:#ffe08a"><div class="art" data-image="cover-pocket-orchard"></div><div><small>Idle garden</small><strong>Pocket Orchard</strong><p>Your trees keep growing while you are away. Collect the coins and improve them.</p><button data-action="6">Play</button></div></div></div>
+<div data-visible="pick6"><div class="hero" style="--ink:#ff9a5c"><div class="art" data-image="cover-ember-depths"></div><div><small>Fast shooter</small><strong>Ember Depths</strong><p>Run, shoot and find three keys. The lift out is behind the red door.</p><button data-action="7" data-capture>Play</button></div></div></div>
+<div data-visible="pick7"><div class="hero" style="--ink:#ffb467"><div class="art" data-image="cover-jump" style="image-rendering:pixelated"></div><div><small>Platformer</small><strong>Cloudstep</strong><p>Jump over the clouds to the tower.</p><button data-action="retro_1">Play</button></div></div></div>
+<div data-visible="pick8"><div class="hero" style="--ink:#f6db70"><div class="art" data-image="cover-push" style="image-rendering:pixelated"></div><div><small>Puzzle</small><strong>Cargo Cove</strong><p>Push both crates onto the marks.</p><button data-action="retro_2">Play</button></div></div></div>
+<div data-visible="pick9"><div class="hero" style="--ink:#85e7ef"><div class="art" data-image="cover-aim" style="image-rendering:pixelated"></div><div><small>FPS</small><strong>Prism Rush</strong><p>Hit the three crystals.</p><button data-action="retro_3">Play</button></div></div></div>
+<div data-visible="pick10"><div class="hero" style="--ink:#97e2a7"><div class="art" data-image="cover-command" style="image-rendering:pixelated"></div><div><small>RTS</small><strong>Twin Posts</strong><p>Send your units and hold both lanes.</p><button data-action="retro_4">Play</button></div></div></div>
+<div data-visible="pick11"><div class="hero" style="--ink:#ffa7ae"><div class="art" data-image="cover-drive" style="image-rendering:pixelated"></div><div><small>Racing</small><strong>Pine Circuit</strong><p>Drive one clean lap around the pines.</p><button data-action="retro_5">Play</button></div></div></div>
+<div data-visible="pick12"><div class="hero" style="--ink:#dda6ff"><div class="art" data-image="cover-quest" style="image-rendering:pixelated"></div><div><small>Action RPG</small><strong>Foxglove</strong><p>Beat the slime, take the key and reach the tower.</p><button data-action="retro_6">Play</button></div></div></div>
+<div data-visible="pick13"><div class="hero" style="--ink:#a4e6ff"><div class="art" data-image="cover-leap" style="image-rendering:pixelated"></div><div><small>3D Platformer</small><strong>Sky Steps</strong><p>Climb the floating steps to the flag.</p><button data-action="retro_7">Play</button></div></div></div>
+<div data-visible="pick14"><div class="hero" style="--ink:#ffb467"><div class="art" data-image="cover-kart" style="image-rendering:pixelated"></div><div><small>3D Racing</small><strong>Ridge Rush</strong><p>Pass every gate on the mountain road.</p><button data-action="retro_8">Play</button></div></div></div>
+<div data-visible="pick15"><div class="hero" style="--ink:#a5f6bc"><div class="art" data-image="cover-grove" style="image-rendering:pixelated"></div><div><small>3D Action RPG</small><strong>Grove Quest</strong><p>Beat the slime and open the gate.</p><button data-action="retro_9">Play</button></div></div></div>
+</div>
 <div class="grid">
-<button data-action="1" data-release><strong>1</strong><span>Sunwake<em>Exploration, sound and saves</em></span></button>
-<button data-action="2"><strong>2</strong><span>Signal Vault<em>Ordered puzzle and moving gate</em></span></button>
-<button data-action="3"><strong>3</strong><span>Target Run<em>Aiming, cooldowns and best score</em></span></button>
-<button data-action="4"><strong>4</strong><span>Pocket Orchard<em>Offline progress and fake services</em></span></button>
-<button data-action="5"><strong>5</strong><span>Verdant Reach<em>Full-resolution lighting and water</em></span></button>
-<button data-action="6"><strong>6</strong><span>Instance Grid<em>256 instanced moving meshes</em></span></button>
-<button data-action="7"><strong>7</strong><span>Pocket Arcade<em>Nine tiny games on a pixel grid</em></span></button>
-<button data-action="8"><strong>8</strong><span>Two Views<em>Pixel and realistic cameras together</em></span></button>
-</div></section>
+<div class="games"><h2 data-l10n="games">Games</h2><div class="row">
+<button class="card" data-action="1"><div class="ring" data-visible="pick0"></div><div class="art" data-image="cover-sunwake"></div><span>Sunwake</span></button>
+<button class="card" data-action="2" data-capture><div class="ring" data-visible="pick1"></div><div class="art" data-image="cover-target-run"></div><span>Target Run</span></button>
+<button class="card" data-action="3"><div class="ring" data-visible="pick2"></div><div class="art" data-image="cover-lantern-isles"></div><span>Lantern Isles</span></button>
+<button class="card" data-action="4"><div class="ring" data-visible="pick3"></div><div class="art" data-image="cover-rush-hour"></div><span>Rush Hour</span></button>
+<button class="card" data-action="5"><div class="ring" data-visible="pick4"></div><div class="art" data-image="cover-verdant-walk"></div><span>Verdant Reach</span></button>
+<button class="card" data-action="6"><div class="ring" data-visible="pick5"></div><div class="art" data-image="cover-pocket-orchard"></div><span>Pocket Orchard</span></button>
+<button class="card" data-action="7" data-capture><div class="ring" data-visible="pick6"></div><div class="art" data-image="cover-ember-depths"></div><span>Ember Depths</span></button>
+</div></div>
+<div class="retro"><div class="label"><h2 data-l10n="retro">Retro</h2><p><span data-l10n="stages_cleared">Stages cleared</span> <span data-bind="completionCount">0</span> / 9</p></div><div class="row">
+<button class="card" data-action="retro_1"><div class="ring" data-visible="pick7"></div><div class="art" data-image="cover-jump"></div><span><strong data-visible="done1">✓ </strong>Cloudstep</span><em data-l10n="genre_platformer">Platformer</em></button>
+<button class="card" data-action="retro_2"><div class="ring" data-visible="pick8"></div><div class="art" data-image="cover-push"></div><span><strong data-visible="done2">✓ </strong>Cargo Cove</span><em data-l10n="genre_puzzle">Puzzle</em></button>
+<button class="card" data-action="retro_3"><div class="ring" data-visible="pick9"></div><div class="art" data-image="cover-aim"></div><span><strong data-visible="done3">✓ </strong>Prism Rush</span><em data-l10n="genre_fps">FPS</em></button>
+<button class="card" data-action="retro_4"><div class="ring" data-visible="pick10"></div><div class="art" data-image="cover-command"></div><span><strong data-visible="done4">✓ </strong>Twin Posts</span><em data-l10n="genre_rts">RTS</em></button>
+<button class="card" data-action="retro_5"><div class="ring" data-visible="pick11"></div><div class="art" data-image="cover-drive"></div><span><strong data-visible="done5">✓ </strong>Pine Circuit</span><em data-l10n="genre_racing">Racing</em></button>
+<button class="card" data-action="retro_6"><div class="ring" data-visible="pick12"></div><div class="art" data-image="cover-quest"></div><span><strong data-visible="done6">✓ </strong>Foxglove</span><em data-l10n="genre_action_rpg">Action RPG</em></button>
+<button class="card" data-action="retro_7"><div class="ring" data-visible="pick13"></div><div class="art" data-image="cover-leap"></div><span><strong data-visible="done7">✓ </strong>Sky Steps</span><em data-l10n="genre_platformer_3d">3D Platformer</em></button>
+<button class="card" data-action="retro_8"><div class="ring" data-visible="pick14"></div><div class="art" data-image="cover-kart"></div><span><strong data-visible="done8">✓ </strong>Ridge Rush</span><em data-l10n="genre_racing_3d">3D Racing</em></button>
+<button class="card" data-action="retro_9"><div class="ring" data-visible="pick15"></div><div class="art" data-image="cover-grove"></div><span><strong data-visible="done9">✓ </strong>Grove Quest</span><em data-l10n="genre_action_rpg_3d">3D Action RPG</em></button>
+</div></div>
+</div>
+<div class="keys">Arrows choose · Enter plays · Escape returns here</div>

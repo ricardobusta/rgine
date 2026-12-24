@@ -1,0 +1,729 @@
+{
+ "id": "hall",
+ "version": 1,
+ "spawn": [
+  0,
+  0.9,
+  8.8
+ ],
+ "script": "game/sunwake/scripts/sanctuary.rhai",
+ "fixed_camera": false,
+ "min_horizontal_fov": 64,
+ "move_speed": 4,
+ "required": [
+  "ui-hall",
+  "chime",
+  "turn",
+  "light-sound"
+ ],
+ "sky": [
+  [
+   0.07,
+   0.05,
+   0.17
+  ],
+  [
+   0.62,
+   0.22,
+   0.27
+  ]
+ ],
+ "ambient": [
+  0.32,
+  0.22,
+  0.4
+ ],
+ "data": {
+  "source": {
+   "at": [
+    -6.0,
+    6.0
+   ],
+   "way": [
+    0,
+    -1
+   ],
+   "yaw": 0.0
+  },
+  "mirrors": [
+   {
+    "at": [
+     -6.0,
+     -2.0
+    ],
+    "turn": 3
+   },
+   {
+    "at": [
+     2.0,
+     -2.0
+    ],
+    "turn": 1
+   },
+   {
+    "at": [
+     2.0,
+     4.0
+    ],
+    "turn": 1
+   },
+   {
+    "at": [
+     6.0,
+     4.0
+    ],
+    "turn": 2
+   },
+   {
+    "at": [
+     2.0,
+     -6.0
+    ],
+    "turn": 2
+   }
+  ],
+  "beams": 22,
+  "limit": [
+   7.0,
+   9.0
+  ],
+  "targets": [
+   {
+    "at": [
+     6.0,
+     -8.0
+    ],
+    "name": "crystal"
+   }
+  ],
+  "door": [
+   0.0,
+   -12.1
+  ]
+ },
+ "entities": [
+  {
+   "id": "hall",
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "components": {
+    "asset": "hall"
+   }
+  },
+  {
+   "id": "source",
+   "position": [
+    -6,
+    0,
+    6
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-source"
+   }
+  },
+  {
+   "id": "source-base",
+   "position": [
+    -6,
+    0.8,
+    6
+   ],
+   "components": {
+    "bounds": [
+     0.8,
+     1.6,
+     0.8
+    ],
+    "solid": true
+   }
+  },
+  {
+   "id": "mirror-0",
+   "position": [
+    -6,
+    0,
+    -2
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-mirror"
+   }
+  },
+  {
+   "id": "mirror-base-0",
+   "position": [
+    -6,
+    0.8,
+    -2
+   ],
+   "components": {
+    "bounds": [
+     0.8,
+     1.7,
+     0.8
+    ],
+    "solid": true,
+    "properties": {
+     "kind": "mirror",
+     "index": 0
+    }
+   }
+  },
+  {
+   "id": "mirror-1",
+   "position": [
+    2,
+    0,
+    -2
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-mirror"
+   }
+  },
+  {
+   "id": "mirror-base-1",
+   "position": [
+    2,
+    0.8,
+    -2
+   ],
+   "components": {
+    "bounds": [
+     0.8,
+     1.7,
+     0.8
+    ],
+    "solid": true,
+    "properties": {
+     "kind": "mirror",
+     "index": 1
+    }
+   }
+  },
+  {
+   "id": "mirror-2",
+   "position": [
+    2,
+    0,
+    4
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-mirror"
+   }
+  },
+  {
+   "id": "mirror-base-2",
+   "position": [
+    2,
+    0.8,
+    4
+   ],
+   "components": {
+    "bounds": [
+     0.8,
+     1.7,
+     0.8
+    ],
+    "solid": true,
+    "properties": {
+     "kind": "mirror",
+     "index": 2
+    }
+   }
+  },
+  {
+   "id": "mirror-3",
+   "position": [
+    6,
+    0,
+    4
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-mirror"
+   }
+  },
+  {
+   "id": "mirror-base-3",
+   "position": [
+    6,
+    0.8,
+    4
+   ],
+   "components": {
+    "bounds": [
+     0.8,
+     1.7,
+     0.8
+    ],
+    "solid": true,
+    "properties": {
+     "kind": "mirror",
+     "index": 3
+    }
+   }
+  },
+  {
+   "id": "mirror-4",
+   "position": [
+    2,
+    0,
+    -6
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-mirror"
+   }
+  },
+  {
+   "id": "mirror-base-4",
+   "position": [
+    2,
+    0.8,
+    -6
+   ],
+   "components": {
+    "bounds": [
+     0.8,
+     1.7,
+     0.8
+    ],
+    "solid": true,
+    "properties": {
+     "kind": "mirror",
+     "index": 4
+    }
+   }
+  },
+  {
+   "id": "beam-0",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-1",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-2",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-3",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-4",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-5",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-6",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-7",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-8",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-9",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-10",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-11",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-12",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-13",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-14",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-15",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-16",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-17",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-18",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-19",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-20",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "beam-21",
+   "position": [
+    0,
+    -5,
+    0
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-beam"
+   }
+  },
+  {
+   "id": "unlit",
+   "position": [
+    6,
+    0,
+    -8
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-target-off"
+   }
+  },
+  {
+   "id": "lit",
+   "position": [
+    6,
+    0,
+    -8
+   ],
+   "movable": true,
+   "components": {
+    "asset": "light-target-on"
+   }
+  },
+  {
+   "id": "target-base",
+   "position": [
+    6,
+    0.8,
+    -8
+   ],
+   "components": {
+    "bounds": [
+     0.8,
+     1.6,
+     0.8
+    ],
+    "solid": true
+   }
+  },
+  {
+   "id": "door-left",
+   "position": [
+    -2,
+    0,
+    -12.1
+   ],
+   "movable": true,
+   "components": {
+    "asset": "hall-door-left"
+   }
+  },
+  {
+   "id": "door-right",
+   "position": [
+    2,
+    0,
+    -12.1
+   ],
+   "movable": true,
+   "components": {
+    "asset": "hall-door-right"
+   }
+  },
+  {
+   "id": "door",
+   "position": [
+    0,
+    2,
+    -12.1
+   ],
+   "components": {
+    "bounds": [
+     4,
+     4,
+     0.5
+    ],
+    "solid": true
+   }
+  },
+  {
+   "id": "west",
+   "position": [
+    -7.6,
+    2,
+    0
+   ],
+   "components": {
+    "bounds": [
+     0.6,
+     4,
+     26
+    ],
+    "solid": true
+   }
+  },
+  {
+   "id": "east",
+   "position": [
+    7.6,
+    2,
+    0
+   ],
+   "components": {
+    "bounds": [
+     0.6,
+     4,
+     26
+    ],
+    "solid": true
+   }
+  },
+  {
+   "id": "south",
+   "position": [
+    0,
+    2,
+    10.9
+   ],
+   "components": {
+    "bounds": [
+     18,
+     4,
+     0.6
+    ],
+    "solid": true
+   }
+  },
+  {
+   "id": "north-west",
+   "position": [
+    -5.4,
+    2,
+    -12
+   ],
+   "components": {
+    "bounds": [
+     6.8,
+     4,
+     2.6
+    ],
+    "solid": true
+   }
+  },
+  {
+   "id": "north-east",
+   "position": [
+    5.4,
+    2,
+    -12
+   ],
+   "components": {
+    "bounds": [
+     6.8,
+     4,
+     2.6
+    ],
+    "solid": true
+   }
+  }
+ ]
+}

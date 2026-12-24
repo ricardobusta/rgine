@@ -2,7 +2,7 @@
 fn near(x,z,a,b,r) { (x-a)*(x-a)+(z-b)*(z-b) <= r*r }
 fn update(s,e) {
     let actions=e.input.actions;
-    if "Escape" in actions { return #{state:s,scene:"arcade"}; }
+    if "Escape" in actions { return #{state:#{saves:s.saves},scene:"menu"}; }
     if "restart" in actions { return #{state:s,scene:s.mode}; }
     if e.phase=="enter" {
         let saves=if "saves" in s { s.saves } else { #{} };

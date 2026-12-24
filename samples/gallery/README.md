@@ -1,8 +1,8 @@
 # Rgine Gallery
 
-One project with eight engine samples behind a menu. Use it to try the engine and
-check features together, including scene changes, saves and asset release from
-one sample to the next. All content is original to the engine.
+One project with seven games and nine small Retro games behind a menu. Use it to
+try the engine and check features together, including scene changes, saves and
+asset release from one game to the next. All content is original to the engine.
 
 From the engine checkout, build once and open the URL printed by preview.
 
@@ -12,22 +12,25 @@ tools/build-web
 target/debug/rgine --project samples/gallery preview --port 8731
 ```
 
-Click a card or press its number. **Escape** or the **Menu** button returns to
-the menu. If the browser captured the mouse, the first Escape releases it.
+The menu shows a cover for each game. Click one to play it, or choose with the
+arrow keys and press **Enter**. The keys 1 to 7 open the larger games at once.
+**Escape** or the **Menu** button returns to the menu. If the browser captured
+the mouse, the first Escape releases it.
 
-| Key | Sample | Scenes | Replays |
+| Key | Game | Scenes | Replays |
 | --- | --- | --- | --- |
-| 1 | [Sunwake](game/sunwake/README.md), exploration with sound and a saved crossing | `sunwake-title`, `court`, `sunrise` | `crossing`, `resume` |
-| 2 | [Signal Vault](game/signal-vault/README.md), an ordered puzzle with a moving gate | `vault-title`, `vault`, `vault-complete` | `escape` |
-| 3 | [Target Run](game/target-run/README.md), aiming, cooldowns and a best score | `range` | `aiming`, `combat`, `pause_retry`, `save_restore` |
-| 4 | [Pocket Orchard](game/pocket-orchard/README.md), offline progress and fake services | `orchard` | `growth`, `offline`, `provider`, `clock_rollback`, `save_migration` |
-| 5 | [Verdant Reach](game/verdant-walk/README.md), full-resolution lighting and water | `meadow` | `walk` |
-| 6 | [Instance Grid](game/instance-grid/README.md), 256 instanced moving meshes | `field` | `field`, `controls` |
-| 7 | [Pocket Arcade](game/pocket-arcade/README.md), nine tiny games on a pixel grid | `arcade` and one per game | `arcade_migration` and one per game |
-| 8 | [Two Views](game/two-views/README.md), pixel-perfect and realistic cameras together | `two-views`, `two-views-pixel` | `two_views` |
+| 1 | [Sunwake](game/sunwake/README.md), light puzzles, exploration and a saved crossing | `sunwake-title`, `hall`, `court`, `sunrise` | `crossing`, `resume`, `first_save` |
+| 2 | [Target Run](game/target-run/README.md), a shooting stall with moving monsters | `range` | `round`, `blocked`, `pause_retry`, `save_restore` |
+| 3 | [Lantern Isles](game/lantern-isles/README.md), a 3D platformer with a pixel-perfect map | `isles` | `finish` |
+| 4 | [Rush Hour](game/rush-hour/README.md), a crowd of up to 4,192 people | `city` | `traffic` |
+| 5 | [Verdant Reach](game/verdant-walk/README.md), the graphics benchmark | `meadow` | `walk` |
+| 6 | [Pocket Orchard](game/pocket-orchard/README.md), offline progress and fake services | `orchard` | `growth`, `offline`, `provider`, `clock_rollback`, `save_migration` |
+| 7 | [Ember Depths](game/ember-depths/README.md), a fast shooter with three keys, three guns and enemies that fight back | `depths` | `escape`, `fallen` |
+| Retro | [Pocket Arcade](game/pocket-arcade/README.md), nine tiny games on a pixel grid | one per game | `arcade_migration` and one per game |
 
-The `tour` replay opens every sample in turn. It checks that the menu keeps one
-live asset after each visit and that saved progress survives the other samples.
+The `tour` replay moves through the menu and opens several games in turn. It
+checks that the menu returns to the same live assets after each visit and that
+saved progress survives the other games.
 
 ```sh
 target/debug/rgine --project samples/gallery test --scenario tour
@@ -36,43 +39,48 @@ python3 tools/test-native-stream.py --quick --project samples/gallery
 
 ## Folders
 
-Each sample has its own folder in `game/` with its code, assets, replays and
+Each game has its own folder in `game/` with its code, assets, replays and
 notes. Inside it, files are grouped by type.
 
 ```text
-game.toml          IDs and paths of every sample
+game.toml          IDs and paths of every game
 game/
-  menu/            the menu and the tour replay
-  shared/          code and assets used by more than one sample
+  menu/            the menu, its covers and the tour replay
+  shared/          code and assets used by more than one game
   sunwake/
     README.md      controls, notes and commands
     scenes/  scripts/  ui/  prefabs/  tests/
     assets/        models/, audio/, textures/
     source/        generators and original images
-  signal-vault/  target-run/  pocket-orchard/  verdant-walk/  instance-grid/
-  pocket-arcade/  two-views/
+  target-run/  lantern-isles/  rush-hour/  verdant-walk/  pocket-orchard/
+  ember-depths/  pocket-arcade/
 .rgine/            builds, exports, captures and caches, ignored
 ```
 
-Pocket Arcade and Two Views share the garden and fox meshes in `shared/`. This is the
-[layout for several small games](../../docs/architecture.md#recommended-project-layout).
+This is the [layout for several small games](../../docs/architecture.md#recommended-project-layout).
+
+The meshes in Lantern Isles, Rush Hour, Target Run and the new parts of Sunwake
+are simple stand-ins. Each `source/placeholders.py` writes them with the shared
+[mesh builder](game/shared/source/shapes.py). Final art replaces a mesh by using
+the same file name. The covers are captures of the games.
 
 ## Saves
 
 The engine stores one checkpoint per project and delivers it to the entry scene.
 The menu receives it as `{"version":1,"games":{...}}` and passes the records on
-in `state.saves`. A sample changes only its own record: `sunwake`, `target_run`,
-`orchard` or `arcade`. The menu rejects the whole checkpoint if any record is newer than
-its sample supports, so an unsupported save is never overwritten.
+in `state.saves`. A game changes only its own record: `sunwake`, `target_run`,
+`lantern_isles`, `orchard` or `arcade`. The menu rejects the whole checkpoint if
+any record is newer than its game supports, so an unsupported save is never
+overwritten.
 
-## Add a sample
+## Add a game
 
-1. Put its files in `game/NAME/`, and files it shares with another sample in
+1. Put its files in `game/NAME/`, and files it shares with another game in
    `game/shared/`.
 2. Register its scenes, assets and replays in `game.toml`. IDs are shared by the
-   whole project, so add the sample's name if one is taken.
-3. Add its first scene to `game/menu/scripts/menu.rhai`, a card to `game/menu/ui/menu.html`
-   and its number to `actions`.
+   whole project, so add the game's name if one is taken.
+3. Add its first scene to `game/menu/scripts/menu.rhai`, a cover and its texts to
+   `game/menu/ui/menu.html` and its action to `actions`.
 4. Handle `Escape` in each script, return to `menu` and keep `state.saves`.
 5. Start each replay with the menu action. A replay cannot choose its scene.
    Add a visit to `tour`.

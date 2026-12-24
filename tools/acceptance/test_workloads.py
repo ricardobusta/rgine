@@ -212,8 +212,7 @@ greeting = "Ready"
         route = "game/pocket-arcade/tests/jump.json"
 
         def write(record, expect):
-            self.route(route, [dict(input={"saved": {"version": 1, "games": {"arcade": record}}}),
-                               dict(input={"actions": ["7"]}, expect=expect)])
+            self.route(route, [dict(input={"saved": {"version": 1, "games": {"arcade": record}}}, expect=expect)])
 
         upgraded = {"version": 2, "completed": ["jump", "push"]}
         write({"version": 1, "completed": ["jump", "push", "jump"]},
@@ -221,14 +220,14 @@ greeting = "Ready"
         self.invoke("test", "--scenario", "jump")
         write(upgraded, {"/state/saves/arcade": upgraded, "/state/completionCount": 2})
         self.assertNotIn("checkpoint", self.invoke("test", "--scenario", "jump")["snapshot"])
-        write({"version": 999}, {"/tick": 2})
+        write({"version": 999}, {"/tick": 1})
         self.invoke("test", "--scenario", "jump", reject="Unsupported save version for arcade")
-        write({"version": 2, "completed": ["missing"]}, {"/tick": 2})
+        write({"version": 2, "completed": ["missing"]}, {"/tick": 1})
         self.invoke("test", "--scenario", "jump", reject="Invalid Arcade stage")
 
     def test_m2_8_suspension_does_not_consume_animation_ticks(self):
-        self.copy_project("samples/gallery", entry="field")
-        self.route("game/instance-grid/tests/controls.json", [
+        self.copy_project("fixtures/instance-grid")
+        self.route("tests/controls.json", [
             dict(ticks=5, expect={"/state/tick": 5}),
             dict(input={"lifecycle":"suspend"}, ticks=120, expect={"/tick":5, "/state/tick":5}),
             dict(input={"lifecycle":"resume"}, expect={"/tick":6, "/state/tick":6}),
@@ -236,7 +235,7 @@ greeting = "Ready"
         self.invoke("test", "--scenario", "controls")
 
     def test_m2_8_profile_reports_pool_and_frame_coverage(self):
-        self.copy_project("samples/gallery", entry="field")
+        self.copy_project("fixtures/instance-grid")
         profile = self.invoke("profile", "--scenario", "field", "--warmup", "5", "--frames", "90")
         self.assertIn("presentationPool", profile)
         pool = profile["presentationPool"]
@@ -250,12 +249,12 @@ greeting = "Ready"
         # Two cues contend for one slot at entry. The first loop is warmup,
         # and each measured loop has one rejected cue and ends empty.
         manifest = self.root / "game.toml"
-        manifest.write_text(manifest.read_text().replace('field = "game/instance-grid/tests/field-replay.json"', 'field = "game/instance-grid/tests/pool.json"'))
-        scene_path = self.root / "game/instance-grid/scenes/field.json"
+        manifest.write_text(manifest.read_text().replace('field = "tests/field-replay.json"', 'field = "tests/pool.json"'))
+        scene_path = self.root / "scenes/field.json"
         scene = json.loads(scene_path.read_text())
         scene["presentation_capacity"] = 1
         scene_path.write_text(json.dumps(scene))
-        (self.root / "game/instance-grid/scripts/field.rhai").write_text('''
+        (self.root / "scripts/field.rhai").write_text('''
             fn update(s,e) {
                 if e.tick == 1 && e.phase == "step" {
                     return #{state:s, present:[#{text:"first",ticks:1},#{text:"second",ticks:2}]};
@@ -263,7 +262,7 @@ greeting = "Ready"
                 #{state:s}
             }
         ''')
-        self.route("game/instance-grid/tests/pool.json", [
+        self.route("tests/pool.json", [
             dict(expect={"/presentationPool/active":1,"/presentationCue/text":"first","/presentationPool/overflows":1}),
             dict(expect={"/presentationPool/active":0,"/presentationCue":None}),
         ])
@@ -275,18 +274,18 @@ greeting = "Ready"
         self.assertEqual(report["cpuUpdateUs"]["samples"], 4)
 
     def test_m3_2_distance_lod_reduces_drawn_geometry(self):
-        self.copy_project("samples/gallery", entry="field")
-        path = self.root / "game/instance-grid/scenes/field.json"
+        self.copy_project("fixtures/instance-grid")
+        path = self.root / "scenes/field.json"
         scene = json.loads(path.read_text())
         scene["entities"] = [e for e in scene["entities"] if e.get("movable")]
         self.assertEqual(len(scene["entities"]), 256)
         # Keep every actor directly in front of the camera at both distances.
         for entity in scene["entities"]:
             entity["components"]["lod"] = [{"distance": 25, "asset": "coarse"}]
-        (self.root / "game/instance-grid/scripts/field.rhai").write_text("fn update(s,e) { #{state:s} }")
+        (self.root / "scripts/field.rhai").write_text("fn update(s,e) { #{state:s} }")
         manifest = self.root / "game.toml"
         manifest.write_text(manifest.read_text() + '\n[assets.coarse]\npath = "coarse.rgm"\n')
-        marker = (self.root / "game/instance-grid/assets/models/marker.rgm").read_bytes()
+        marker = (self.root / "assets/models/marker.rgm").read_bytes()
         self.assertEqual(marker[:4], b"RGM1")
         (self.root / "coarse.rgm").write_bytes(marker[:4 + 3 * 24])
         def measure(z):

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 const directory=process.argv[2];
 assert(directory,"usage: node tools/test-stream.mjs GALLERY_DIRECTORY");
 const arcade="game/pocket-arcade/", models=arcade+"assets/models/";
-const art=arcade+"assets/textures/atlas.png";
+const art=arcade+"assets/textures/push.png";
 const index=JSON.parse(await readFile(join(directory,"project.json")));
 const expected=new Set(index.stream.bootstrap.map(path=>index.files[path]));
 const all=new Set(Object.values(index.files));
@@ -65,13 +65,13 @@ try {
         });
         try {
             await page.goto(base+"/?backend="+backend);
-            const menu=page.getByRole("heading",{name:"Pocket Arcade"});
+            const menu=page.getByRole("heading",{name:"Rgine Gallery"});
             const panel=page.locator("#asset-transfer");
             const title=page.locator('[data-bind="title"]');
             await page.locator(".grid").waitFor();
             const startupDecode=await page.evaluate(()=>decoding);
             assert.equal(startupDecode.active,0);
-            assert.deepEqual(startupDecode.results,[]);
+            assert(startupDecode.results.every(([path])=>path.startsWith("game/menu/assets/textures/cover-")),"the menu decodes only its covers");
             assert.deepEqual(new Set(requests),expected);
             assert.equal(requests.length,expected.size,"duplicate startup fetches");
             for(const path of [models+"course.rgm",models+"car.rgm",art,arcade+"assets/textures/jump.png",
@@ -82,11 +82,14 @@ try {
             assert.equal(index.stream.bootstrapBytes,startup);
             assert.equal(index.stream.bootstrapFiles,requests.length);
             assert(startup<total/4);
-            await openSample(page,7);
+            const play=n=>page.locator(`.grid [data-action="retro_${n}"]`).click();
+            await openSample(page,"retro_2");
+            await page.getByText("Cargo Cove",{exact:true}).waitFor();
+            assert.deepEqual(await page.evaluate(()=>decoding.results.filter(([path])=>!path.includes("/cover-"))),[[art,index.files[art],"Uint8Array",512*464*4]]);
+            await page.keyboard.press("Escape");
             await menu.waitFor();
-            assert.deepEqual(await page.evaluate(()=>decoding.results),[[art,index.files[art],"Uint8Array",512*448*4]]);
             await page.evaluate(()=>{decoding.hold=true;});
-            await page.keyboard.press("1");
+            await play(1);
             await page.waitForFunction(()=>decoding.held);
             await panel.waitFor();
             assert(await menu.isVisible());
@@ -95,19 +98,19 @@ try {
             assert.equal(await page.evaluate(()=>decoding.active),0,"cancel releases worker");
             assert(await menu.isVisible());
             await page.evaluate(()=>{decoding.hold=false;});
-            await page.keyboard.press("8");
+            await play(8);
             await panel.waitFor();
             assert(await menu.isVisible(),"old scene must be present until commit");
             await page.keyboard.press("Escape");
             await panel.waitFor({state:"detached"});
             await menu.waitFor();
             // A different destination may complete even when the first server response is delayed.
-            await page.keyboard.press("7");
+            await play(7);
             await page.getByText("Sky Steps",{exact:true}).waitFor();
             resume();
             await page.keyboard.press("Escape");
             await menu.waitFor();
-            await page.keyboard.press("8");
+            await play(8);
             await panel.getByText(/content hash mismatch for \S*course.rgm/).waitFor();
             assert(await menu.isVisible());
             await panel.getByRole("button",{name:"Retry"}).click();
@@ -125,7 +128,7 @@ try {
             assert.equal(count(car),previous,"retry should reuse live assets");
             await page.keyboard.press("Escape");
             await menu.waitFor();
-            await page.keyboard.press("8");
+            await play(8);
             await page.getByText("Ridge Rush",{exact:true}).waitFor();
             assert.equal(count(car),previous+1,"re-entry must request the evicted car");
             assert.equal(attempts,4);

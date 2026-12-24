@@ -1,0 +1,19 @@
+version = 1
+name = "Signal Vault"
+description = "A first-person puzzle with an ordered inventory and a moving gate."
+entry = "vault-title"
+actions = ["start", "restart", "interact"]
+
+[scenes]
+vault-title = "scenes/title.json"
+vault = "scenes/vault.json"
+vault-complete = "scenes/complete.json"
+
+[assets]
+gate = { path = "assets/models/gate.rgm" }
+ui-vault-title = { path = "ui/title.html" }
+ui-vault = { path = "ui/vault.html" }
+ui-vault-complete = { path = "ui/complete.html" }
+
+[tests]
+escape = "tests/escape.json"

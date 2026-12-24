@@ -21,7 +21,7 @@ try{
             window.requestAnimationFrame=callback=>{frame=callback;};
             window.advance=async ticks=>{
                 if(now===undefined){now=performance.now();performance.now=()=>now;}
-                while(ticks-->0){now+=1000/60;await frame(now);}
+                while(ticks>0){const count=Math.min(6,ticks);now+=count*1000/60;await frame(now);ticks-=count;}
             };
         });
         const step=ticks=>page.evaluate(n=>window.advance(n),ticks);
@@ -29,40 +29,63 @@ try{
             await page.goto(base+"/?backend="+mode);
             await page.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
             await step(2);
-            await openSample(page,3,step);
+            const panel=index=>page.locator(".score div").nth(index).innerText();
+            const note=()=>page.locator("[data-bind=notice]").textContent();
+            const click=async()=>{await page.mouse.down();await step(1);await page.mouse.up();};
+            const captured=()=>page.evaluate(()=>!!document.pointerLockElement);
+            const opened=async()=>{
+                await openSample(page,2,step);
+                // The loading panel can release the mouse. Then the first click takes it back.
+                if(!await captured()){
+                    await page.mouse.click(480,300);
+                    await page.waitForFunction(()=>document.pointerLockElement,null,{polling:50});
+                    await step(1);
+                }
+                assert.equal(await panel(0),"Score\n0");
+            };
+            await opened();
+            await click();
+            assert.match(await note(),/^(Miss|Blocked)$/,"a mouse click must fire");
+            // Aim lower and wait for a monster to walk into the line of fire.
+            await page.mouse.move(480,300);
+            await page.mouse.move(480,333);
+            for(let shot=0;shot<60&&await panel(0)==="Score\n0";shot++){
+                await click();
+                await step(17);
+            }
+            assert.notEqual(await panel(0),"Score\n0","a shot along the view must reach a monster");
 
-            await page.keyboard.press("Space");
+            await page.keyboard.press("p");
             await step(1);
-            assert.equal(await page.locator(".panel").nth(0).innerText(),"SCORE\n1 / 5");
-            assert.equal(await page.locator(".panel").nth(1).innerText(),"BEST\n1");
-            await page.waitForTimeout(100);
-            assert.equal(await page.locator("canvas").getAttribute("data-save"),"saved",
-                mode+" best score checkpoint did not finish");
+            await page.waitForFunction(()=>!document.pointerLockElement,null,{polling:50});
+            assert.equal(await page.locator(".panel h2").first().textContent(),"Paused");
+            const time=await panel(2);
+            await step(30);
+            assert.equal(await panel(2),time,"paused time must stand still");
+            await page.locator('.panel [data-action="p"]').first().click();
+            await page.waitForFunction(()=>document.pointerLockElement,null,{polling:50});
+            await step(1);
+            await page.keyboard.press("p");
+            await step(1);
+            await page.locator('.panel [data-action="restart"]').first().click();
+            await step(1);
+            assert.equal(await panel(0),"Score\n0");
+            assert.equal(await panel(2),"Time\n60");
 
-            await page.locator('.top [data-action="pause"]').click();
-            await step(1);
-            assert.equal(await page.locator(".modal h2").first().textContent(),"Paused");
-            await page.keyboard.press("Space");
-            await step(20);
-            assert.equal(await page.locator(".panel").nth(0).innerText(),"SCORE\n1 / 5",
-                "paused simulation must ignore fire input and scheduled gameplay ticks");
-
-            await page.locator('.modal [data-action="pause"]').click();
-            await step(1);
+            // A better score than the stored one is kept across reloads.
+            await page.evaluate(async()=>{
+                const {openSaves}=await import("./saves.js");
+                const saves=await openSaves("rgine.gallery");
+                await saves.replace("checkpoint",1,{version:1,games:{target_run:{version:1,bestScore:40}}});
+                saves.close();
+            });
             await page.reload();
             await page.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});
             await step(2);
-            await openSample(page,3,step);
-            assert.equal(await page.locator(".panel").nth(0).innerText(),"SCORE\n0 / 5");
-            assert.equal(await page.locator(".panel").nth(1).innerText(),"BEST\n1",
-                "best score must survive application reload");
-
-            await page.locator('.top [data-action="restart"]').click();
-            await step(1);
-            assert.equal(await page.locator(".panel").nth(0).innerText(),"SCORE\n0 / 5");
-            assert.equal(await page.locator(".panel").nth(1).innerText(),"BEST\n1");
+            await opened();
+            assert.equal(await panel(3),"Best\n40");
             assert.deepEqual(errors,[]);
-            console.log(mode,"aim/fire, pause, saved best score and retry passed");
+            console.log(mode,"mouse fire, moving targets, pause, retry and best score passed");
         }catch(error){
             console.error(errors,await page.locator("body").innerText());
             throw error;

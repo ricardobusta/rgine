@@ -15,7 +15,8 @@ blender -b samples/gallery/game/target-run/source/target-run.blend --python-exit
 | `rush-hour/` | 116 | 34,424 and 2,304 | `city-atlas.png` |
 | `sunwake/` | 13 | 5,346 and 1,932 | none, vertex color only |
 
-No scene in `game.toml` uses these models yet, so gallery builds leave them out.
+The games use the plain shapes in their `assets/shapes` folders for now, so gallery
+builds leave these models out.
 
 ## Origin
 

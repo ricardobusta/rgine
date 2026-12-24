@@ -21,20 +21,19 @@ Each game project keeps generated local engine data under its ignored `.rgine/` 
 
 Start with the [product design](docs/design.md) and the [design interview](docs/interview.md).
 
-Open the [Rgine Gallery](samples/gallery/README.md) to try eight samples from one menu. Each sample keeps its code and assets in its own folder.
+Open the [Rgine Gallery](samples/gallery/README.md) to try seven games and nine small Retro games from one menu. Each game keeps its code and assets in its own folder.
 
-Open [Pocket Arcade](samples/gallery/game/pocket-arcade/README.md) for nine tiny genre demos on a configurable 256 × 224 pixel grid. For a standard-resolution 3D showcase, try [Verdant Reach](samples/gallery/game/verdant-walk/README.md), a first-person walk through a sunlit meadow with a pond, flowers, trees and a waterfall overlook. Each scene and camera chooses its own [view style](docs/architecture.md#view-styles), and [Two Views](samples/gallery/game/two-views/README.md) draws both at the same time.
+Open [Pocket Arcade](samples/gallery/game/pocket-arcade/README.md) for nine tiny genre demos on a configurable 256 × 224 pixel grid. For a standard-resolution 3D showcase, try [Verdant Reach](samples/gallery/game/verdant-walk/README.md), a first-person walk through a sunlit meadow with a pond, flowers, trees and a waterfall overlook. It is the engine's graphics benchmark and will grow with the renderer. Each scene and camera chooses its own [view style](docs/architecture.md#view-styles), and [Lantern Isles](samples/gallery/game/lantern-isles/README.md), a 3D platformer, draws a pixel-perfect map beside its realistic view.
 
-Play [Sunwake](samples/gallery/game/sunwake/README.md) to try a complete first-person game with checkpoints, sound and a deterministic replay. The [sample report](samples/gallery/game/sunwake/report.md) includes export sizes, image checks and CPU timings.
+Play [Sunwake](samples/gallery/game/sunwake/README.md) to try a complete first-person puzzle game with light beams, checkpoints, sound and a deterministic replay. The [sample report](samples/gallery/game/sunwake/report.md) includes export sizes, image checks and CPU timings.
 
 Try [Pocket Orchard](samples/gallery/game/pocket-orchard/README.md) for accelerated progression, capped offline accrual, versioned save migration, and deterministic fake service outcomes. Its browser probe checks persistence and reward handling on WebGPU and WebGL2.
 
-Try [Target Run](samples/gallery/game/target-run/README.md) for a compact first-person aiming and cooldown loop, scheduled target reuse, pause/retry, and a saved high score.
+Try [Target Run](samples/gallery/game/target-run/README.md) for a shooting stall with moving monsters, wooden obstacles, a combo and a saved best score.
 
-Play [Signal Vault](samples/gallery/game/signal-vault/README.md) for a first-person puzzle
-with ordered keys, a gate that lifts, and a full route from title to completion.
+Watch [Rush Hour](samples/gallery/game/rush-hour/README.md), a city crossing with thousands of people that the engine moves and draws in shared draw calls.
 
-Run [Instance Grid](samples/gallery/game/instance-grid/README.md) to measure 256 compatible moving meshes, instanced draw calls, and per-frame transform uploads in native and browser profiles.
+Run [Instance Grid](fixtures/instance-grid/README.md) to measure 256 compatible moving meshes, instanced draw calls, and per-frame transform uploads in native and browser profiles.
 
 Use `rgine --project PATH cook --target web` to prepare [target-specific PNG and WAV variants](docs/architecture.md#project-profiles) in the project's ignored cache. The MCP equivalent is `asset_cook`. Browser exports use these settings automatically. Preview and web builds [fetch scene media on demand](docs/architecture.md#loading-a-bundle-on-demand). Run `rgine --project PATH test --scenario NAME --target web` to replay against cooked files in the native simulator.
 
