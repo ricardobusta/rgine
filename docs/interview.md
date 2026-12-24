@@ -40,6 +40,11 @@ world-only screenshot as partial evidence. Missing shared UI behavior belongs
 in the engine with standalone fixtures; keep target-specific fidelity gaps in
 the game's conversion report. [Port gate](migration.md#ui-and-full-frame-parity-gate).
 
+**Source metadata during imports.** Keep simple Godot groups, Unity tags and
+layers, and glTF node extras in entity properties so game scripts can inspect
+them after import. Keep a fidelity finding until the project's gameplay,
+physics or presentation mapping gives those values their intended effect.
+
 ## Round 3 · Production scale
 
 **Rendering scope decision.** Include tilemaps, 2D lighting, light types,

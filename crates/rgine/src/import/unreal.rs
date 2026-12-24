@@ -201,6 +201,10 @@ pub fn read(bytes: &[u8], binary: bool, sidecar: Option<&[u8]>) -> Result<Mappin
             record_fields(&mut findings, key, actor.remaining.keys());
         }
         record_fields(&mut findings, key, record.remaining.keys());
+        let mut properties = BTreeMap::new();
+        if let Some(extras) = record.remaining.get("extras") {
+            properties.insert("sourceExtras".into(), extras.clone());
+        }
         nodes.push(Node {
             name: record
                 .name
@@ -209,6 +213,7 @@ pub fn read(bytes: &[u8], binary: bool, sidecar: Option<&[u8]>) -> Result<Mappin
             key: key.clone(),
             parent: parents[index].map(|parent| keys[&parent].clone()),
             position: record.position(key, &mut findings)?,
+            properties,
         });
     }
     for actor in actors.into_values() {

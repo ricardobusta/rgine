@@ -1,5 +1,6 @@
 use super::{Finding, Mapping, Node};
 use anyhow::{Context, Result, bail, ensure};
+use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn read(text: &str) -> Result<Mapping> {
@@ -88,7 +89,13 @@ pub fn read(text: &str) -> Result<Mapping> {
                 }
                 positioned = false;
                 active = Some((nodes.len(), dimensions));
-                nodes.push(Node { name, key: path, parent, position: [0.; 3] });
+                let mut properties = BTreeMap::new();
+                if let Some(raw) = fields.get("groups")
+                    && let Ok(groups) = serde_json::from_str::<Vec<String>>(raw)
+                {
+                    properties.insert("sourceGroups".into(), json!(groups));
+                }
+                nodes.push(Node { name, key: path, parent, position: [0.; 3], properties });
             } else {
                 ensure!(seen_section, "expected section before properties");
                 let (property, value) = line.split_once('=').context("expected property assignment")?;

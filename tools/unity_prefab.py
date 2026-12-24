@@ -127,7 +127,8 @@ def scene_mapping(text, metadata):
 
     for key, owner in transforms.items():
         obj = objects[key]
-        name = objects[owner]["m_Name"]
+        game_object = objects[owner]
+        name = game_object["m_Name"]
         if not isinstance(name, str) or not name:
             raise ValueError(f"Invalid name on GameObject {owner}")
         parent = file_id(obj["m_Father"])
@@ -137,8 +138,14 @@ def scene_mapping(text, metadata):
                 raise ValueError(f"Unknown parent Transform {parent} on Transform {key}")
             unsupported(key, f"m_Father fileID {parent}",
                         "Resolve the stripped prefab parent before placing this node in world space.")
+        properties = {}
+        if isinstance(game_object.get("m_TagString"), str):
+            properties["sourceTag"] = game_object["m_TagString"]
+        layer = game_object.get("m_Layer")
+        if type(layer) is int and 0 <= layer <= 31:
+            properties["sourceLayer"] = layer
         nodes.append(dict(name=name, key=str(owner), parent=None if mapped_parent is None else str(mapped_parent),
-                          position=vector(obj["m_LocalPosition"], "xyz")))
+                          position=vector(obj["m_LocalPosition"], "xyz"), properties=properties))
 
     for key, obj in objects.items():
         if obj["kind"] == "GameObject" and not obj["stripped"] and key not in owners:

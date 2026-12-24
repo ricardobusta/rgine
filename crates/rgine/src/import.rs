@@ -79,6 +79,8 @@ struct Node {
     key: String,
     parent: Option<String>,
     position: [f32; 3],
+    #[serde(default)]
+    properties: BTreeMap<String, Value>,
 }
 
 struct Mapping {
@@ -291,11 +293,13 @@ pub fn run(workspace: &Workspace, options: Options) -> Result<Value> {
         .nodes
         .iter()
         .map(|node| {
+            let mut properties = node.properties.clone();
+            properties.insert("sourceName".into(), json!(node.name));
             json!({
                 "id":source_ids[node.key.as_str()],
                 "parent":node.parent.as_deref().map(|key| &source_ids[key]),
                 "position":node.position,
-                "components":{"properties":{"sourceName":node.name}}
+                "components":{"properties":properties}
             })
         })
         .collect();

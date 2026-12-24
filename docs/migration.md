@@ -36,6 +36,9 @@ project. The adapter maps `Node3D.position` and `Node2D.position`
 and the inherited `position` on common sprite, camera, marker, physics body,
 collision, light and tilemap nodes. It retains a finding for each specialized
 node's unmapped rendering or behavior, even when its position is imported.
+Simple string group lists also become `components.properties.sourceGroups`.
+The group names are available to game scripts; group-driven behavior is not
+automatically translated.
 It uses node paths as stable keys within the scene. Rename or reparent a
 source node and its key changes. The report includes every mapped path in
 `sourceIds` and provides name aliases in `ids` for unique names.
@@ -99,6 +102,9 @@ prefab parent is imported as an unparented
 entity with its original local coordinates. Review that placement before
 using it. Asset dependencies, prefab overrides, meshes, colliders, and
 behavior are outside this adapter version's conversion scope.
+String `m_TagString` and layer indices from 0 to 31 become
+`components.properties.sourceTag` and `sourceLayer`. These values remain
+source metadata; they do not configure Rgine physics or behavior.
 
 ### Unreal glTF interchange, adapter version 1
 
@@ -109,6 +115,9 @@ including translation in a column-major matrix. Unknown resources and fields,
 required extensions, and nontrivial rotations or scales appear in the report.
 The report names asset metadata, the selected scene name, and nodes outside
 the selected scene when these cannot be mapped.
+Each selected node's glTF `extras` value becomes
+`components.properties.sourceExtras`. Its custom meaning remains a finding
+for the game to review.
 Check descendant placement where a parent had rotation or scale. The adapter
 does not decode geometry or open external buffers or images.
 [glTF 2.0 scene and container definitions](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html).

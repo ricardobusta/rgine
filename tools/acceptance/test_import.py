@@ -178,6 +178,39 @@ metadata = "source-only"
                 self.assertTrue(all(row["location"] and row["source"] and row["action"]
                                     for row in report["findings"]))
 
+    def test_m2_4_imports_source_metadata_and_refreshes_it(self):
+        self.write()
+        godot = GODOT.replace('[node name="Anchor" type="Node3D"]',
+                              '[node name="Anchor" type="Node3D" groups=["interactive"]]')
+        unity = UNITY.replace("  m_Name: Anchor", "  m_Name: Anchor\n  m_TagString: Interactive\n  m_Layer: 4")
+        unreal = json.loads(GLTF)
+        unreal["nodes"][0]["extras"] = {"category": "interactive"}
+        cases = (
+            ("godot", "groups.tscn", godot, {"sourceGroups": ["interactive"]},
+             godot.replace('"interactive"', '"updated"'), {"sourceGroups": ["updated"]}),
+            ("unity", "tags.prefab", unity, {"sourceTag": "Interactive", "sourceLayer": 4},
+             unity.replace("Interactive", "Updated"), {"sourceTag": "Updated", "sourceLayer": 4}),
+            ("unreal", "extras.gltf", json.dumps(unreal), {"sourceExtras": {"category": "interactive"}},
+             json.dumps(dict(unreal, nodes=[dict(unreal["nodes"][0], extras={"category": "updated"}),
+                                           unreal["nodes"][1]])),
+             {"sourceExtras": {"category": "updated"}}),
+        )
+        for adapter, name, original, expected, changed, refreshed in cases:
+            with self.subTest(adapter=adapter):
+                source = self.root / name
+                source.write_text(original)
+                args = ("import", "--adapter", adapter, "--source", name,
+                        "--adapter-version", "1", "--scene", adapter)
+                first = self.invoke(*args, "--apply")
+                path = self.root / first["scenePath"]
+                properties = json.loads(path.read_text())["entities"][0]["components"]["properties"]
+                self.assertEqual({key: properties[key] for key in expected}, expected)
+                source.write_text(changed)
+                second = self.invoke(*args, "--apply")
+                self.assertEqual(second["sourceIds"], first["sourceIds"])
+                properties = json.loads(path.read_text())["entities"][0]["components"]["properties"]
+                self.assertEqual({key: properties[key] for key in refreshed}, refreshed)
+
     def test_m2_4_godot_reimport_and_recover(self):
         self.write()
         manifest = self.root / "game.toml"
