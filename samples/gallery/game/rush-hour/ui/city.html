@@ -1,20 +1,61 @@
 <style>
 main{font:600 15px system-ui;color:#fff;text-shadow:0 1px 3px #0b1c33}
-.top{position:absolute;top:max(14px,env(safe-area-inset-top));left:20px;right:20px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
-h1{margin:0;font:800 clamp(22px,3.4vw,40px)/1 system-ui}
-p{margin:6px 0 0;font-weight:500;color:#e3eefb}
-button{border:1px solid #ffffff66;border-radius:10px;background:#10294ad9;color:#fff;font:600 15px system-ui;padding:10px 16px;cursor:pointer}
+button{border:2px solid #ffffff59;border-radius:12px;background:#10294ae6;color:#fff;font:600 15px system-ui;padding:9px 16px;cursor:pointer}
 button:hover{background:#1d4a80}
-.bar{position:absolute;bottom:max(18px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:10px;border-radius:14px;background:#0b1c33b3}
-.count{min-width:128px;text-align:center;font:800 22px/1.1 system-ui}
-.count small{display:block;font:600 11px system-ui;color:#bcd3ee}
-.off{opacity:.35}
-.keys{position:absolute;right:20px;bottom:24px;font-size:13px;color:#e3eefb}
-.pad{display:none}
-@media(max-width:900px){.keys,p{display:none}}
-@media(pointer:coarse){.keys{display:none}.pad{display:grid;position:absolute;right:20px;top:50%;transform:translateY(-50%);grid-template-columns:repeat(2,52px);gap:8px}.pad button{width:52px;height:52px;padding:0;font-size:22px;touch-action:none}}
+.top{position:absolute;top:max(14px,env(safe-area-inset-top));left:20px;right:20px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.side{display:flex;gap:8px}
+.score{display:flex;gap:18px;padding:8px 20px 10px;border-radius:14px;background:#0b1c33d9}
+.score div{min-width:64px;text-align:center;font:800 24px/1.1 system-ui}
+.score small{display:block;font:600 11px system-ui;color:#bcd3ee}
+.score .marks{display:flex;justify-content:center;gap:5px;min-width:0;margin-top:3px}
+.score .mark{width:19px;min-width:0;height:19px;border-radius:50%;background:#ffffff2e}
+.score .mark div{width:19px;min-width:0;height:19px;border-radius:50%;background:#ff5a4d}
+.note{position:absolute;left:50%;top:92px;transform:translateX(-50%);padding:9px 20px;border-radius:12px;background:#0b1c33d9;font:800 20px system-ui;color:#ffdf7a;white-space:nowrap}
+.lights{position:absolute;bottom:max(18px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;gap:12px}
+.light{position:relative;width:186px;padding:12px 10px 12px;text-align:center;font:800 17px/1.2 system-ui;border-color:#ffffff40;touch-action:none}
+.light small{display:block;font:600 12px system-ui;color:#c9d8ea;margin-top:2px}
+.swatch{height:6px;border-radius:3px;margin:0 0 9px}
+.pips{display:flex;justify-content:center;gap:5px;margin-top:9px}
+.pip{width:22px;height:9px;border-radius:4px;background:#ffffff2b}
+.pip div{width:22px;height:9px;border-radius:4px;background:#ffcf4d}
+.pip .hot{background:#ff5a4d}
+.on{position:absolute;inset:-6px;border:4px solid #3ee07a;border-radius:16px}
+.next{position:absolute;inset:-6px;border:4px solid #ffcf4d;border-radius:16px}
+.panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(520px,88vw);padding:22px 24px 24px;border-radius:18px;background:#0b1c33f0;border:2px solid #ffffff40;text-align:center}
+.panel h2{margin:0 0 6px;font:800 30px/1.1 system-ui;color:#ffdf7a}
+.panel p{margin:5px 0;font-weight:500;color:#e3eefb}
+.shifts{display:flex;gap:10px;margin:16px 0 4px}
+.shift{position:relative;flex:1;padding:10px 6px;border-radius:12px;background:#173a66}
+.shift button{width:100%;padding:0;border:0;background:none;font:800 15px/1.25 system-ui}
+.shift small{display:block;font:600 12px system-ui;color:#bcd3ee}
+.shut{opacity:.45;font:800 15px/1.25 system-ui}
+.here{position:absolute;inset:0;border:3px solid #ffdf7a;border-radius:12px}
+.stars{display:flex;justify-content:center;gap:10px;margin:10px 0}
+.star{width:44px;height:44px;border-radius:50%;background:#06101f;color:#ffdf7a;font:800 30px/42px system-ui}
+.row{display:flex;justify-content:center;gap:10px;margin-top:14px}
+.main{background:#2f8f52;border-color:#8ff0b0}
+.main:hover{background:#3aa862}
+.keys{position:absolute;right:20px;bottom:24px;padding:7px 12px;border-radius:10px;background:#0b1c33b3;font-size:13px;line-height:1.5;color:#e3eefb;text-align:right}
+.view{position:absolute;left:0;top:0;width:1px;height:1px}
+@media(max-width:1150px){.keys{display:none}}
+@media(max-width:600px){.top{left:10px;right:10px}.side{flex-direction:column}.score{gap:8px;padding:8px 10px 10px}.score div{min-width:56px;font-size:20px}.note{top:112px;font-size:16px}.lights{left:10px;right:10px;transform:none;gap:12px}.light{flex:1;width:auto;padding:10px 4px;font-size:14px}.pip,.pip div{width:14px}.panel{padding:18px 14px}}
+@media(max-height:480px){.note{top:66px}.light{padding:7px 10px 8px;font-size:15px}.light small{display:none}.swatch{margin-bottom:5px}.pips{margin-top:5px}.panel{padding:10px 20px 12px}.panel h2{font-size:22px}.shifts{margin:8px 0 2px}.row{margin-top:8px}.stars{margin:4px 0}}
+@media(pointer:coarse){.keys{display:none}}
 </style>
-<div class="top"><div><h1>Rush Hour</h1><p>The engine moves every person. Change how many share the streets.</p></div><button data-action="Escape">Menu</button></div>
-<div class="bar"><button data-action="fewer" data-visible="canRemove">Fewer</button><div class="count"><span data-bind="crowd"></span><small>people walking</small></div><button data-action="more" data-visible="canAdd">More</button><button data-action="p"><span data-bind="pauseLabel"></span></button></div>
-<div class="pad"><button data-move="KeyA" aria-label="Turn left">‹</button><button data-move="KeyD" aria-label="Turn right">›</button><button data-move="KeyW" aria-label="Zoom in">+</button><button data-move="KeyS" aria-label="Zoom out">−</button></div>
-<div class="keys">A D turn · W S zoom</div>
+<div class="view" data-look="look"></div>
+<div class="top"><div class="side"><button data-action="Escape">Menu</button><button data-action="p" data-visible="playing">Pause</button></div><div class="score"><div><small>Time</small><span data-bind="time"></span></div><div><small>People moved</small><span data-bind="movedText"></span></div><div><small>Complaints</small><div class="marks"><div class="mark"><div data-visible="mark0"></div></div><div class="mark"><div data-visible="mark1"></div></div><div class="mark"><div data-visible="mark2"></div></div></div></div></div></div>
+<div class="note" data-visible="message"><span data-bind="notice"></span></div>
+<div data-visible="playing"><div class="lights">
+<button class="light" data-action="1"><div class="next" data-visible="next0"></div><div class="on" data-visible="on0"></div><div class="swatch" style="background:#4aa8ff"></div>Harbor St.<small>Blue arrows</small><div class="pips"><div class="pip"><div data-visible="m00"></div></div><div class="pip"><div data-visible="m01"></div></div><div class="pip"><div data-visible="m02"></div></div><div class="pip"><div class="hot" data-visible="m03"></div></div><div class="pip"><div class="hot" data-visible="m04"></div></div></div></button>
+<button class="light" data-action="2"><div class="next" data-visible="next1"></div><div class="on" data-visible="on1"></div><div class="swatch" style="background:#ffb02e"></div>Garden Ave.<small>Orange arrows</small><div class="pips"><div class="pip"><div data-visible="m10"></div></div><div class="pip"><div data-visible="m11"></div></div><div class="pip"><div data-visible="m12"></div></div><div class="pip"><div class="hot" data-visible="m13"></div></div><div class="pip"><div class="hot" data-visible="m14"></div></div></div></button>
+<button class="light" data-action="3"><div class="next" data-visible="next2"></div><div class="on" data-visible="on2"></div><div class="swatch" style="background:#f3f0e6"></div>People<small>All cars wait</small><div class="pips"><div class="pip"><div data-visible="m20"></div></div><div class="pip"><div data-visible="m21"></div></div><div class="pip"><div data-visible="m22"></div></div><div class="pip"><div class="hot" data-visible="m23"></div></div><div class="pip"><div class="hot" data-visible="m24"></div></div></div></button>
+</div></div>
+<div class="keys" data-visible="playing">1 2 3 change the lights<br>A D turn · W S zoom · P pause</div>
+<div class="panel" data-visible="paused"><h2>Paused</h2><div class="row"><button class="main" data-action="p">Resume</button><button data-action="restart">Start over</button></div></div>
+<div class="panel" data-visible="panel">
+<div data-visible="ready"><h2 data-bind="title"></h2><p data-bind="text"></p><p>Choose who goes: one street, the other, or the people. Whoever waits too long complains. Three complaints end the shift.</p></div>
+<div data-visible="success"><h2>Shift complete</h2><div class="stars"><span class="star"><span data-visible="star0">★</span></span><span class="star"><span data-visible="star1">★</span></span><span class="star"><span data-visible="star2">★</span></span></div><p>You moved <span data-bind="movedText"></span> people. <span data-bind="result"></span></p><p data-bind="bestText"></p></div>
+<div data-visible="lost"><h2>Gridlock!</h2><p>Three complaints. The city sends a replacement.</p><p>You made it to <span data-bind="time"></span> and moved <span data-bind="movedText"></span> people.</p></div>
+<div class="shifts"><div class="shift"><div class="here" data-visible="here0"></div><button data-action="shift_1">Morning<small data-bind="best0"></small></button></div><div class="shift"><div class="here" data-visible="here1"></div><button data-action="shift_2" data-visible="free1">Midday<small data-bind="best1"></small></button><div class="shut" data-visible="locked1">Midday<small>Finish Morning</small></div></div><div class="shift"><div class="here" data-visible="here2"></div><button data-action="shift_3" data-visible="free2">Evening<small data-bind="best2"></small></button><div class="shut" data-visible="locked2">Evening<small>Finish Midday</small></div></div></div>
+<div class="row"><button class="main" data-action="start" data-visible="ready">Start the shift</button><button class="main" data-action="next" data-visible="canNext">Next shift</button><button data-action="restart" data-visible="over">Play again</button></div>
+</div>

@@ -15,6 +15,11 @@ WALKERS = {  # skin, hair, top, legs, height, shoulder width
     "e": ("d79f77", "8f8f96", "8c6bb8", "4a4f63", 1.7, .24), "f": ("f3d2b5", "e0c16a", "ef8bb0", "e9e4d8", 1.55, .19),
     "g": ("a8734d", "2a1c18", "f3f0e6", "35507a", 1.88, .26), "h": ("c98f66", "4a2e20", "ee8a3c", "20242f", 1.62, .22)}
 
+BUILDINGS = {  # height, walls, trim, glass, roof
+    "a": (16, "c96f53", "ede0c8", "35506b", "8b8f98"), "b": (28, "d8c7a3", "7c8794", "3d6482", "a9a59b"),
+    "c": (22, "7f9fb0", "eef0ea", "2f4a63", "6d7681"), "d": (38, "e4e1d8", "56657a", "4a7ea3", "9aa0a8"),
+    "e": (13, "e0a15b", "fbf0d9", "3a4d5c", "a75d48"), "f": (32, "8a6f8f", "d9cfdf", "39476b", "777286")}
+
 
 def walker(look, phase, near):
     skin, hair, top, legs, height, wide = look
@@ -48,8 +53,10 @@ def street(mesh, length):
     return mesh
 
 
-def building(name, height, wall, trim, glass, roof):
+def building(name, height, wall, trim, glass, roof, night=False):
+    """At night more windows are lit, and they are brighter than the walls."""
     mesh = Mesh()
+    lamp = shade(linear("ffc46b"), 3.4) if night else linear("ffe0a0")
     mesh.box(0, 0, 0, 23, 4.2, 23, trim)
     mesh.box(0, 4.2, 0, 21, height - 4.2, 21, wall, roof)
     mesh.box(0, height, 0, 21.8, .7, 21.8, trim, roof)
@@ -58,9 +65,9 @@ def building(name, height, wall, trim, glass, roof):
         part = Mesh()
         for column in range(6):
             x = column * 3.4 - 8.5
-            part.box(x, .3, -11.5, 2.5, 3, .3, glass)
+            part.box(x, .3, -11.5, 2.5, 3, .3, shade(lamp, .6) if night else glass)
             for floor in range(int((height - 5) // 3.4)):
-                lit = "ffe0a0" if rng.random() < .16 else glass
+                lit = lamp if rng.random() < (.42 if night else .16) else glass
                 part.box(x, 5.4 + floor * 3.4, -10.5, 2.1, 1.9, .24, lit)
         part.box(0, 3.5, -12, 21, .22, 1.6, rng.choice(["d9594c", "f0b84a", "4f9d94", "f2ead8"]))
         mesh.add(part.turned((0, 0, 0), y=side * 90))
@@ -91,6 +98,43 @@ def car(name, paint, length=4.1, height=.75, taxi=False):
         mesh.box(x * .6, .55, -length / 2, .32, .16, .06, "fff3cf")
         mesh.box(x * .6, .55, length / 2, .32, .16, .06, "c7352f")
     return mesh.save(SAMPLE, name)
+
+
+def signs():
+    """The marks that show what may move. They face negative Z, the way a car drives."""
+    for name, tint in (("stop", "ff3b30"), ("go", "3ee07a")):
+        color = shade(linear(tint), 1.5)
+        mesh = Mesh().box(0, .02, 0, 5.4, .06, .7, color)
+        for x in (-2.95, 2.95):  # Lamps on both sides, so that the buildings never hide both.
+            mesh.box(x, 0, 0, .16, 2.1, .16, "39424e").ball(x, 2.4, 0, .42, .42, .42, color, 10, 6)
+        mesh.save(SAMPLE, "city-line-" + name)
+    for name, tint in (("street", "4aa8ff"), ("avenue", "ffb02e")):
+        mesh = Mesh()
+        for z in (0, 2.4, 4.8):
+            for side in (-1, 1):
+                points = [(0, .03, z - 1.3), (side * 1.7, .03, z + .3), (side * 1.7, .03, z + 1.2), (0, .03, z - .4)]
+                mesh.face(points, linear(tint), (0, -1, z))
+        mesh.save(SAMPLE, "city-arrow-" + name)
+    walk = Mesh()
+    for side in range(4):
+        part = Mesh()
+        for stripe in range(10):
+            part.box(stripe * 1.2 - 5.4, .01, -8, .62, .03, 3.2, shade(linear("3ee07a"), 1.3))
+        walk.add(part.turned((0, 0, 0), y=side * 90))
+    walk.save(SAMPLE, "city-walk")
+    alert = Mesh().ball(0, 0, 0, 1.25, 1.25, .3, shade(linear("ff3b30"), 1.4), 16, 8)
+    for z in (-.3, .3):
+        alert.box(0, -.15, z, .32, .95, .12, shade(linear("ffffff"), 1.4)).box(0, -.72, z, .32, .32, .12, shade(linear("ffffff"), 1.4))
+    alert.save(SAMPLE, "city-alert")
+    van = Mesh().box(0, .4, 0, 2, 1.1, 5, "f7f5ef").box(0, 1.5, .5, 2, .95, 4, "f7f5ef")
+    van.box(0, 1.5, -1.75, 1.8, .75, .6, "22303f").box(0, .95, .3, 2.06, .28, 4.4, "e2483d")
+    for side in (-1, 1):
+        van.box(side * 1.01, 1.6, .9, .06, .7, .22, "e2483d").box(side * 1.01, 1.84, .9, .06, .22, .7, "e2483d")
+        van.box(side * .5, 2.45, -.9, .7, .26, .4, shade(linear("ff3b30" if side < 0 else "3b7bff"), 2.2))
+        for z in (-1.6, 1.6):
+            wheel = Mesh().round(0, -.1, 0, [(0, .38), (.2, .38)], "17181c", 10).turned((0, 0, 0), z=90)
+            van.add(wheel.moved(side * .95, .38, z))
+    van.save(SAMPLE, "ambulance")
 
 
 def build():
@@ -125,10 +169,9 @@ def build():
                 plaza.ball(x * 8 + rng.uniform(-2.1, 2.1), .75, z * 8 + rng.uniform(-2.1, 2.1), .3, .3, .3,
                            rng.choice(["f27d8d", "f7d35e", "ffffff", "4f8a45", "4f8a45"]), 6, 3)
     plaza.save(SAMPLE, "city-plaza")
-    for name, *style in [("a", 16, "c96f53", "ede0c8", "35506b", "8b8f98"), ("b", 28, "d8c7a3", "7c8794", "3d6482", "a9a59b"),
-                         ("c", 22, "7f9fb0", "eef0ea", "2f4a63", "6d7681"), ("d", 38, "e4e1d8", "56657a", "4a7ea3", "9aa0a8"),
-                         ("e", 13, "e0a15b", "fbf0d9", "3a4d5c", "a75d48"), ("f", 32, "8a6f8f", "d9cfdf", "39476b", "777286")]:
+    for name, style in BUILDINGS.items():
         building("city-building-" + name, *style)
+    signs()
     tree = Mesh().round(0, 0, 0, [(0, .16), (2.2, .1)], "7a5a40", 6)
     for x, y, z, r in ((0, 3.2, 0, 1.25), (.7, 2.7, .3, .8), (-.6, 2.8, -.4, .85)):
         tree.ball(x, y, z, r, r * .95, r, rng.choice(["5c9a4f", "6bab58"]), 8, 5)
@@ -146,6 +189,8 @@ def build():
         car("car-" + name, paint)
     car("car-taxi", "f5bd30", taxi=True)
     car("bus", "3f9d8b", 10, 1.2)
+    for name, style in BUILDINGS.items():
+        building(f"city-building-{name}-night", *style, night=True)
 
 
 if __name__ == "__main__":

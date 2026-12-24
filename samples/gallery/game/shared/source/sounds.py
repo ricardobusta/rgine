@@ -62,3 +62,6 @@ if __name__ == "__main__":
     save("zap", .26, lambda t: sweep(1100, 240, .26, 9)(t) * .7 + sweep(560, 130, .26, 12)(t) * .4, .3)
     save("boom", .6, lambda t: rng.uniform(-1, 1) * .7 * math.exp(-t * 7) + sweep(120, 32, .6, 5)(t), .42)
     save("door", .7, lambda t: math.sin(math.tau * 62 * t) * .7 * math.exp(-t * 2) + rng.uniform(-1, 1) * .25 * math.exp(-t * 5), .36)
+    save("horn", .5, lambda t: sum(math.copysign(.3, math.sin(math.tau * hz * t)) for hz in (349, 440)) * (.2 if .16 < t < .24 else 1), .2)
+    save("whistle", .3, lambda t: math.sin(math.tau * 2300 * t + 5 * math.sin(math.tau * 38 * t)) * math.exp(-t * 5), .14)
+    save("siren", 1.2, lambda t: math.sin(math.tau * (760 if t % .6 < .3 else 570) * t) * .8, .16)

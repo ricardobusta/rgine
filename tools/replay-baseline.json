@@ -9,7 +9,9 @@
   "fixtures/physics": {"crossing": 14},
   "samples/gallery": {
     "finish": 4,
-    "traffic": 18,
+    "traffic": 20,
+    "evening": 12,
+    "gridlock": 16,
     "tour": 48,
     "crossing": 41,
     "resume": 7,

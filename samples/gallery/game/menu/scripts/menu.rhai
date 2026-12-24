@@ -8,7 +8,7 @@ fn update(state, event) {
     let actions = event.input.actions;
     let games = ["sunwake-title", "range", "isles", "city", "meadow", "orchard", "depths"];
     let retro = ["jump", "push", "aim", "command", "drive", "quest", "leap", "kart", "grove"];
-    let versions = #{sunwake:2, target_run:1, lantern_isles:1, ember_depths:1, orchard:2, arcade:2};
+    let versions = #{sunwake:2, target_run:1, lantern_isles:1, ember_depths:1, rush_hour:1, orchard:2, arcade:2};
     let saves = if "saves" in state { state.saves } else { #{} };
     let checkpoint = ();
     let saved = event.input.saved;

@@ -1,0 +1,18 @@
+{
+  "seed": 4,
+  "steps": [
+    {"input":{"actions":["4"]},"expect":{"/scene":"city"}},
+    {"input":{"actions":["start"]},"expect":{"/state/ready":false,"/state/open":0}},
+    {"input":{"actions":["3"]},"expect":{"/state/want":2}},
+    {"ticks":200,"expect":{"/state/on2":true}},
+    {"input":{"actions":["1"]},"expect":{"/state/want":0,"/state/on2":true}},
+    {"input":{"actions":["p"]},"expect":{"/state/paused":true}},
+    {"ticks":120,"expect":{"/state/clock":203}},
+    {"input":{"actions":["p"]}},
+    {"ticks":300,"expect":{"/crowds/crossers/tick":600.0,"/state/open":0}},
+    {"ticks":3600},
+    {"ticks":2000,"expect":{"/state/over":true,"/state/won":false,"/state/complaints":3}},
+    {"input":{"actions":["restart"]},"expect":{"/state/over":false,"/state/complaints":0,"/state/moved":0}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu"}}
+  ]
+}

@@ -31,7 +31,7 @@ Try [Pocket Orchard](samples/gallery/game/pocket-orchard/README.md) for accelera
 
 Try [Target Run](samples/gallery/game/target-run/README.md) for a shooting stall with moving monsters, wooden obstacles, a combo and a saved best score.
 
-Watch [Rush Hour](samples/gallery/game/rush-hour/README.md), a city crossing with thousands of people that the engine moves and draws in shared draw calls.
+Play [Rush Hour](samples/gallery/game/rush-hour/README.md), and run the traffic lights of a crossing with thousands of people that the engine moves and draws in shared draw calls.
 
 Run [Instance Grid](fixtures/instance-grid/README.md) to measure 256 compatible moving meshes, instanced draw calls, and per-frame transform uploads in native and browser profiles.
 

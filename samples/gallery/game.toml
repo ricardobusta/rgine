@@ -3,7 +3,7 @@ name = "Rgine Gallery"
 description = "Six games and nine small Retro games in one project. Choose a cover in the menu. Escape returns to it."
 entry = "menu"
 save_id = "rgine.gallery"
-actions = ["1", "2", "3", "4", "5", "6", "7", "retro_1", "retro_2", "retro_3", "retro_4", "retro_5", "retro_6", "retro_7", "retro_8", "retro_9", "settings", "Escape", "start", "restart", "interact", "jump", "p", "claim", "upgrade", "service_request", "review_request", "more", "fewer"]
+actions = ["1", "2", "3", "4", "5", "6", "7", "retro_1", "retro_2", "retro_3", "retro_4", "retro_5", "retro_6", "retro_7", "retro_8", "retro_9", "settings", "Escape", "start", "restart", "interact", "jump", "p", "claim", "upgrade", "service_request", "review_request", "next", "shift_1", "shift_2", "shift_3"]
 
 [services]
 review_prompts = "fake"
@@ -70,6 +70,8 @@ range = "game/target-run/scenes/range.json"
 orchard = "game/pocket-orchard/scenes/orchard.json"
 meadow = "game/verdant-walk/scenes/meadow.json"
 city = "game/rush-hour/scenes/city.json"
+city-noon = "game/rush-hour/scenes/city-noon.json"
+city-evening = "game/rush-hour/scenes/city-evening.json"
 jump = "game/pocket-arcade/scenes/jump.json"
 push = "game/pocket-arcade/scenes/push.json"
 aim = "game/pocket-arcade/scenes/aim.json"
@@ -90,6 +92,8 @@ finish = "game/lantern-isles/tests/finish.json"
 escape = "game/ember-depths/tests/escape.json"
 fallen = "game/ember-depths/tests/fallen.json"
 traffic = "game/rush-hour/tests/traffic.json"
+evening = "game/rush-hour/tests/evening.json"
+gridlock = "game/rush-hour/tests/gridlock.json"
 tour = "game/menu/tests/tour.json"
 crossing = "game/sunwake/tests/crossing.json"
 resume = "game/sunwake/tests/resume.json"
@@ -294,6 +298,9 @@ wood = { path = "game/shared/assets/audio/wood.wav" }
 splat = { path = "game/shared/assets/audio/splat.wav" }
 blast = { path = "game/shared/assets/audio/blast.wav" }
 zap = { path = "game/shared/assets/audio/zap.wav" }
+horn = { path = "game/shared/assets/audio/horn.wav" }
+siren = { path = "game/shared/assets/audio/siren.wav" }
+whistle = { path = "game/shared/assets/audio/whistle.wav" }
 boom = { path = "game/shared/assets/audio/boom.wav" }
 door = { path = "game/shared/assets/audio/door.wav" }
 turn = { path = "game/shared/assets/audio/turn.wav" }
@@ -454,6 +461,19 @@ car-a = { path = "game/rush-hour/assets/models/car-a.rgm" }
 car-b = { path = "game/rush-hour/assets/models/car-b.rgm" }
 car-c = { path = "game/rush-hour/assets/models/car-c.rgm" }
 car-taxi = { path = "game/rush-hour/assets/models/car-taxi.rgm" }
+ambulance = { path = "game/rush-hour/assets/models/ambulance.rgm" }
+city-alert = { path = "game/rush-hour/assets/models/city-alert.rgm" }
+city-arrow-avenue = { path = "game/rush-hour/assets/models/city-arrow-avenue.rgm" }
+city-arrow-street = { path = "game/rush-hour/assets/models/city-arrow-street.rgm" }
+city-building-a-night = { path = "game/rush-hour/assets/models/city-building-a-night.rgm" }
+city-building-b-night = { path = "game/rush-hour/assets/models/city-building-b-night.rgm" }
+city-building-c-night = { path = "game/rush-hour/assets/models/city-building-c-night.rgm" }
+city-building-d-night = { path = "game/rush-hour/assets/models/city-building-d-night.rgm" }
+city-building-e-night = { path = "game/rush-hour/assets/models/city-building-e-night.rgm" }
+city-building-f-night = { path = "game/rush-hour/assets/models/city-building-f-night.rgm" }
+city-line-go = { path = "game/rush-hour/assets/models/city-line-go.rgm" }
+city-line-stop = { path = "game/rush-hour/assets/models/city-line-stop.rgm" }
+city-walk = { path = "game/rush-hour/assets/models/city-walk.rgm" }
 city-bench = { path = "game/rush-hour/assets/models/city-bench.rgm" }
 city-building-a = { path = "game/rush-hour/assets/models/city-building-a.rgm" }
 city-building-b = { path = "game/rush-hour/assets/models/city-building-b.rgm" }
@@ -567,3 +587,5 @@ walker-h-far-1 = { path = "game/rush-hour/assets/models/walker-h-far-1.rgm" }
 walker-h-far-2 = { path = "game/rush-hour/assets/models/walker-h-far-2.rgm" }
 walker-h-far-3 = { path = "game/rush-hour/assets/models/walker-h-far-3.rgm" }
 ui-city = { path = "game/rush-hour/ui/city.html" }
+ui-city-noon = { path = "game/rush-hour/ui/city.html" }
+ui-city-evening = { path = "game/rush-hour/ui/city.html" }

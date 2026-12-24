@@ -25,7 +25,7 @@ stays after a restart.
 | 1 | [Sunwake](game/sunwake/README.md), light puzzles, exploration and a saved crossing | `sunwake-title`, `hall`, `court`, `sunrise` | `crossing`, `resume`, `first_save` |
 | 2 | [Target Run](game/target-run/README.md), a shooting stall with moving monsters | `range` | `round`, `blocked`, `pause_retry`, `save_restore` |
 | 3 | [Lantern Isles](game/lantern-isles/README.md), a 3D platformer with a pixel-perfect map | `isles` | `finish` |
-| 4 | [Rush Hour](game/rush-hour/README.md), a crowd of up to 4,192 people | `city` | `traffic` |
+| 4 | [Rush Hour](game/rush-hour/README.md), run the lights of a crossing with up to 4,232 people | `city`, `city-noon`, `city-evening` | `traffic`, `evening`, `gridlock` |
 | 5 | [Verdant Reach](game/verdant-walk/README.md), the graphics benchmark | `meadow` | `walk` |
 | 6 | [Pocket Orchard](game/pocket-orchard/README.md), offline progress and fake services | `orchard` | `growth`, `offline`, `provider`, `clock_rollback`, `save_migration` |
 | 7 | [Ember Depths](game/ember-depths/README.md), a fast shooter with three keys, three guns and enemies that fight back | `depths` | `escape`, `fallen` |
@@ -71,7 +71,7 @@ of Sunwake come from each game's `source/placeholders.py` and the shared
 The engine stores one checkpoint per project and delivers it to the entry scene.
 The menu receives it as `{"version":1,"games":{...}}` and passes the records on
 in `state.saves`. A game changes only its own record: `sunwake`, `target_run`,
-`lantern_isles`, `orchard` or `arcade`. The menu rejects the whole checkpoint if
+`lantern_isles`, `rush_hour`, `ember_depths`, `orchard` or `arcade`. The menu rejects the whole checkpoint if
 any record is newer than its game supports, so an unsupported save is never
 overwritten.
 
