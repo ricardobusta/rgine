@@ -61,6 +61,12 @@ This replaces the earlier choice of one visual style per game. The developer
 left the granularity open, and we chose to set the style on each camera with an
 optional scene default. [Contract](architecture.md#view-styles).
 
+**Generated project files.** A new project ignores common root-level exports,
+temporary output, local settings and release symbols while keeping `game/`
+authored files visible to Git. Validation and export report generated paths
+that would enter version control. The default list is a convenience; projects
+can keep additional authored files at the root.
+
 **Failure decision.** Show failures in a dismissible error window with
 copyable text on every platform. Dismissing it resumes play, and a persistent
 failure brings it back. Keep release logs on the device unless sending is

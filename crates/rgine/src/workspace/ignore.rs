@@ -2,12 +2,7 @@
 use super::{Workspace, atomic_write};
 use anyhow::{Result, ensure};
 use rgine_runtime::Project;
-use std::{
-    collections::BTreeMap,
-    fs,
-    path::Path,
-    process::Command,
-};
+use std::{collections::BTreeMap, fs, path::Path, process::Command};
 
 const WORKSPACE: &str = "/.rgine/";
 const SYMBOLS: &str = "/symbols/";
@@ -19,7 +14,15 @@ const NEW_PROJECT: [(&str, &[&str]); 5] = [
         "Builds, exports, caches, captures and logs of the engine",
         &[WORKSPACE],
     ),
-    ("Settings of this computer", &["/.codex/config.toml"]),
+    (
+        "Settings and session records of this computer",
+        &[
+            "/.codex/config.toml",
+            "/.claude/settings.local.json",
+            "/.claude/projects/",
+            "/.claude/transcripts/",
+        ],
+    ),
     (
         "Debug symbols of releases. Keep a private copy for each release that players can have",
         &[SYMBOLS],
@@ -233,14 +236,18 @@ fn slashes(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::generated;
+    use super::{Workspace, generated};
+    use std::{fs, process::Command};
 
     #[test]
     fn generated_paths_name_the_whole_export() {
         for (path, expected) in [
             ("build/web/rgine_render_bg.wasm", Some("build/web/")),
             ("out/linux/bin/rgine-player", Some("out/linux/")),
-            ("out/Game.app/Contents/MacOS/rgine-player", Some("out/Game.app/")),
+            (
+                "out/Game.app/Contents/MacOS/rgine-player",
+                Some("out/Game.app/"),
+            ),
             ("bin/rgine-player.exe", Some("bin/rgine-player.exe")),
             ("out/game.apk", Some("out/game.apk")),
             ("symbols/0123456789abcdef/archive.json", Some("symbols/")),
@@ -251,5 +258,29 @@ mod tests {
         ] {
             assert_eq!(generated(path).as_deref(), expected, "{path}");
         }
+    }
+
+    #[test]
+    fn export_warning_respects_git_rules() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(
+            Command::new("git")
+                .args(["init", "-q"])
+                .current_dir(root.path())
+                .status()
+                .unwrap()
+                .success()
+        );
+        let workspace = Workspace::open(root.path()).unwrap();
+        let custom = root.path().join("out.zip");
+        fs::write(&custom, b"package").unwrap();
+        assert!(
+            workspace
+                .export_warning(&custom)
+                .unwrap()
+                .contains("out.zip")
+        );
+        fs::write(root.path().join(".gitignore"), "/out.zip\n").unwrap();
+        assert!(workspace.export_warning(&custom).is_none());
     }
 }

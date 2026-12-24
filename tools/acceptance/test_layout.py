@@ -32,9 +32,18 @@ class Layout(ProjectCase):
         (self.root / ".gitignore").write_text("*.tmp\n")
         self.scaffold('Quotes "and" more')
         self.assertEqual(self.invoke("validate")["name"], 'Quotes "and" more')
+        guide = subprocess.run([CLI, "--project", self.root, "guide"], cwd=ROOT,
+                               check=True, capture_output=True, text=True).stdout
+        self.assertIn("rgine validate", guide)
+        self.assertIn("generated files that Git would add", guide)
         self.assertEqual(self.invoke("test", "--scenario", "start")["assertions"], 2)
         self.assertEqual(self.invoke("test", "--scenario", "start", "--target", "web")["assertions"], 2)
-        self.assertEqual((self.root / ".gitignore").read_text(), "*.tmp\n/.rgine/\n")
+        rules = (self.root / ".gitignore").read_text().splitlines()
+        self.assertEqual(rules[0], "*.tmp")
+        for rule in ("/.rgine/", "/.codex/config.toml", "/.claude/settings.local.json",
+                     "/.claude/projects/", "/.claude/transcripts/", "/symbols/", "/build/", "/dist/",
+                     "*.apk", "*.ipa", "/tmp/", "/test-results/", "*.log"):
+            self.assertEqual(rules.count(rule), 1, rule)
         # Authored files stay in game/, apart from the generated folder.
         roots = {path.name for path in self.root.iterdir()}
         self.assertEqual(roots, {"game.toml", "game", ".gitignore", ".rgine"})
@@ -45,6 +54,29 @@ class Layout(ProjectCase):
         self.assertNotEqual(again.returncode, 0)
         self.assertIn("already exists", again.stderr)
         self.assertEqual({path: path.read_bytes() for path in before}, before)
+
+    def test_m2_35_new_project_creates_its_folder(self):
+        fresh = self.root / "fresh"
+        subprocess.run([CLI, "new", fresh], cwd=ROOT, check=True, capture_output=True, text=True)
+        self.assertTrue((fresh / "game.toml").is_file())
+        self.assertIn("/.rgine/", (fresh / ".gitignore").read_text())
+
+    def test_m2_35_generated_files_warn_without_hiding_authored_files(self):
+        self.scaffold()
+        subprocess.run(["git", "init", "-q", self.root], check=True, capture_output=True)
+        generated = self.root / "out/web/rgine_render_bg.wasm"
+        generated.parent.mkdir(parents=True)
+        generated.write_bytes(b"wasm")
+        (self.root / "game/source").mkdir()
+        (self.root / "game/source/art.blend").write_bytes(b"source")
+        warnings = self.invoke("validate")["warnings"]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("out/web/", warnings[0])
+        subprocess.run(["git", "-C", self.root, "add", "out/web/rgine_render_bg.wasm"],
+                       check=True, capture_output=True)
+        warnings = self.invoke("validate")["warnings"]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("version control (1)", warnings[0])
 
     def test_m2_35_create_files(self):
         self.scaffold()

@@ -726,6 +726,23 @@ Run `node tools/test-stream.mjs EXTRACTED_GALLERY_DIRECTORY` against a gallery e
 
 The same probe checks actual worker messages, transfer sizes and digests. It cancels a completed decode before scene activation and verifies the old scene stays playable and the worker is released. It also delays a request, cancels it and enters a different scene, then corrupts a response and retries it successfully. It checks reuse on restart and a fresh request after leaving and re-entering the course. A runtime test compares 100 cycles of deferred loading against the eager simulator, including failed digest verification, canceled staging, explicit retention and release. A separate test checks hot reload with stale bytes. The browser preview probe verifies that an inactive asset stays deferred, 22 scene parameter edits reuse the resident mesh, and changing that mesh causes exactly one new fetch and decode while preserving selection. It also checks that a scene without a sky retains its background when directional lighting changes.
 
+## Project layout and generated files
+
+On 2026-12-24, with `m2-35-project-tools` at `4de5bea6` plus uncommitted
+scaffold, ignore-rule and documentation changes, `tools/check` passed 42 quick
+acceptance cases and 40 authored routes. The layout cases cover project
+creation, registered file moves and IDs, interrupted move recovery, and Git
+warnings for an untracked and then tracked generated package. The migration
+lane passed refresh after a move for Godot, Unity and Unreal text fixtures.
+After `tools/build-web`, `m2_35_hud_images` passed packaged canvas, browser
+and live HUD images on Chrome WebGPU and WebGL2.
+
+`tools/build-macos` produced the arm64 native host on macOS 27.2.1. A
+development export of the gallery in the recommended layout contained 104
+files and 46,421,588 expanded bytes. `codesign --verify --deep --strict`
+accepted the ad hoc signature. Its packaged player completed a two-tick probe
+in the entry scene. Windows, iOS and Android gallery exports were not run here.
+
 ## View styles
 
 On 2026-12-23 the renderer gained separate state for each [camera](architecture.md#view-styles). Captures of 29 scenes from the fixtures and samples, taken before and after the split with the same software Vulkan driver, are byte-identical. The nine Pocket Arcade stages also kept their exact pixels after the move into the gallery.

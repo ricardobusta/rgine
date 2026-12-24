@@ -68,6 +68,11 @@ def main():
         if forbidden.intersection(parts) or any(p.endswith("-rgine") for p in parts):
             print(f"Unexpected local or generated entry at position {count}")
             failed = True
+        if ((".claude" in parts and parts[-1] == "settings.local.json") or
+                (".claude" in parts and {"projects", "transcripts"}.intersection(parts)) or
+                "transcript" in parts[-1]):
+            print(f"Unexpected session artifact at position {count}")
+            failed = True
         if terms:
             content = data.lower()
             if any(t in name.lower().encode() or t in content for t in terms):

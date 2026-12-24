@@ -1,5 +1,28 @@
 # Working on Rgine
 
+## Highest priority for the next Claude session
+
+Before continuing branch work, rebase each unfinished branch onto the current
+`main` and inspect its commit messages. Remove `Claude-Session` URL trailers
+and Claude or Copilot co-author lines from rewritten commits, and keep them out
+of new commits. The owner authorized a full history rewrite on 2026-12-24;
+`origin/main` was updated then. Do not reintroduce the removed metadata. Any
+later published-history rewrite still needs an exact lease and a check of
+engine revision pins in separate game repositories.
+
+Audit these artifacts before any commit or export:
+
+| Artifact | Commit policy | Main risk |
+| --- | --- | --- |
+| `Claude-Session` URL trailer | Remove while rebasing local commits | Exposes a session ID and account-only metadata |
+| Session transcripts | Never commit | May contain plaintext secrets and data read during the session |
+| `.claude/settings.local.json` | Never commit | May record full approved commands, including inline credentials |
+| `.claude/settings.json` | Commit only after inspection | Project environment rules may contain hardcoded tokens |
+
+Check the staged paths, blobs and commit messages. Keep transcripts and local
+settings out even if Git ignore rules are bypassed. Do not print transcript or
+settings contents into reports while auditing them.
+
 Read [the design](docs/design.md), [architecture](docs/architecture.md) and
 [milestone checklist](docs/checklist.md) for the area you are changing.
 The checklist distinguishes implemented behavior from targets. Keep decisions,

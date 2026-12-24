@@ -175,6 +175,15 @@ Treat `<game>/.rgine/` as the game's disposable engine workspace, similar to Uni
 
 Only remove generated workspace data while the project is not building or editing. Deleting cache/build data must never delete or rewrite a game's original sources. Explicitly retained runtime assets are a separate in-memory residency policy and do not make the local disk cache permanent.
 
+`rgine new` preserves existing `.gitignore` entries and adds root-only rules for
+`.rgine/`, local agent settings and transcripts, release symbols, common export folders, APKs,
+IPAs, temporary files and logs. These rules do not hide authored files under
+`game/`. `rgine validate` reports generated files that Git would add or already
+tracks, with a suggested ignore rule or index removal command. Export reports
+warn when an output inside the project is visible to Git. A release that writes
+its default symbol archive adds `/symbols/` only when that folder is not used
+by authored project files.
+
 ## Simulation, scripting, and reload
 
 - Platform input becomes timestamped actions. Each fixed tick consumes its input, dispatches scripted behavior in stable order, applies system and physics updates, and commits queued changes. Rendering reads an extracted snapshot and can interpolate independently. Scene activation and script reload happen at a safe tick boundary. Asynchronous I/O and GPU work hand results back explicitly.
@@ -768,7 +777,7 @@ game/              authored files, in version control
 
 The [Rgine Gallery](../samples/gallery/README.md) uses this layout with one folder per sample.
 
-- Builds and exports go to [`.rgine/builds/`](#per-project-generated-workspace) unless you choose another output. The engine adds `/.rgine/` to the project's `.gitignore` when it first writes there. If you export to another folder in the project, keep it outside `game/` and ignore it yourself.
+- Builds and exports go to [`.rgine/builds/`](#per-project-generated-workspace) unless you choose another output. The engine adds `/.rgine/` to the project's `.gitignore` when it first writes there. Check any custom export path with `rgine validate` and the export report's `warnings` field.
 - Create a folder only when it has files. Large games can group by feature inside these folders, such as `game/scenes/town/` and `game/scripts/town/`.
 - A project with several small games can give each one a folder that repeats these types, such as `game/puzzle/scenes/`. Put files that more than one game uses in `game/shared/`.
 - Paths appear in `game.toml` and in the `script` field of each scene. They are relative to the project root, not to the file that contains them.

@@ -108,6 +108,7 @@ start = "game/tests/start.json"
             folder.join(path).display()
         );
     }
+    fs::create_dir_all(&folder)?;
     add_new_project_rules(&folder)?;
     for (path, content) in files {
         let path = folder.join(path);
