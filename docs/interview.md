@@ -197,9 +197,10 @@ physical playback and queue delay separately before claiming device coverage.
 
 **Mac memory measurement.** Read the current process's resident size through
 the Mach task API for native soaks. The shell `ps` command can be unavailable
-in sandboxed runs. Treat short runs as smoke checks; retain the 30-minute Metal
-and browser gate before closing M2.32. Device GPU allocation accounting remains
-open where the backend does not expose it.
+in sandboxed runs. Treat short runs as smoke checks. The 30-minute Metal and
+browser gate for M2.32 [passed on 2026-12-24](verification.md#memory-soak).
+Device GPU allocation accounting remains open where the backend does not expose
+it.
 
 **Native release code protection.** Keep authored Rhai readable in ordinary
 development packages, and compact it in native release packages. Allow an

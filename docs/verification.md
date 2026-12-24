@@ -874,7 +874,20 @@ On 2026-12-24 three runs of 30 minutes passed at the same time on x86-64 Linux w
 
 An earlier pair of browser runs failed, with 9.99% growth on WebGPU and 16.13% on WebGL2. The probe then used Playwright, whose network recording grows Chrome's page process with every request. The current probe speaks to Chrome directly and leaves that recording off. With it on again, the same page grew; with it off, the page process stayed level from 500 to 1,007 rooms.
 
-The software adapter keeps GPU memory in ordinary process memory. Short Mac smoke runs on 2026-12-24 used an Apple M3 Max and Chrome 159. The native Metal development build completed 3,057 ticks, 101 scene changes and 33 rejected cyclic scripts in 6.00 seconds. Process resident memory grew from 42,303,488 B at warmup to 42,582,016 B later (0.66%); GPU payload stayed at 90,380 B. Metal does not report `gpuAllocated`. macOS reads process resident memory through the Mach task API, so the probe works when `ps` is unavailable. Six-second browser runs changed scenes 12 times on each backend; script heap grew 4.50% on WebGPU and 4.32% on WebGL2. These are smoke checks; the 30-minute Mac Metal and Chrome runs, and runs on Windows and phones, remain open.
+The software adapter keeps GPU memory in ordinary process memory. Short Mac smoke runs on 2026-12-24 used an Apple M3 Max and Chrome 159. The native Metal development build completed 3,057 ticks, 101 scene changes and 33 rejected cyclic scripts in 6.00 seconds. Process resident memory grew from 42,303,488 B at warmup to 42,582,016 B later (0.66%); GPU payload stayed at 90,380 B. Metal does not report `gpuAllocated`. macOS reads process resident memory through the Mach task API, so the probe works when `ps` is unavailable. Six-second browser runs changed scenes 12 times on each backend; script heap grew 4.50% on WebGPU and 4.32% on WebGL2. These were smoke checks.
+
+Later on 2026-12-24 three runs of 30 minutes passed at the same time on that Mac, at `e8dff03` with macOS 27.2.1 and Chrome 159.0.8154.113, on AC power:
+
+| Run | Scene changes | Rejected cyclic scripts | Measure | Warm level | Highest later | Growth |
+| --- | ---: | ---: | --- | ---: | ---: | ---: |
+| Native release, Metal | 40,129 | 13,376 | Process | 28,475,392 B | 25,739,264 B | 0% |
+| | | | GPU payload | 90,380 B | 90,380 B | 0% |
+| Chrome, WebGPU | 3,527 | not run | Script heap | 2,354,300 B | 2,405,160 B | 2.16% |
+| Chrome, WebGL2 | 3,527 | not run | Script heap | 2,560,596 B | 2,603,860 B | 1.69% |
+
+The native run completed 1,203,879 ticks. Its process shrank from about 28.4 MB to 24.3 MB between minutes 5.5 and 6.6, so the 0% compares with a warm level from before that drop. The report prints only part of the samples. From minute 6.6 to the end, the printed ones stayed between 24,248,320 B and 24,428,544 B, and the highest was 0.47% above the first.
+
+These runs did not measure total browser memory, WebAssembly memory or `gpuAllocated` on macOS. Runs on Windows and phones remain open.
 
 `node tools/test-preload.mjs PACKAGE` slows the same fixture down and checks that a preloaded room starts without a wait, and that a failed preload only writes a warning. `node tools/test-sounds.mjs` checks the browser's sound cache against its budget.
 
