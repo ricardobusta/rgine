@@ -304,6 +304,10 @@ pub struct Scene {
     pub yaw: f32,
     #[serde(default)]
     pub fixed_camera: bool,
+    /// A click on the scene leaves the mouse free and reaches the script as a
+    /// pointer, for example to pick something under it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub free_mouse: bool,
     /// Style of the cameras that do not set their own. Defaults to the
     /// `[pixel]` grid of `game.toml`, or to the full display resolution.
     #[serde(default, skip_serializing_if = "Option::is_none")]

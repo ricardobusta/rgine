@@ -380,6 +380,11 @@ impl Player {
         self.canvas_ui && self.hud.as_ref().is_some_and(shown)
     }
 
+    /// Whether clicks on the active scene leave the mouse free.
+    pub fn free_mouse(&self) -> bool {
+        self.game.project.scenes[&self.game.frame.scene].free_mouse
+    }
+
     /// Start a fresh window, dropping any outstanding reads from the prior scene.
     pub fn set_gpu_timing(&mut self, enabled: bool) -> bool {
         self.renderer.timestamps = None;

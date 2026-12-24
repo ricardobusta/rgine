@@ -591,6 +591,7 @@ movement and actions through the player's [input mapping](#rebindable-controls),
 pointer input and connected controllers. As in the browser, a `data-capture`
 button captures the mouse, and so does a click on the scene when the project
 has an `interact` action. That click waits for the button while one is visible,
+and does nothing in a scene with [`free_mouse`](#pointers-in-the-scene),
 and the mouse is released when an element with `data-capture` or `data-release` appears. A right click also captures it
 unless a control uses that button. Escape releases capture. It attempts native WAV output. The current player presents world
 geometry and sprites. When a project declares `save_id`, the player restores
@@ -1597,6 +1598,8 @@ This is the default for every scene. A scene or camera replaces it with its own 
 | `height` | Keep logical height, adapt width and preserve vertical field of view. |
 | `fit` | Keep both dimensions and add bars where needed. |
 | `expand` | Fit the full base area and reveal additional logical pixels along either axis. |
+
+<a id="pointers-in-the-scene"></a>In a project with an `interact` action, a mouse click on the scene captures the mouse to look around. Set `"free_mouse": true` in a scene where the player clicks on things instead, such as a board or a garden. The mouse then stays free and its clicks reach the script in `event.input.pointers`, as touches do.
 
 The scene's minimum horizontal field of view can widen the camera for portrait displays. Use `event.viewport` for logical coordinates and safe area insets. Surface pointers map through the same scale and offsets. Clicks in the bars can produce coordinates outside the logical view. A project controls how to fill additional space. The arcade centres the playfield with a finite decorative border around its 2D backgrounds.
 

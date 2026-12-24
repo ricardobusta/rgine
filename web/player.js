@@ -684,7 +684,7 @@ async function start() {
             }
             if (phase === "down") {
                 activateAudio();
-                if ((aim || project.actions.includes("interact")) && document.pointerLockElement !== canvas && event.pointerType === "mouse") {
+                if (!game.free_mouse() && (aim || project.actions.includes("interact")) && document.pointerLockElement !== canvas && event.pointerType === "mouse") {
                     // A menu with a capture button waits for that button.
                     if (showsAny("[data-capture]") || game.hud_captures()) return;
                     canvas.requestPointerLock?.()?.catch(error => console.warn(error));

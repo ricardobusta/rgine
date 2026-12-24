@@ -414,7 +414,8 @@ impl NativeHost {
                 let values = game.hud_values();
                 let hud = self.hud.as_ref();
                 let actions = &game.project.manifest.actions;
-                !hud.is_some_and(|hud| hud.captures(values))
+                !game.project.scenes[&game.frame.scene].free_mouse
+                    && !hud.is_some_and(|hud| hud.captures(values))
                     && (self.aiming || actions.iter().any(|action| action == "interact"))
             })
     }
@@ -918,6 +919,14 @@ button,div{position:absolute;width:100px;height:100px;top:0}
 
     /// A game that shows what it received, with the HUD.
     fn pads(data: &std::path::Path, hud: &str) -> Result<NativeHost> {
+        pads_in(
+            data,
+            hud,
+            r#"{"version":1,"id":"room","script":"room.rhai"}"#,
+        )
+    }
+
+    fn pads_in(data: &std::path::Path, hud: &str, scene: &str) -> Result<NativeHost> {
         let mut files = room(
             r#"fn update(state, event) {
     if event.phase == "enter" { state = #{jumps:0, interacts:0}; }
@@ -954,6 +963,7 @@ path = "room.html"
 "#,
         );
         files.insert("room.html", hud);
+        files.insert("room.json", scene);
         host_from(data, BuildMode::Development, files)
     }
 
@@ -1105,6 +1115,25 @@ path = "room.html"
         assert_eq!(state(&host, "jumps"), 0);
         assert_eq!(click(&mut host, true)?, None);
         assert_eq!(state(&host, "jumps"), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_scene_with_a_free_mouse_gets_the_click() -> Result<()> {
+        let data = tempfile::tempdir()?;
+        let scene = r#"{"version":1,"id":"room","script":"room.rhai","free_mouse":true}"#;
+        let mut host = pads_in(data.path(), "<div>Shop</div>", scene)?;
+        start(&mut host)?;
+        host.queue_pointer(Pointer {
+            id: MOUSE,
+            phase: PointerPhase::Down,
+            x: 200.,
+            y: 100.,
+        });
+        let now = host.next_tick();
+        advance(&mut host, now)?;
+        assert_eq!(host.take_capture(), None);
+        assert_eq!(state(&host, "pointers"), 1);
         Ok(())
     }
 
