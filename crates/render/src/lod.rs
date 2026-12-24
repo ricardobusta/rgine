@@ -98,7 +98,7 @@ impl Bounds {
     }
 }
 
-pub(super) fn screen_level(levels: &[(f32, usize)], height: f32, previous: usize) -> usize {
+pub(super) fn screen_level<T>(levels: &[(f32, T)], height: f32, previous: usize) -> usize {
     if !height.is_finite() {
         return 0;
     }

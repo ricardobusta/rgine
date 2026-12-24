@@ -337,6 +337,69 @@ greeting = "Ready"
         self.assertEqual(measure(0, 3.0), 2)
         self.assertEqual(measure(145, 3.0), 1)
 
+    def crowd_project(self):
+        """An actor with two frames in front of 500 figures that walk past the camera."""
+        self.copy_project("fixtures/lod")
+        path = self.root / "stage.json"
+        scene = json.loads(path.read_text())
+        scene["entities"] = [{"id": "actor", "position": [0, 0, -4], "movable": True,
+                              "components": {"asset": "detail", "frames": ["coarse"]}}]
+        scene["crowds"] = {"people": {
+            "count": 500, "speed": [1, 2], "stride": 1.5,
+            "members": [{"asset": "detail", "frames": ["coarse"]}],
+            "paths": [{"points": [[-5, 0, -30], [5, 0, -30], [5, 0, -40], [-5, 0, -40]], "width": 2}]}}
+        path.write_text(json.dumps(scene))
+        (self.root / "distances.json").write_text(json.dumps(
+            {"seed": 44, "steps": [{"expect": {"/tick": 1}}]}))
+        return path, scene
+
+    def test_m2_39_rejects_invalid_frames_and_crowds(self):
+        path, scene = self.crowd_project()
+        script = self.root / "stage.rhai"
+        for result, error in [
+            ("frames:#{actor:1}", None),
+            ("frames:#{actor:2}", "actor has no mesh frame 2"),
+            ("frames:#{other:0}", "other has no mesh frame 0"),
+            ("crowds:#{people:#{count:500, tick:9.5}}", None),
+            ("crowds:#{people:#{count:501}}", "unknown crowd people, or a count or tick out of range"),
+            ("crowds:#{others:#{count:1}}", "unknown crowd others"),
+        ]:
+            with self.subTest(result=result):
+                script.write_text("fn update(s,e) { #{state:s, " + result + "} }")
+                self.invoke("test", "--scenario", "distances", reject=error)
+        crowd = scene["crowds"]["people"]
+        for field, value, error in [
+            ("count", 0, "crowd count"),
+            ("speed", [2, 1], "crowd speed"),
+            ("paths", [{"points": [[0, 0, 0], [0, 1, 0]]}], "must differ on the ground"),
+            ("members", [{"asset": "missing"}], "missing must be a registered mesh"),
+        ]:
+            with self.subTest(field=field):
+                changed = {**scene, "crowds": {"people": {**crowd, field: value}}}
+                path.write_text(json.dumps(changed))
+                self.invoke("validate", reject=error)
+
+    def test_m2_39_crowds_share_draw_calls(self):
+        self.crowd_project()
+        for result, instances, draws, triangles in [
+            # Half of the figures show each frame of the walk.
+            ("frames:#{actor:0}", 501, 2, None),
+            ("frames:#{actor:0}, crowds:#{people:#{count:0}}", 1, 1, 2),
+            ("frames:#{actor:1}, crowds:#{people:#{count:0}}", 1, 1, 1),
+        ]:
+            with self.subTest(result=result):
+                (self.root / "stage.rhai").write_text(
+                    "fn update(s,e) { #{state:s, camera:[0.,0.,0.,0.,0.], " + result + "} }")
+                report = self.invoke("profile", "--scenario", "distances", "--warmup", "0",
+                                     "--frames", "3", "--render")
+                self.assertTrue(report["renderAvailable"], report["renderError"])
+                self.assertEqual(report["peakMeshInstances"], instances)
+                self.assertEqual(report["peakMeshDrawCalls"], draws)
+                if triangles:
+                    self.assertEqual(report["peakTriangles"], triangles)
+                else:
+                    self.assertAlmostEqual(report["peakTriangles"], 752, delta=40)
+
     def test_m3_2_rejects_invalid_lod(self):
         self.copy_project("fixtures/lod")
         path = self.root / "stage.json"

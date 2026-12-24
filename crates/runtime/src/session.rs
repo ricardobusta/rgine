@@ -191,6 +191,10 @@ pub struct Snapshot {
     pub sprites: Vec<[i32; 6]>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub poses: std::collections::BTreeMap<String, [f64; 4]>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub frames: BTreeMap<String, u32>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub crowds: BTreeMap<String, crate::CrowdControl>,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     inactive_entities: BTreeSet<String>,
     #[cfg(feature = "scene-inspector")]
@@ -371,6 +375,8 @@ impl Session {
             local_player: 0,
             sprites: Vec::new(),
             poses: Default::default(),
+            frames: BTreeMap::new(),
+            crowds: BTreeMap::new(),
             inactive_entities: BTreeSet::new(),
             #[cfg(feature = "scene-inspector")]
             inspector: Default::default(),
@@ -621,6 +627,8 @@ impl Session {
         frame.view_state = update.view_state;
         frame.sprites = update.sprites;
         frame.poses = update.poses;
+        frame.frames = update.frames;
+        frame.crowds = update.crowds;
         frame.camera = update.camera;
         frame.cameras = update.cameras;
         frame.highlight = update.highlight;
@@ -1089,6 +1097,8 @@ impl Session {
             }
             next.sprites = update.sprites;
             next.poses = update.poses;
+            next.frames = update.frames;
+            next.crowds = update.crowds;
             next.camera = update.camera;
             next.cameras = update.cameras;
             next.highlight = update.highlight;
@@ -1281,6 +1291,8 @@ fn activate(
     frame.view_state = change.view_state;
     frame.sprites = change.sprites;
     frame.poses = change.poses;
+    frame.frames = change.frames;
+    frame.crowds = change.crowds;
     frame.camera = change.camera;
     frame.cameras = change.cameras;
     frame.highlight = change.highlight;
@@ -1468,6 +1480,24 @@ fn dispatch(
             scene.entities.iter().any(|e| e.movable && &e.id == id)
                 && pose.iter().all(|&n| (n as f32).is_finite()),
             "{}: invalid pose for {id}",
+            scene.script
+        );
+    }
+    for (id, index) in &changes.frames {
+        let entity = scene.entities.iter().find(|e| &e.id == id);
+        ensure!(
+            entity.is_some_and(|e| *index as usize <= e.components.frames.len()),
+            "{}: {id} has no mesh frame {index}",
+            scene.script
+        );
+    }
+    for (id, control) in &changes.crowds {
+        ensure!(
+            scene.crowds.get(id).is_some_and(|crowd| {
+                crowd.shown(*control) <= crowd.count
+                    && control.tick.is_none_or(|tick| tick.abs() <= 1.0e12)
+            }),
+            "{}: crowds names an unknown crowd {id}, or a count or tick out of range",
             scene.script
         );
     }
@@ -1695,6 +1725,15 @@ impl Snapshot {
         #[cfg(feature = "scene-inspector")]
         let position = self.inspector_position(entity, position);
         (position, yaw)
+    }
+
+    /// How many figures of a crowd show, and at which tick of their walk.
+    pub fn crowd(&self, id: &str, crowd: &crate::Crowd) -> (u32, f64) {
+        let control = self.crowds.get(id).copied().unwrap_or_default();
+        (
+            crowd.shown(control),
+            control.tick.unwrap_or(self.tick as f64),
+        )
     }
 
     #[cfg(feature = "scene-inspector")]

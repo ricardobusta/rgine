@@ -324,6 +324,9 @@ pub struct Scene {
     pub entities: Vec<Entity>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub skeletons: BTreeMap<String, crate::Skeleton>,
+    /// Many figures walking along paths, by ID.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub crowds: BTreeMap<String, crate::Crowd>,
     #[serde(skip)]
     pub(crate) rigs: BTreeMap<String, crate::animation::Rig>,
 }
@@ -504,6 +507,9 @@ pub struct Components {
     pub color: Option<[u8; 3]>,
     pub solid: Option<bool>,
     pub asset: Option<String>,
+    /// Meshes a script can show instead of `asset`, numbered from 1.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frames: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lod: Vec<MeshLod>,
     #[serde(default)]
@@ -540,6 +546,77 @@ pub struct MeshLod {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screen_height: Option<f32>,
     pub asset: String,
+    /// Meshes that follow `asset` when the detailed mesh has frames. A shorter
+    /// list plays in the same time.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frames: Vec<String>,
+}
+
+/// Meshes one entity or crowd member can switch between.
+pub const MAX_MESH_FRAMES: usize = 64;
+
+/// Check the frames and LOD of a mesh. Returns every mesh it uses.
+fn check_meshes<'a>(
+    manifest: &Manifest,
+    asset: &'a String,
+    frames: &'a [String],
+    lod: &'a [MeshLod],
+) -> Result<Vec<&'a String>> {
+    ensure!(
+        lod.len() <= 4 && frames.len() < MAX_MESH_FRAMES,
+        "a mesh can have at most four LOD alternatives and {MAX_MESH_FRAMES} frames"
+    );
+    let registered = |id: &String| {
+        let asset = manifest.assets.get(id);
+        asset.is_some_and(|asset| asset.path.ends_with(".rgm"))
+    };
+    let mut seen = BTreeSet::from([asset]);
+    let mut meshes: Vec<_> = frames.iter().collect();
+    let screen = lod.first().is_some_and(|l| l.screen_height.is_some());
+    let mut previous = if screen { f32::INFINITY } else { 0. };
+    for level in lod {
+        ensure!(
+            level.screen_height.is_some() == screen && level.distance.is_some() != screen,
+            "use one LOD threshold per level and the same rule for every level"
+        );
+        if let Some(height) = level.screen_height {
+            ensure!(
+                (0.0001..=1.).contains(&height) && height < previous,
+                "LOD screen heights must decrease and be in [0.0001,1]"
+            );
+            previous = height;
+        } else if let Some(distance) = level.distance {
+            ensure!(
+                distance > previous && distance <= 1.0e6,
+                "LOD distances must increase and be in (0,1000000]"
+            );
+            previous = distance;
+        }
+        ensure!(
+            seen.insert(&level.asset) && registered(&level.asset),
+            "LOD asset {} must be a distinct registered mesh",
+            level.asset
+        );
+        ensure!(
+            level.frames.len() <= frames.len(),
+            "a LOD level cannot have more frames than the detailed mesh"
+        );
+        meshes.push(&level.asset);
+        meshes.extend(&level.frames);
+    }
+    meshes.push(asset);
+    for id in &meshes {
+        ensure!(registered(id), "{id} must be a registered mesh");
+    }
+    Ok(meshes)
+}
+
+fn require(required: &mut Vec<String>, meshes: Vec<&String>) {
+    for id in meshes {
+        if !required.contains(id) {
+            required.push(id.clone());
+        }
+    }
 }
 
 /// Scalar metallic-roughness model for solid surfaces.
@@ -552,6 +629,14 @@ pub struct Pbr {
     /// Optional height range derived from linear albedo luminance, in world units.
     #[serde(default)]
     pub relief: f32,
+}
+
+impl Pbr {
+    fn valid(self) -> bool {
+        [self.roughness, self.metallic, self.relief]
+            .iter()
+            .all(|value| (0.0..=1.0).contains(value))
+    }
 }
 
 /// Entities one tick can highlight.
@@ -878,6 +963,9 @@ fn resolve_entities(scene: &mut Scene, prefabs: &BTreeMap<String, Components>) -
             components.color = components.color.or(base.color);
             components.solid = components.solid.or(base.solid);
             components.asset = components.asset.clone().or_else(|| base.asset.clone());
+            if components.frames.is_empty() {
+                components.frames.clone_from(&base.frames);
+            }
             if components.lod.is_empty() {
                 components.lod.clone_from(&base.lod);
             }
@@ -1393,54 +1481,42 @@ impl Project {
             );
             resolve_entities(&mut scene, &prefabs).with_context(|| path.clone())?;
             for entity in &scene.entities {
-                let lod = &entity.components.lod;
-                if lod.is_empty() {
+                let Components {
+                    asset, frames, lod, ..
+                } = &entity.components;
+                if lod.is_empty() && frames.is_empty() {
                     continue;
                 }
                 ensure!(
-                    entity.movable && entity.skin.is_none() && lod.len() <= 4,
-                    "{path}: LOD for {} requires an unskinned movable mesh and at most four alternatives",
+                    entity.movable && entity.skin.is_none(),
+                    "{path}: {} requires an unskinned movable mesh for frames and LOD",
                     entity.id
                 );
-                let mut seen = BTreeSet::new();
-                seen.extend(entity.components.asset.iter().map(String::as_str));
-                let screen = lod[0].screen_height.is_some();
-                let mut previous = if screen { f32::INFINITY } else { 0. };
-                for level in lod {
+                let asset = asset
+                    .as_ref()
+                    .with_context(|| format!("{path}: {} needs an asset", entity.id))?;
+                let meshes = check_meshes(&manifest, asset, frames, lod)
+                    .with_context(|| format!("{path}: {}", entity.id))?;
+                require(&mut scene.required, meshes);
+            }
+            for (id, crowd) in &mut scene.crowds {
+                ensure!(valid_id(id), "{path}: invalid crowd ID {id:?}");
+                crowd
+                    .compile()
+                    .with_context(|| format!("{path}: crowd {id}"))?;
+                for member in &crowd.members {
                     ensure!(
-                        level.screen_height.is_some() == screen
-                            && level.distance.is_some() != screen,
-                        "{path}: use one LOD threshold per level and the same rule for every level of {}",
-                        entity.id
+                        member.lod.iter().all(|level| level.distance.is_some()),
+                        "{path}: crowd {id} supports LOD by distance only"
                     );
-                    if let Some(height) = level.screen_height {
-                        ensure!(
-                            (0.0001..=1.).contains(&height) && height < previous,
-                            "{path}: LOD screen heights for {} must decrease and be in [0.0001,1]",
-                            entity.id
-                        );
-                        previous = height;
-                    } else if let Some(distance) = level.distance {
-                        ensure!(
-                            distance > previous && distance <= 1.0e6,
-                            "{path}: LOD distances for {} must increase and be in (0,1000000]",
-                            entity.id
-                        );
-                        previous = distance;
-                    }
+                    let meshes =
+                        check_meshes(&manifest, &member.asset, &member.frames, &member.lod)
+                            .with_context(|| format!("{path}: crowd {id}"))?;
                     ensure!(
-                        seen.insert(&level.asset)
-                            && manifest
-                                .assets
-                                .get(&level.asset)
-                                .is_some_and(|asset| asset.path.ends_with(".rgm")),
-                        "{path}: LOD asset {} for {} must be a distinct registered mesh",
-                        level.asset,
-                        entity.id
+                        member.pbr.is_none_or(Pbr::valid),
+                        "{path}: crowd {id} has an invalid pbr surface"
                     );
-                    if !scene.required.contains(&level.asset) {
-                        scene.required.push(level.asset.clone());
-                    }
+                    require(&mut scene.required, meshes);
                 }
             }
             ensure!(
@@ -1547,9 +1623,7 @@ impl Project {
                         entity.id
                     );
                     ensure!(
-                        (0.0..=1.0).contains(&pbr.roughness)
-                            && (0.0..=1.0).contains(&pbr.metallic)
-                            && (0.0..=1.0).contains(&pbr.relief),
+                        pbr.valid(),
                         "{path}: {} PBR roughness, metallic and relief must be in [0,1]",
                         entity.id
                     );

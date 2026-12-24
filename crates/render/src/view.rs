@@ -32,7 +32,7 @@ pub(super) struct View {
     transforms: Vec<[f32; 5]>,
     next_transforms: Vec<[f32; 5]>,
     /// Entity, batch and transform of each active actor.
-    selected: Vec<(usize, usize, [f32; 5])>,
+    selected: Vec<(Option<usize>, usize, [f32; 5])>,
 }
 
 /// A camera in one frame.
@@ -143,9 +143,10 @@ impl View {
     }
 
     /// Start over with the actors of rebuilt scene geometry.
-    pub fn reset(&mut self, renderer: &Renderer) {
-        let actors = renderer.actor_plans.len();
-        self.levels = vec![0; actors];
+    /// `crowded` is the number of figures in the crowds of the scene.
+    pub fn reset(&mut self, renderer: &Renderer, crowded: usize) {
+        self.levels = vec![0; renderer.actor_plans.len()];
+        let actors = renderer.actor_plans.len() + crowded;
         self.instances = vec![0..0; renderer.actors.len()];
         self.selected = Vec::with_capacity(actors);
         self.transforms = vec![[0., 0., 0., 0., 1.]; actors + 1];
@@ -206,21 +207,32 @@ impl View {
             let position = Vec3::new(x, y, z);
             let level = if let Some(bounds) = &plan.screen_bounds {
                 let height = bounds.projected_height(view, projection_y, position, sin, cos);
-                *screen_level = lod::screen_level(&plan.alternatives, height, *screen_level);
+                *screen_level = lod::screen_level(&plan.meshes.alternatives, height, *screen_level);
                 *screen_level
-            } else if !plan.alternatives.is_empty() {
-                let distance_sq = position.distance_squared(eye);
-                plan.alternatives
-                    .partition_point(|(threshold, _)| distance_sq >= *threshold)
             } else {
-                0
+                plan.meshes.by_distance(position.distance_squared(eye))
             };
-            let batch = level
-                .checked_sub(1)
-                .map_or(plan.base_batch, |i| plan.alternatives[i].1);
+            let frame = game.frame.frames.get(&entity.id).map_or(0, |f| *f as usize);
+            let batch = plan.meshes.batch(level, frame);
             self.instances[batch].end += 1;
             self.selected
-                .push((plan.entity, batch, [x, y, z, sin, cos]));
+                .push((Some(plan.entity), batch, [x, y, z, sin, cos]));
+        }
+        for plan in &renderer.crowd_plans {
+            let crowd = &scene.crowds[&plan.id];
+            let (count, tick) = game.frame.crowd(&plan.id, crowd);
+            for index in 0..count {
+                let pose = crowd.pose(index, tick);
+                let meshes = &plan.members[pose.member];
+                let level = meshes.by_distance(Vec3::from(pose.position).distance_squared(eye));
+                let frames = meshes.base.len();
+                let frame = ((pose.cycle * frames as f32) as usize).min(frames - 1);
+                let batch = meshes.batch(level, frame);
+                let ([x, y, z], [east, south]) = (pose.position, pose.facing);
+                self.instances[batch].end += 1;
+                // Meshes face negative Z, and a yaw of 90 degrees faces positive X.
+                self.selected.push((None, batch, [x, y, z, east, -south]));
+            }
         }
         let mut offset = 1;
         for instances in &mut self.instances {
@@ -231,7 +243,7 @@ impl View {
         self.next_transforms.resize(offset as usize, [0.; 5]);
         for &(entity, batch, transform) in &self.selected {
             let range = &mut self.instances[batch];
-            if let Some(highlight) = &mut self.highlight {
+            if let (Some(highlight), Some(entity)) = (&mut self.highlight, entity) {
                 highlight.place_actor(renderer, game, entity, batch, range.end, transform);
             }
             self.next_transforms[range.end as usize] = transform;

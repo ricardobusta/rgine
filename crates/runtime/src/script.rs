@@ -70,6 +70,11 @@ pub struct Changes {
     pub emit_particles: Vec<crate::ParticleBurst>,
     #[serde(default)]
     pub poses: std::collections::BTreeMap<String, [f64; 4]>,
+    /// Mesh frames by entity ID. Entities left out show their `asset`.
+    #[serde(default)]
+    pub frames: std::collections::BTreeMap<String, u32>,
+    #[serde(default)]
+    pub crowds: std::collections::BTreeMap<String, crate::CrowdControl>,
     /// Clip selections by entity ID. Entities left out keep their clip.
     #[serde(default)]
     pub animations: std::collections::BTreeMap<String, crate::ClipPlay>,

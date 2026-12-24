@@ -75,7 +75,9 @@ pub use timings::{AdapterUnavailable, Offscreen};
 
 use anyhow::Result;
 use glam::{Mat4, Vec3};
-use rgine_runtime::{Image, Material, MaterialFilter, Project, Scene, Session};
+use rgine_runtime::{
+    Components, Image, Material, MaterialFilter, MeshLod, Project, Scene, Session,
+};
 use std::{cell::OnceCell, collections::HashMap};
 use wgpu::util::DeviceExt;
 
@@ -150,11 +152,67 @@ struct StaticPart {
     bounds: OnceCell<lod::Bounds>,
 }
 
+/// The batches one actor can use.
+struct ActorMeshes {
+    /// The detailed mesh and its other frames.
+    base: Vec<usize>,
+    /// Each LOD threshold with its frames.
+    alternatives: Vec<(f32, Vec<usize>)>,
+}
+
+impl ActorMeshes {
+    /// `batch` returns the batch of a mesh.
+    fn new(
+        asset: &str,
+        frames: &[String],
+        lod: &[MeshLod],
+        batch: &mut dyn FnMut(&str) -> usize,
+    ) -> Self {
+        let mut all = |asset: &str, frames: &[String]| {
+            let rest = frames.iter().map(String::as_str);
+            std::iter::once(asset)
+                .chain(rest)
+                .map(&mut *batch)
+                .collect()
+        };
+        Self {
+            base: all(asset, frames),
+            alternatives: lod
+                .iter()
+                .map(|level| {
+                    let threshold = level.screen_height.unwrap_or_else(|| {
+                        let distance = level.distance.expect("validated LOD distance");
+                        distance * distance
+                    });
+                    (threshold, all(&level.asset, &level.frames))
+                })
+                .collect(),
+        }
+    }
+
+    fn by_distance(&self, distance_sq: f32) -> usize {
+        self.alternatives
+            .partition_point(|(threshold, _)| distance_sq >= *threshold)
+    }
+
+    /// The batch of a frame. A level with fewer frames spreads them evenly.
+    fn batch(&self, level: usize, frame: usize) -> usize {
+        let frames = level
+            .checked_sub(1)
+            .map_or(&self.base, |index| &self.alternatives[index].1);
+        frames[frame * frames.len() / self.base.len()]
+    }
+}
+
 struct ActorPlan {
     entity: usize,
-    base_batch: usize,
-    alternatives: Vec<(f32, usize)>,
+    meshes: ActorMeshes,
     screen_bounds: Option<lod::Bounds>,
+}
+
+struct CrowdPlan {
+    id: String,
+    members: Vec<ActorMeshes>,
 }
 
 #[derive(Default)]
@@ -341,6 +399,7 @@ struct Renderer {
     outliner: Option<outline::Outliner>,
     actors: Vec<ActorBatch>,
     actor_plans: Vec<ActorPlan>,
+    crowd_plans: Vec<CrowdPlan>,
     skin_vertices: Vec<Vertex>,
     skin_upload_bytes: u64,
     mesh_draw_calls: u32,
@@ -494,6 +553,7 @@ impl Renderer {
             outliner: None,
             actors: Vec::new(),
             actor_plans: Vec::new(),
+            crowd_plans: Vec::new(),
             skin_vertices: Vec::new(),
             skin_upload_bytes: 0,
             mesh_draw_calls: 0,
@@ -703,11 +763,10 @@ impl Renderer {
         self.skin_vertices = Vec::new();
         let mut actor_lookup = HashMap::new();
         let mut lod_bounds = HashMap::new();
-        for (index, entity) in scene.entities.iter().enumerate().filter(|(_, e)| e.movable) {
-            let skin_entity = entity.skin.as_ref().map(|_| index);
-            let mut mesh_batch = |asset: &str| {
+        let mut mesh_batch =
+            |asset: &str, components: &Components, skin_entity: Option<usize>| {
                 let mesh = game.assets.mesh(asset).expect("resident scene mesh");
-                let material = surface(&entity.components, mesh.has_uv);
+                let material = surface(components, mesh.has_uv);
                 *actor_lookup
                     .entry((asset.to_owned(), material, skin_entity))
                     .or_insert_with(|| {
@@ -731,24 +790,20 @@ impl Renderer {
                         batch_index
                     })
             };
+        for (index, entity) in scene.entities.iter().enumerate().filter(|(_, e)| e.movable) {
+            let skin_entity = entity.skin.as_ref().map(|_| index);
             let base_asset = entity
                 .components
                 .asset
                 .as_deref()
                 .expect("validated mesh ID");
-            let base_batch = mesh_batch(base_asset);
-            let alternatives = entity
-                .components
-                .lod
-                .iter()
-                .map(|level| {
-                    let threshold = level.screen_height.unwrap_or_else(|| {
-                        let distance = level.distance.expect("validated LOD distance");
-                        distance * distance
-                    });
-                    (threshold, mesh_batch(&level.asset))
-                })
-                .collect();
+            let components = &entity.components;
+            let meshes = ActorMeshes::new(
+                base_asset,
+                &components.frames,
+                &components.lod,
+                &mut |asset| mesh_batch(asset, components, skin_entity),
+            );
             let screen_bounds = entity
                 .components
                 .lod
@@ -761,11 +816,28 @@ impl Renderer {
                 });
             self.actor_plans.push(ActorPlan {
                 entity: index,
-                base_batch,
-                alternatives,
+                meshes,
                 screen_bounds,
             });
         }
+        self.crowd_plans = scene
+            .crowds
+            .iter()
+            .map(|(id, crowd)| {
+                let members = crowd.members.iter().map(|member| {
+                    let components = Components {
+                        pbr: member.pbr,
+                        ..Default::default()
+                    };
+                    let batch = &mut |asset: &str| mesh_batch(asset, &components, None);
+                    ActorMeshes::new(&member.asset, &member.frames, &member.lod, batch)
+                });
+                CrowdPlan {
+                    id: id.clone(),
+                    members: members.collect(),
+                }
+            })
+            .collect();
         self.vertices = None;
         self.water_vertices = None;
         self.water_count = water_vertices.len() as u32;
@@ -801,9 +873,14 @@ impl Renderer {
             }
             self.compositor = None;
         }
+        let crowded = scene
+            .crowds
+            .values()
+            .map(|crowd| crowd.count as usize)
+            .sum();
         let mut views = std::mem::take(&mut self.views);
         for view in &mut views {
-            view.reset(self);
+            view.reset(self, crowded);
         }
         self.views = views;
         self.scene = scene.id.clone();

@@ -6,6 +6,7 @@ mod audio;
 mod audio_cue;
 mod build_profile;
 mod controls;
+mod crowd;
 mod display;
 mod failure;
 mod foot_ik;
@@ -54,6 +55,7 @@ pub use audio::*;
 pub use audio_cue::{AudioCue, SoundPlayback};
 pub use build_profile::{BuildMode, BuildOptions, BuildProfile, ExportTarget};
 pub use controls::{ActionSource, AxisValue, PlayerInput, PlayerStatus};
+pub use crowd::{Crowd, CrowdControl, CrowdMember, CrowdPath, CrowdPose, MAX_CROWD};
 pub use display::*;
 pub use failure::{
     BuildIdentity, Defect, FailureReport, PanicRecord, Pool, error_code, install_panic_hook,

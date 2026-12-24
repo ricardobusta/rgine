@@ -358,7 +358,7 @@ A scene script can define `view(state, view, event)` beside `update(state, event
 | --- | --- | --- |
 | Holds | The match, equal for every player | What one screen shows and plays |
 | Reads | `state`, controls, scene data, seed, tick, saves, physics and services | The new `state`, and its own `view` map from the last tick. The event adds `viewport`, `calendar`, `target`, `locale`, `local_player`, `input.pointers` and `input.touch` |
-| Returns | `state`, `poses`, `animations`, `active`, `tiles`, `physics`, `scene`, `checkpoint`, asset leases and services | `view`, `camera`, `highlight`, `sprites`, `tilemap_offset`, `emit_particles`, `present`, `sound` and `spatial_sound` |
+| Returns | `state`, `poses`, `frames`, `crowds`, `animations`, `active`, `tiles`, `physics`, `scene`, `checkpoint`, asset leases and services | `view`, `camera`, `highlight`, `sprites`, `tilemap_offset`, `emit_particles`, `present`, `sound` and `spatial_sound` |
 
 - `update` runs first. An attempt to read a screen value there, or to return a camera or sound from it, is a script error.
 - `view` receives a copy of the state. Changing the copy has no effect, and returning `state` is an error. To play a sound when the score changes, keep the last shown score in the `view` map and compare.
@@ -1668,6 +1668,47 @@ Mesh switching leaves collision, scripts and target IDs unchanged. This
 selection uses the main camera and switches discretely. Projected-error
 selection, per-quality thresholds, transition blending, skinned alternatives
 and on-demand residency remain open.
+
+### Mesh frames
+
+A movable mesh can switch between whole meshes, for example the poses of a walk
+cycle. List the others in `components.frames`. A script picks one per tick with
+its number. 0 is `asset`, and so is an entity left out.
+
+```rhai
+#{state: s, frames: #{hero: s.walk / 6 % 8}}
+```
+
+Every frame is an RGM asset of the scene. Entities that show the same frame share
+one draw call, so many small figures cost less than skinned ones. Memory grows
+with the number of frames. An entity can have 64 meshes in total. A LOD level can
+have its own `frames`. A shorter list plays in the same time as the detailed one.
+There is no blending between frames, and skinned meshes cannot use them.
+
+### Crowds
+
+A crowd draws up to 8,192 figures that walk along closed paths. The engine places
+them, so the script does no work per figure.
+
+```json
+"crowds": {"people": {
+  "count": 600, "speed": [1.0, 1.7], "stride": 1.4,
+  "members": [{"asset": "walker-0", "frames": ["walker-1", "walker-2"],
+               "lod": [{"distance": 30, "asset": "walker-far"}]}],
+  "paths": [{"points": [[-20,0,6],[20,0,6],[20,0,9],[-20,0,9]], "width": 1.5}]
+}}
+```
+
+Each pose depends only on the figure's number and the clock. A crowd has no state
+to save, and replays repeat it exactly. `width` spreads the figures around the
+line, and longer paths carry more of them. The members are shared out evenly.
+`stride` is the distance walked in one cycle of the frames.
+
+Return `crowds: #{people: #{count: 200, tick: s.clock}}` to show fewer figures or
+to run their clock from the script, for example to pause them. `count` cannot
+exceed the scene's. Figures have no ID, collision or picking, and do not avoid
+each other. They cast shadows and appear in every camera that shows the world.
+They are not culled, so give distant figures a coarse mesh.
 
 ### Skeletal animation
 

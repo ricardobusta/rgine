@@ -1,5 +1,5 @@
 //! Memory limits of a target and what a scene needs from the GPU and mixer.
-use crate::{CookTarget, MAX_MATERIAL_PARAMS, Manifest, Project, Residency, Scene};
+use crate::{CookTarget, MAX_MATERIAL_PARAMS, Manifest, MeshLod, Pbr, Project, Residency, Scene};
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -122,6 +122,13 @@ pub fn scene_gpu_bytes(scene: &Scene, assets: &Residency) -> u64 {
     let mut movable = 0;
     // Movable entities with one mesh and surface share its vertices.
     let mut shared = BTreeSet::new();
+    let surface = |pbr: Option<Pbr>| {
+        pbr.map(|pbr| [pbr.roughness, pbr.metallic, pbr.relief].map(f32::to_bits))
+    };
+    let levels = |lod: &[MeshLod]| -> Vec<_> {
+        let meshes = lod.iter().flat_map(|l| l.frames.iter().chain([&l.asset]));
+        meshes.cloned().collect()
+    };
     for (index, entity) in scene.entities.iter().enumerate() {
         let parts = &entity.components;
         if parts.custom_material.is_some() {
@@ -136,14 +143,28 @@ pub fn scene_gpu_bytes(scene: &Scene, assets: &Residency) -> u64 {
             continue;
         }
         movable += 1;
-        let surface = parts
-            .pbr
-            .map(|pbr| [pbr.roughness, pbr.metallic, pbr.relief].map(f32::to_bits));
-        let meshes = parts.asset.iter().chain(parts.lod.iter().map(|l| &l.asset));
+        let levels = levels(&parts.lod);
+        let meshes = parts.asset.iter().chain(&parts.frames).chain(&levels);
         for id in meshes {
             let skin = entity.skin.as_ref().map(|_| index);
-            if shared.insert((id, parts.material as u8, surface, skin)) {
+            if shared.insert((id.clone(), parts.material as u8, surface(parts.pbr), skin)) {
                 geometry += vertices(id);
+            }
+        }
+    }
+    for crowd in scene.crowds.values() {
+        movable += u64::from(crowd.count);
+        for member in &crowd.members {
+            let levels = levels(&member.lod);
+            for id in [&member.asset]
+                .into_iter()
+                .chain(&member.frames)
+                .chain(&levels)
+            {
+                let plain = crate::Material::default() as u8;
+                if shared.insert((id.clone(), plain, surface(member.pbr), None)) {
+                    geometry += vertices(id);
+                }
             }
         }
     }
