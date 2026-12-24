@@ -769,6 +769,16 @@ The full web lane passed gallery parity, orchard, arcade, streaming, and live
 preview, then stopped in `tools/test-errors.mjs`: its old graphics-error text
 did not match the camera size-limit diagnostic.
 
+On 2026-12-24 at `e417c46`, the full web lane passed in 378 seconds on macOS
+27.2.1 with Chrome 159, including the WebGPU and WebGL2 view probe. All four
+ignored `view::` GPU tests passed on the Apple M3 Max Metal adapter. The Two
+Views replay and pixel-only shader package acceptance case passed. The
+`native-macos` acceptance lane also passed all seven cases after
+`tools/build-macos` rebuilt the player for the current project schema; a first
+run against a stale player had rejected the new memory budget field. The
+native Pocket Arcade HUD layout gap remains under M2.1. Windows and mobile
+view runs remain open.
+
 Chrome WebGPU opened Pocket Arcade from gallery key 7 and Two Views from key 8.
 The macOS player opened both scenes from temporary direct-entry copies because
 macOS denied synthetic keystrokes from the test process. Offscreen Metal and
