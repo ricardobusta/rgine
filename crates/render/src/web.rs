@@ -368,10 +368,16 @@ impl Player {
         )
     }
 
-    /// Whether the active canvas HUD has a button that captures the mouse.
-    /// Such a screen starts with the cursor free.
+    /// Whether the active canvas HUD shows an element that needs the cursor.
+    pub fn hud_frees_mouse(&self) -> bool {
+        let shown = |hud: &HudDocument| hud.frees_mouse(self.game.frame.hud_values());
+        self.canvas_ui && self.hud.as_ref().is_some_and(shown)
+    }
+
+    /// Whether the active canvas HUD shows a button that captures the mouse.
     pub fn hud_captures(&self) -> bool {
-        self.canvas_ui && self.hud.as_ref().is_some_and(HudDocument::captures)
+        let shown = |hud: &HudDocument| hud.captures(self.game.frame.hud_values());
+        self.canvas_ui && self.hud.as_ref().is_some_and(shown)
     }
 
     /// Start a fresh window, dropping any outstanding reads from the prior scene.

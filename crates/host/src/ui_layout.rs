@@ -83,6 +83,8 @@ pub struct HudNode {
     pub binding: Option<String>,
     pub message: Option<String>,
     pub visible: Option<String>,
+    /// Needs the cursor while it is visible.
+    pub release: bool,
     /// Shows the input that a player would use for a control now.
     pub prompt: Option<(u8, String)>,
     pub text: Option<String>,
@@ -107,6 +109,7 @@ impl HudNode {
             binding: None,
             message: None,
             visible: None,
+            release: false,
             prompt: None,
             text: None,
             image: None,

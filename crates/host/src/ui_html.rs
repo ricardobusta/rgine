@@ -4,7 +4,7 @@
 
 use crate::ui_layout::{
     HudLayout, HudNode, HudStyle, Length, Reference, Shadow, layout_hud_localized,
-    layout_hud_scaled,
+    layout_hud_scaled, state_truthy,
 };
 use anyhow::{Context, Result, ensure};
 use rgine_runtime::{
@@ -75,6 +75,18 @@ pub struct HudDocument {
     /// Set for documents that need more than positioned boxes.
     #[cfg(not(target_arch = "wasm32"))]
     flow: Option<crate::ui_flow::Flow>,
+}
+
+fn any_visible(
+    nodes: &[HudNode],
+    state: HudValues<'_>,
+    wanted: &dyn Fn(&HudNode) -> bool,
+) -> bool {
+    nodes.iter().any(|node| {
+        let shown = |key: &String| state_truthy(state.get(key));
+        node.visible.as_ref().is_none_or(shown)
+            && (wanted(node) || any_visible(&node.children, state, wanted))
+    })
 }
 
 impl HudDocument {
@@ -148,12 +160,17 @@ impl HudDocument {
         images
     }
 
-    /// Whether any button captures the mouse.
-    pub fn captures(&self) -> bool {
-        fn any(nodes: &[HudNode]) -> bool {
-            nodes.iter().any(|node| node.capture || any(&node.children))
-        }
-        any(&self.nodes)
+    /// Whether a visible button captures the mouse. A press on the scene then
+    /// waits for that button.
+    pub fn captures<'a>(&self, state: impl Into<HudValues<'a>>) -> bool {
+        any_visible(&self.nodes, state.into(), &|node| node.capture)
+    }
+
+    /// Whether a visible element needs the cursor.
+    pub fn frees_mouse<'a>(&self, state: impl Into<HudValues<'a>>) -> bool {
+        any_visible(&self.nodes, state.into(), &|node| {
+            node.capture || node.release
+        })
     }
 
     /// Resolve the compiled box styles into physical HUD rectangles.
@@ -1230,6 +1247,7 @@ fn layout_nodes(markup: &[HudMarkupNode], rules: &[CssRule]) -> Vec<HudNode> {
                 let mut node = HudNode::new(&id, computed_style(element, rules).0);
                 node.action = element.attributes.get("data-action").cloned();
                 node.capture = element.attributes.contains_key("data-capture");
+                node.release = element.attributes.contains_key("data-release");
                 node.press = element
                     .attributes
                     .get("data-button")
@@ -1380,7 +1398,7 @@ mod tests {
     fn images_fonts_runs_and_references_reach_the_layout() {
         let source = br#"<style>.words{position:absolute;left:10px;top:20px;width:100px;height:30px;font-family:"title";font-size:15px;text-shadow:-1px 1px 0 #000;white-space:normal;--text-end-color:#0f0}.icon{position:absolute;left:0;top:0;width:9px;height:9px;image-rendering:pixelated}</style><div data-reference='400x200' style='position:absolute;inset:0' data-opacity='shown'><p class='words' data-bind='tip'></p><div class='icon' data-image='cross' data-shift='at'></div></div><button data-reference='x100' data-capture data-action='go' style='position:absolute;left:0;top:0;width:10px;height:10px'></button>"#;
         let document = HudDocument::parse(source, &["go".to_owned()]).unwrap();
-        assert!(document.canvas_ready() && document.captures());
+        assert!(document.canvas_ready() && document.captures(&json!({})));
         assert!(
             document
                 .state_keys()

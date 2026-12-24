@@ -55,6 +55,8 @@ pub struct NativeHost {
     touch: bool,
     dropped_pointers: bool,
     capture: Option<bool>,
+    /// Whether the HUD showed an element that needs the cursor.
+    frees_mouse: bool,
     active: bool,
     // The change the game has not seen yet. Opposite changes cancel out.
     lifecycle: Option<Lifecycle>,
@@ -90,6 +92,7 @@ impl NativeHost {
             touch: false,
             dropped_pointers: false,
             capture: None,
+            frees_mouse: false,
             active: true,
             lifecycle: None,
         }
@@ -243,10 +246,12 @@ impl NativeHost {
     /// browser. A menu with a capture button waits for that button.
     fn looks_on(&self, pointer: Pointer) -> bool {
         matches!(pointer.phase, PointerPhase::Down)
-            && !self.hud.as_ref().is_some_and(HudDocument::captures)
             && self.session().is_some_and(|game| {
+                let values = game.hud_values();
+                let hud = self.hud.as_ref();
                 let actions = &game.project.manifest.actions;
-                actions.iter().any(|action| action == "interact")
+                !hud.is_some_and(|hud| hud.captures(values))
+                    && actions.iter().any(|action| action == "interact")
             })
     }
 
@@ -289,11 +294,15 @@ impl NativeHost {
                 .map(|bytes| HudDocument::parse(bytes, &game.project.manifest.actions))
                 .transpose()?;
             self.hud_scene = Some(game.frame.scene.clone());
-            // A menu that captures from a button needs the cursor back.
-            if self.hud.as_ref().is_some_and(HudDocument::captures) {
-                self.capture = Some(false);
-            }
+            self.frees_mouse = false;
         }
+        // A menu needs the cursor back when it appears.
+        let hud = self.hud.as_ref();
+        let frees = hud.is_some_and(|hud| hud.frees_mouse(game.hud_values()));
+        if frees && !self.frees_mouse {
+            self.capture = Some(false);
+        }
+        self.frees_mouse = frees;
         if !self.controls.is_ready()
             && let Err(error) = self.controls.open(&game.project, &*self.storage)?
         {
@@ -617,9 +626,10 @@ room = "room.json"
     fn a_capture_button_and_then_a_scene_click_ask_for_the_mouse() -> Result<()> {
         let mut files = room(
             r#"fn update(state, event) {
-    if "start" in event.input.actions { return #{state:#{}, scene:"play"}; }
-    if "menu" in event.input.actions { return #{state:#{}, scene:"room"}; }
-    #{state:#{}}
+    if "start" in event.input.actions { return #{state:#{paused:false}, scene:"play"}; }
+    if "menu" in event.input.actions { return #{state:#{paused:false}, scene:"room"}; }
+    if "pause" in event.input.actions { state.paused = state.paused != true; }
+    #{state:state}
 }"#,
         );
         files.insert(
@@ -628,12 +638,14 @@ room = "room.json"
 name = "Capture"
 description = "Mouse capture"
 entry = "room"
-actions = ["start", "menu", "interact"]
+actions = ["start", "menu", "pause", "interact"]
 [scenes]
 room = "room.json"
 play = "play.json"
 [assets.ui-room]
 path = "room.html"
+[assets.ui-play]
+path = "play.html"
 "#,
         );
         files.insert(
@@ -647,6 +659,10 @@ path = "room.html"
         files.insert(
             "play.json",
             r#"{"version":1,"id":"play","script":"room.rhai"}"#,
+        );
+        files.insert(
+            "play.html",
+            "<section data-visible='paused' style='position:absolute;left:0;top:0;width:90px;height:90px'><button data-action='pause' data-capture style='position:absolute;left:0;top:0;width:50px;height:50px'></button></section>",
         );
         let data = tempfile::tempdir()?;
         let mut host = host_from(data.path(), BuildMode::Development, files)?;
@@ -678,6 +694,11 @@ path = "room.html"
         assert_eq!(asked(MOUSE, 10., None)?, Some(true));
         assert_eq!(asked(MOUSE, 200., None)?, Some(true));
         assert_eq!(asked(MOUSE + 1, 200., None)?, None);
+        // A pause panel does the same while it is visible.
+        assert_eq!(asked(MOUSE + 1, 200., Some("pause"))?, Some(false));
+        assert_eq!(asked(MOUSE, 200., None)?, None);
+        assert_eq!(asked(MOUSE, 10., None)?, Some(true));
+        assert_eq!(asked(MOUSE, 200., None)?, Some(true));
         assert_eq!(asked(MOUSE + 1, 200., Some("menu"))?, Some(false));
         assert_eq!(asked(MOUSE + 1, 10., None)?, None);
         Ok(())

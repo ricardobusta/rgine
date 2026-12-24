@@ -683,6 +683,8 @@ async function start() {
             if (phase === "down") {
                 activateAudio();
                 if ((aim || project.actions.includes("interact")) && document.pointerLockElement !== canvas && event.pointerType === "mouse") {
+                    // A menu with a capture button waits for that button.
+                    if (showsAny("[data-capture]") || game.hud_captures()) return;
                     canvas.requestPointerLock?.()?.catch(error => console.warn(error));
                     return;
                 }
@@ -734,6 +736,9 @@ async function start() {
         }
     }
 
+    let freesMouse = false;
+    const showsAny = selector => [...hud.querySelectorAll(selector)].some(element => !element.closest("[hidden]"));
+
     function show(frame) {
         pendingReward = frame.services?.rewardedAds;
         pendingReview = frame.services?.reviewPrompts;
@@ -761,15 +766,17 @@ async function start() {
             }
             showImages();
             localizeHud(hud, project.localization, selectedLocale);
-            if ((hud.querySelector("[data-capture],[data-release]") || game.hud_captures()) && document.pointerLockElement === canvas) {
-                document.exitPointerLock();
-            }
+            freesMouse = false;
         }
         // A key of the view state comes first, as in the native players.
         const hudValue = key => frame.viewState && key in frame.viewState ? frame.viewState[key] : frame.state[key];
         for (const element of hud.querySelectorAll("[data-visible]")) {
             element.hidden = !hudValue(element.dataset.visible);
         }
+        // A menu needs the cursor back when it appears.
+        const frees = showsAny("[data-capture],[data-release]") || game.hud_frees_mouse();
+        if (frees && !freesMouse && document.pointerLockElement === canvas) document.exitPointerLock();
+        freesMouse = frees;
         if (document.pointerLockElement === canvas && !project.actions.includes("interact") &&
             !hud.querySelector("[data-look]:not([hidden])")?.getClientRects().length) document.exitPointerLock();
         for (const element of hud.querySelectorAll("[data-bind]")) {
