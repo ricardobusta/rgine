@@ -340,6 +340,19 @@ harden = true
         self.write()
         self.invoke("validate", reject="options for an unselected target")
 
+        # Every target except Android can compact scripts. Only web can encrypt.
+        native = original.replace('["web-static", "itch-html5-zip"]', '["macos"]')
+        self.manifest = native.replace("options.itch-html5-zip", "options.macos")
+        self.write()
+        self.invoke("validate")
+        self.manifest = self.manifest.replace("harden = true", "encrypt_assets = true")
+        self.write()
+        self.invoke("validate", reject="asset encryption requires a web target")
+        self.manifest = native.replace("options.itch-html5-zip", "options.android").replace(
+            '["macos"]', '["android"]')
+        self.write()
+        self.invoke("validate", reject="cannot compact scripts for Android")
+
     def test_m2_11_compact_zip_replay(self):
         self.copy_project("fixtures/contracts")
         script = self.root / "board.rhai"

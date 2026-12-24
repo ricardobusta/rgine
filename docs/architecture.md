@@ -96,7 +96,8 @@ Targets currently include `web-static`, `itch-html5-zip`, `macos`, `linux`
 and `windows`; an iOS Simulator development target is also available on Mac.
 `harden` compacts scripts for web, native desktop and iOS Simulator targets;
 native desktop release builds compact them by default. `encrypt_assets`
-applies only to web targets. Android script hardening remains unsupported.
+applies only to web targets. Android script hardening remains unsupported, and
+validation rejects a profile that asks for it.
 Texture and audio settings come from the project's platform cook table.
 Using `mode = "release"` requires the project's exact clean engine pin and
 matching runtime receipts. Packaged indexes record `buildProfileName` and
@@ -1174,7 +1175,11 @@ hashes before publication. The option applies to static web folders, itch.io
 ZIPs and native desktop packages in development and release builds, plus iOS
 Simulator development packages. Native desktop release builds enable it by
 default; native development builds keep scripts readable unless explicitly
-hardened. The artifact manifest and result report
+hardened. A native desktop release has no option to keep scripts readable; use a
+development build for that. Android and iOS have no release export yet, and an
+Android package contains the authored scripts. Compaction covers Rhai only:
+game WGSL shaders and HUD documents ship as authored on every target.
+The artifact manifest and result report
 original and packaged script bytes. Native player builds strip public symbols
 from the package while keeping a matching debug image outside it. Release
 archives retain the original scripts and line maps for `rgine explain-error`.

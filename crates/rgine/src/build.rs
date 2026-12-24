@@ -79,6 +79,11 @@ impl<'a> Selection<'a> {
             .collect())
     }
 
+    /// Native desktop releases always ship compact scripts. Other builds ask for it.
+    fn compacts_scripts(&self) -> bool {
+        self.options.harden || (self.mode == BuildMode::Release && desktop(self.target).is_some())
+    }
+
     pub fn suffix(&self) -> &'static str {
         match self.target {
             ExportTarget::ItchHtml5Zip => ".zip",
@@ -140,12 +145,11 @@ impl<'a> Selection<'a> {
         if self.symbols.is_none() {
             workspace.ignore_symbols(project)?;
         }
-        let compacted = self.options.harden || (release && desktop(self.target).is_some());
         let symbols = crate::symbols::write(
             project,
             &folder,
             &report,
-            compacted,
+            self.compacts_scripts(),
             file.is_file().then_some(file.as_path()),
         )?;
         report["symbols"] = json!(symbols);
@@ -218,7 +222,7 @@ impl<'a> Selection<'a> {
                 host: host_override.unwrap_or(&target.host(engine)),
                 output,
                 development,
-                harden: self.options.harden || !development,
+                harden: self.compacts_scripts(),
                 profile_name: self.name,
             }
             .run(workspace, project, engine, progress);
@@ -304,4 +308,40 @@ pub fn run_profile(
     );
     fs::rename(staging.path(), &output)?;
     Ok(json!({"profile":name, "revision":project.revision, "path":output, "artifacts":artifacts}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_releases_compact_scripts_by_default() {
+        let compacts = |target, mode, harden| {
+            Selection {
+                name: None,
+                target,
+                mode,
+                options: BuildOptions {
+                    harden,
+                    ..Default::default()
+                },
+                symbols: None,
+            }
+            .compacts_scripts()
+        };
+        for target in [
+            ExportTarget::Macos,
+            ExportTarget::Linux,
+            ExportTarget::Windows,
+        ] {
+            assert!(compacts(target, BuildMode::Release, false));
+            assert!(!compacts(target, BuildMode::Development, false));
+            assert!(compacts(target, BuildMode::Development, true));
+        }
+        assert!(!compacts(
+            ExportTarget::WebStatic,
+            BuildMode::Release,
+            false
+        ));
+    }
 }

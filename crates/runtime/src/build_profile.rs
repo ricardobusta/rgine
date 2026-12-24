@@ -73,8 +73,12 @@ impl BuildProfile {
                 "build profile {name} has options for an unselected target {target:?}"
             );
             ensure!(
-                target.is_web() || !(options.harden || options.encrypt_assets),
-                "build profile {name} hardening options require a web target"
+                target.is_web() || !options.encrypt_assets,
+                "build profile {name} asset encryption requires a web target"
+            );
+            ensure!(
+                *target != ExportTarget::Android || !options.harden,
+                "build profile {name} cannot compact scripts for Android yet"
             );
             ensure!(
                 !options.inspector || (target.is_web() && self.mode == BuildMode::Development),
