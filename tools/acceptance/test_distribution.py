@@ -696,6 +696,8 @@ greeting = "Pret"
                 self.assertEqual(sum(path.stat().st_size for path in files), actual)
                 exact = export(actual, f"{target}-exact")
                 self.assertEqual((exact["uncompressedBytes"], exact["maxUncompressedBytes"]), (actual, actual))
+                if target == "macos":
+                    self.assertEqual(exact["signature"], "adhoc" if sys.platform == "darwin" else None)
                 export(actual - 1, f"{target}-over", reject=f"package needs {actual} bytes, limit is {actual - 1}")
                 self.assertFalse((self.root / f".rgine/builds/{target}-over").exists())
 

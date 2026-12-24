@@ -205,9 +205,10 @@ impl DesktopBuild<'_> {
         }
         export::seal_identity(&mut index, &program)?;
         fs::write(resources.join("project.json"), serde_json::to_vec(&index)?)?;
-        if target == DesktopTarget::Macos {
-            sign_macos_bundle(&resources)?;
-        }
+        // Only macOS has codesign. Another host reports the bundle as unsigned.
+        let signature = (target == DesktopTarget::Macos && cfg!(target_os = "macos"))
+            .then(|| sign_macos_bundle(&resources).map(|()| "adhoc"))
+            .transpose()?;
         let entries = export::list_files(staging.path())?;
         let size = export::package_size(&entries)?;
         let limit = project
@@ -236,6 +237,9 @@ impl DesktopBuild<'_> {
         "buildId":index["buildId"],
         "entrypoint":entry,"buildProfile":profile,"packageFiles":entries.len(),
         "uncompressedBytes":size,"engine":engine,"cook":bundle.report});
+        if target == DesktopTarget::Macos {
+            report["signature"] = json!(signature);
+        }
         if let Some((_, minimum)) = ios {
             report["platform"] = json!("ios-simulator");
             report["minimumOsVersion"] = json!(minimum);

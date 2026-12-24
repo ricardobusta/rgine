@@ -556,7 +556,9 @@ Set `max_uncompressed_bytes` under the desktop target budget to cap the
 staged package size. Release export requires a clean pinned checkout and a matching player
 receipt. The macOS exporter signs the complete staged `.app` locally with an
 ad hoc signature after writing its resources, then verifies the seal before
-publishing. It uses no certificate or account. Developer ID signing,
+publishing. It uses no certificate or account. The export report
+states `signature` as `adhoc`, or null when the export ran on a host without
+`codesign` and the bundle is unsigned. Developer ID signing,
 notarization, and an OS and architecture
 support matrix are separate release gates.
 
