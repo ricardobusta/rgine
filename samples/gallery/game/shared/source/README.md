@@ -13,6 +13,7 @@ blender -b samples/gallery/game/target-run/source/target-run.blend --python-exit
 | `target-run/` | 75 | 50,094 and 14,328 | `range-atlas.png` |
 | `lantern-isles/` | 50 | 25,184 and 3,600 | `isles-atlas.png` |
 | `rush-hour/` | 116 | 34,424 and 2,304 | `city-atlas.png` |
+| `sunwake/` | 13 | 5,346 and 1,932 | none, vertex color only |
 
 No scene in `game.toml` uses these models yet, so gallery builds leave them out.
 
@@ -34,6 +35,8 @@ The atlas uses the first four, foliage, red, blue and skin, and leaves out the p
 - Building bodies are 24 units wide. Roof trim reaches 24.5 to 24.78 units.
 - Cars and the bus extend about 0.064 units past their 4 and 10 unit lengths.
 - The lanterns are about 1.43 units tall.
+- The bright studs on `artifact-ring` and `artifact-whole` are no wider than the ring,
+  so they barely show.
 
 Every animation frame was measured against its triangle limit. A visual check of every
 frame is still to be done.
