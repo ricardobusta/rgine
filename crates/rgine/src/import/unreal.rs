@@ -25,6 +25,8 @@ struct Asset {
     version: String,
     #[serde(rename = "minVersion")]
     min_version: Option<String>,
+    #[serde(flatten)]
+    remaining: BTreeMap<String, Value>,
 }
 
 #[derive(Deserialize)]
@@ -148,12 +150,32 @@ pub fn read(bytes: &[u8], binary: bool, sidecar: Option<&[u8]>) -> Result<Mappin
             "Review extension-dependent transforms and content in the source export.",
         ));
     }
+    record_fields(&mut findings, "asset", export.asset.remaining.keys());
     record_fields(&mut findings, "document", export.remaining.keys());
     record_fields(
         &mut findings,
         &format!("scene {scene_index}"),
         scene.remaining.keys().filter(|key| *key != "name"),
     );
+    if let Some(name) = scene.remaining.get("name") {
+        findings.push(Finding::unsupported(
+            format!("scene {scene_index}"),
+            format!("scene name {name}"),
+            "Name the imported scene explicitly if this name matters.",
+        ));
+    }
+    for (index, node) in export.nodes.iter().enumerate() {
+        if !seen.contains(&index) {
+            findings.push(Finding::unsupported(
+                format!("node:{index}"),
+                format!(
+                    "Unselected glTF node {}",
+                    node.name.as_deref().unwrap_or("<unnamed>")
+                ),
+                "Export or select the containing scene to import this node.",
+            ));
+        }
+    }
 
     let mut keys = BTreeMap::new();
     let mut unique_keys = BTreeSet::new();

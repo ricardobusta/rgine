@@ -146,6 +146,38 @@ position = Vector3(2, 4, 6)
         self.assertEqual(refreshed["sourceIds"], result["sourceIds"])
         self.assertEqual(json.loads(path.read_text())["entities"][1]["position"], [15, -3, 0])
 
+    def test_m2_4_reports_unmapped_source_fields(self):
+        self.write()
+        godot = self.root / "inventory.tscn"
+        godot.write_text('''[gd_scene format=3 load_steps=2]
+[ext_resource type="Texture2D" path="res://icon.png" id="1"]
+metadata = "source-only"
+[node name="Root" type="Node2D"]
+''')
+        unity = self.root / "inventory.prefab"
+        unity.write_text(UNITY.replace("  m_Name: Anchor", "  m_Name: Anchor\n  m_TagString: Player")
+                         .replace("  m_Father: {fileID: 0}",
+                                  "  m_Father: {fileID: 0}\n  m_LocalEulerAnglesHint: {x: 0, y: 30, z: 0}"))
+        unreal = self.root / "inventory.gltf"
+        export = json.loads(GLTF)
+        export["asset"]["generator"] = "fixture"
+        export["scenes"][0]["name"] = "First"
+        export["nodes"].append({"name": "Unselected"})
+        unreal.write_text(json.dumps(export))
+        for adapter, source, expected in (
+            ("godot", godot, ("load_steps", "metadata")),
+            ("unity", unity, ("m_TagString", "m_LocalEulerAnglesHint")),
+            ("unreal", unreal, ("generator", "scene name", "Unselected")),
+        ):
+            with self.subTest(adapter=adapter):
+                report = self.invoke("import", "--adapter", adapter, "--source", source.name,
+                                     "--adapter-version", "1", "--scene", adapter, "--plan")
+                findings = json.dumps(report["findings"])
+                for marker in expected:
+                    self.assertIn(marker, findings)
+                self.assertTrue(all(row["location"] and row["source"] and row["action"]
+                                    for row in report["findings"]))
+
     def test_m2_4_godot_reimport_and_recover(self):
         self.write()
         manifest = self.root / "game.toml"

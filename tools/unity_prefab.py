@@ -84,6 +84,10 @@ def scene_mapping(text, metadata):
     def unsupported(key, source, action):
         findings.append(dict(location=str(key), source=source, action=action))
 
+    def unmapped_fields(key, obj, mapped):
+        for field in sorted(obj.keys() - mapped - {"kind", "stripped"}):
+            unsupported(key, field, "Review this serialized field and map its effect to Rgine content.")
+
     for key, obj in sorted(objects.items()):
         kind = obj["kind"]
         if obj["stripped"] or kind not in ("GameObject", "Transform", "RectTransform"):
@@ -95,10 +99,17 @@ def scene_mapping(text, metadata):
             if reference_guid := reference.get("guid"):
                 source = f"{source} GUID {reference_guid}"
             unsupported(key, source, "Resolve the source component or prefab and map it to Rgine content.")
+            unmapped_fields(key, obj, set())
             continue
         if kind == "GameObject":
             if obj.get("m_IsActive", 1) != 1:
                 unsupported(key, "m_IsActive", "Implement the initial inactive state in the Rgine scene script.")
+            for component in obj.get("m_Component", []):
+                component_id = file_id(component["component"])
+                if component_id not in objects:
+                    unsupported(key, f"m_Component fileID {component_id}",
+                                "Resolve this missing component before relying on the imported entity.")
+            unmapped_fields(key, obj, {"m_Name", "m_Component", "m_IsActive"})
             continue
         owner = file_id(obj["m_GameObject"])
         if owner in owners or not owner or objects.get(owner, {}).get("kind") != "GameObject":
@@ -111,6 +122,8 @@ def scene_mapping(text, metadata):
             unsupported(key, "m_LocalRotation", "Apply the rotation when rebuilding the node geometry or behavior.")
         if vector(obj["m_LocalScale"], "xyz") != [1, 1, 1]:
             unsupported(key, "m_LocalScale", "Apply the scale when rebuilding the node geometry.")
+        unmapped_fields(key, obj, {"m_GameObject", "m_Father", "m_LocalPosition",
+                                   "m_LocalRotation", "m_LocalScale"})
 
     for key, owner in transforms.items():
         obj = objects[key]

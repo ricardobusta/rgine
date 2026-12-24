@@ -68,6 +68,8 @@ same time. These rules apply to all three adapters.
 Scene instances, resource dependencies, groups, scripts, additional transform
 properties, and specialized node behavior require manual mapping. The report
 identifies unsupported sections and properties, including multiline values.
+It also lists unmapped scene-header attributes and properties inside resource
+or connection sections; their values do not disappear without a finding.
 Full resource conversion and source release coverage remain open.
 
 ### Unity serialized scenes and prefabs, adapter version 1
@@ -91,7 +93,9 @@ Transform and RectTransform records supply the local position and parent.
 
 Findings identify nontrivial rotation or scale, UI layout, unresolved prefab
 instances and stripped parents, and unsupported components such as game
-scripts. A child of a stripped prefab parent is imported as an unparented
+scripts. They also list other serialized GameObject and transform fields,
+component fields, and missing component references. A child of a stripped
+prefab parent is imported as an unparented
 entity with its original local coordinates. Review that placement before
 using it. Asset dependencies, prefab overrides, meshes, colliders, and
 behavior are outside this adapter version's conversion scope.
@@ -103,6 +107,8 @@ It imports the declared default scene and uses the first scene if no default
 is declared. It preserves the parent hierarchy and local translations,
 including translation in a column-major matrix. Unknown resources and fields,
 required extensions, and nontrivial rotations or scales appear in the report.
+The report names asset metadata, the selected scene name, and nodes outside
+the selected scene when these cannot be mapped.
 Check descendant placement where a parent had rotation or scale. The adapter
 does not decode geometry or open external buffers or images.
 [glTF 2.0 scene and container definitions](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html).

@@ -19,8 +19,18 @@ pub fn read(text: &str) -> Result<Mapping> {
 
     let mut nodes = Vec::<Node>::new();
     let mut findings = Vec::new();
+    for (name, value) in &fields {
+        if *name != "format" {
+            findings.push(Finding::unsupported(
+                "scene header".into(),
+                format!("{name}={value}"),
+                "Review this scene setting against the imported scene and its dependencies.",
+            ));
+        }
+    }
     let mut paths = BTreeSet::new();
     let mut active = None;
+    let mut unmapped_section = None;
     let mut positioned = false;
     let mut seen_section = false;
     while let Some((line_number, line)) = lines.next() {
@@ -34,7 +44,9 @@ pub fn read(text: &str) -> Result<Mapping> {
                 ensure!(kind != "gd_scene", "duplicate scene header");
                 seen_section = true;
                 active = None;
+                unmapped_section = None;
                 if kind != "node" {
+                    unmapped_section = Some(kind.to_owned());
                     findings.push(Finding::unsupported(
                         format!("line {line_number}"),
                         line,
@@ -93,6 +105,12 @@ pub fn read(text: &str) -> Result<Mapping> {
                     value.push_str(next);
                 }
                 let Some((index, dimensions)) = active else {
+                    if let Some(kind) = &unmapped_section {
+                        findings.push(Finding::unsupported(
+                            format!("{kind} line {line_number}"), format!("{property} ={value}"),
+                            "Review this resource or connection property and map it to Rgine content.",
+                        ));
+                    }
                     return Ok(());
                 };
                 let node = &mut nodes[index];
@@ -118,14 +136,18 @@ pub fn read(text: &str) -> Result<Mapping> {
 // Their rendering, physics and camera behavior still needs a separate mapping.
 fn spatial_dimensions(kind: Option<&str>) -> usize {
     match kind {
-        Some("Node2D" | "Sprite2D" | "AnimatedSprite2D" | "Camera2D" | "Marker2D"
-        | "CharacterBody2D" | "StaticBody2D" | "RigidBody2D" | "Area2D"
-        | "CollisionShape2D" | "CollisionPolygon2D" | "TileMap" | "TileMapLayer"
-        | "PointLight2D" | "DirectionalLight2D") => 2,
-        Some("Node3D" | "MeshInstance3D" | "Camera3D" | "Marker3D"
-        | "CharacterBody3D" | "StaticBody3D" | "RigidBody3D" | "Area3D"
-        | "CollisionShape3D" | "CollisionPolygon3D" | "DirectionalLight3D"
-        | "OmniLight3D" | "SpotLight3D" | "Sprite3D" | "AnimatedSprite3D") => 3,
+        Some(
+            "Node2D" | "Sprite2D" | "AnimatedSprite2D" | "Camera2D" | "Marker2D"
+            | "CharacterBody2D" | "StaticBody2D" | "RigidBody2D" | "Area2D" | "CollisionShape2D"
+            | "CollisionPolygon2D" | "TileMap" | "TileMapLayer" | "PointLight2D"
+            | "DirectionalLight2D",
+        ) => 2,
+        Some(
+            "Node3D" | "MeshInstance3D" | "Camera3D" | "Marker3D" | "CharacterBody3D"
+            | "StaticBody3D" | "RigidBody3D" | "Area3D" | "CollisionShape3D" | "CollisionPolygon3D"
+            | "DirectionalLight3D" | "OmniLight3D" | "SpotLight3D" | "Sprite3D"
+            | "AnimatedSprite3D",
+        ) => 3,
         _ => 0,
     }
 }
