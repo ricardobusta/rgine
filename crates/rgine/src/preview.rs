@@ -11,7 +11,7 @@ use std::{
     sync::Arc,
     time::SystemTime,
 };
-use tiny_http::{Header, Method, Request, Response, Server};
+use tiny_http::{Method, Request, Server, StatusCode};
 
 type Stamp = Option<(PathBuf, SystemTime, u64)>;
 
@@ -148,15 +148,23 @@ impl Preview {
     }
 }
 
+/// Answer one request and end its connection. `tiny_http` can queue a new
+/// connection behind the open ones when several arrive together, so a kept
+/// connection would leave the page waiting for a file.
 fn send(req: Request, code: u16, kind: &str, bytes: &[u8]) {
-    let response = Response::from_data(bytes)
-        .with_status_code(code)
-        .with_header(Header::from_bytes("Content-Type", kind).unwrap())
-        .with_header(Header::from_bytes("Cache-Control", "no-store").unwrap())
-        .with_header(Header::from_bytes("X-Content-Type-Options", "nosniff").unwrap())
-        .with_header(Header::from_bytes("Cross-Origin-Resource-Policy", "same-origin").unwrap());
+    let head = format!(
+        "HTTP/1.1 {code} {}\r\nConnection: close\r\nContent-Type: {kind}\r\n\
+         Content-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\
+         Cross-Origin-Resource-Policy: same-origin\r\n\r\n",
+        StatusCode(code).default_reason_phrase(),
+        bytes.len(),
+    );
+    let mut writer = req.into_writer();
     // Closing a tab mid-transfer should leave other previews running.
-    let _ = req.respond(response);
+    let _ = writer
+        .write_all(head.as_bytes())
+        .and_then(|()| writer.write_all(bytes))
+        .and_then(|()| writer.flush());
 }
 
 /// Messages and errors from the open pages, shown in the terminal and kept in
