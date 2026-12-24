@@ -32,13 +32,21 @@ Maintain an adapter matrix with exact tested versions, required plugins/export p
 
 The CLI imports the hierarchy and explicit local translations of plain
 format-3 `.tscn` scenes. It accepts source files up to 4 MiB inside the
-project. The adapter maps `Node3D.position` and `Node2D.position`
+project and stops if the report of any adapter would exceed 64 MiB. The
+adapter maps `Node2D.position`, `Node3D.position`, the origin of the
+`Node3D.transform` that the Godot editor saves,
 and the inherited `position` on common sprite, camera, marker, physics body,
 collision, light and tilemap nodes. It retains a finding for each specialized
 node's unmapped rendering or behavior, even when its position is imported.
 Simple string group lists also become `components.properties.sourceGroups`.
-The group names are available to game scripts; group-driven behavior is not
-automatically translated.
+Group-driven behavior is not automatically translated.
+
+2D positions keep Godot's pixel units and downward Y axis, which the report
+states once per scene. Rgine adds the positions of all ancestors. Godot stops
+at a parent without a position of the same kind, so the report names the nodes
+whose placement may differ for that reason. A rotated or scaled `transform`
+imports its origin and reports the rest.
+
 It uses node paths as stable keys within the scene. Rename or reparent a
 source node and its key changes. The report includes every mapped path in
 `sourceIds` and provides name aliases in `ids` for unique names.
@@ -105,6 +113,18 @@ behavior are outside this adapter version's conversion scope.
 String `m_TagString` and layer indices from 0 to 31 become
 `components.properties.sourceTag` and `sourceLayer`. These values remain
 source metadata; they do not configure Rgine physics or behavior.
+Positions keep Unity's left-handed axes. The report says so when a node has a
+nonzero Z, because the scene is mirrored until the project converts it.
+
+### Source metadata in the project
+
+All three adapters write `components.properties` in the imported scene. The
+keys are `sourceName`, `sourceGroups`, `sourceTag`, `sourceLayer` and
+`sourceExtras`. The engine does not act on them. A script reads them through
+`event.target.components.properties`, only for the entity the player targets.
+They are not part of the scene state, so replays and saved games do not store
+them unless a script copies them. A refresh replaces them with the source
+values. It stops without writing if the scene was edited, including these keys.
 
 ### Unreal glTF interchange, adapter version 1
 

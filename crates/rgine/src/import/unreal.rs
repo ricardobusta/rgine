@@ -1,5 +1,5 @@
 //! Scene and actor metadata from a glTF export and the project-sidecar inventory.
-use super::{Finding, Mapping, Node};
+use super::{Finding, Mapping, Node, ReportSize};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::Value;
@@ -190,6 +190,7 @@ pub fn read(bytes: &[u8], binary: bool, sidecar: Option<&[u8]>) -> Result<Mappin
         keys.insert(index, key);
     }
     let mut nodes = Vec::with_capacity(order.len());
+    let mut report = ReportSize::default();
     for index in order {
         let record = &export.nodes[index];
         let key = &keys[&index];
@@ -215,6 +216,7 @@ pub fn read(bytes: &[u8], binary: bool, sidecar: Option<&[u8]>) -> Result<Mappin
             position: record.position(key, &mut findings)?,
             properties,
         });
+        report.check(&findings)?;
     }
     for actor in actors.into_values() {
         findings.push(Finding::unsupported(

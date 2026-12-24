@@ -210,6 +210,63 @@ metadata = "source-only"
                 self.assertEqual(second["sourceIds"], first["sourceIds"])
                 properties = json.loads(path.read_text())["entities"][0]["components"]["properties"]
                 self.assertEqual({key: properties[key] for key in refreshed}, refreshed)
+                # Metadata edited in the project is kept and reported as a conflict.
+                document = json.loads(path.read_text())
+                document["entities"][0]["components"]["properties"].update(dict.fromkeys(refreshed, "mine"))
+                path.write_text(json.dumps(document))
+                source.write_text(original)
+                self.invoke(*args, "--apply", reject="contains edits")
+                self.assertEqual(json.loads(path.read_text()), document)
+
+    def plan_source(self, adapter, name, text, reject=None):
+        (self.root / name).write_text(text)
+        return self.invoke("import", "--adapter", adapter, "--source", name, "--adapter-version", "1",
+                           "--scene", "probe", "--plan", reject=reject)
+
+    def test_m2_4_godot_editor_transforms_and_placement_report(self):
+        self.write()
+        plan = self.plan_source("godot", "placed.tscn", '''[gd_scene format=3]
+[node name="Root" type="Node3D"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 2, -4)
+[node name="Turned" type="MeshInstance3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 1, 2, 3)
+[node name="Logic" type="Node" parent="."]
+[node name="Detached" type="Marker3D" parent="Logic"]
+[node name="Flat" type="Node2D" parent="Logic"]
+position = Vector2(5, 7)
+''')
+        entities = plan["batch"]["changes"][0]["document"]["entities"]
+        self.assertEqual([entity["position"] for entity in entities],
+                         [[10, 2, -4], [1, 2, 3], [0, 0, 0], [0, 0, 0], [5, 7, 0]])
+        found = [(row["location"], row["source"]) for row in plan["findings"]]
+        self.assertEqual([location for location, source in found if source.startswith("transform")], ["Turned"])
+        self.assertEqual([location for location, source in found if "ancestors" in source],
+                         ["Logic/Detached", "Logic/Flat"])
+        self.assertEqual([location for location, source in found if "Y pointing down" in source], ["document"])
+        self.plan_source("godot", "placed.tscn", '''[gd_scene format=3]
+[node name="Root" type="Node3D"]
+transform = Transform3D(1, 0, 0)
+''', reject="missing position coordinate")
+
+    def test_m2_4_report_size_is_bounded(self):
+        self.write()
+        text = '[gd_scene format=3]\n[node name="' + "x" * 40000 + '" type="Node"]\n' + (
+            '[node name="' + "y" * 40000 + '" type="Node" parent="."]\n' + "a=1\n" * 2000)
+        self.plan_source("godot", "wide.tscn", text, reject="import report exceeds 64 MiB")
+
+    def test_m2_4_unity_object_bodies_and_axes(self):
+        self.write()
+        script = "--- !u!114 &50\nMonoBehaviour:\n  kind: 3\n  stripped: 1\n  fields: 2\n  m_Script:\n"
+        moved = UNITY.replace("x: 3, y: 0, z: 0", "x: 3, y: 0, z: 5")
+        found = [(row["location"], row["source"])
+                 for row in self.plan_source("unity", "body.prefab", moved + script)["findings"]]
+        for name in ("MonoBehaviour", "kind", "stripped", "fields", "m_Script"):
+            self.assertIn(("50", name), found)
+        self.assertIn(("document", "Left-handed coordinates"), found)
+        for body in ("", "MonoBehaviour: 3\n", "MonoBehaviour:\n  a: 1\nExtra:\n  b: 2\n"):
+            with self.subTest(body=body):
+                self.plan_source("unity", "body.prefab", UNITY + "--- !u!114 &50\n" + body,
+                                 reject="Expected one object with fields at fileID 50")
 
     def test_m2_4_godot_reimport_and_recover(self):
         self.write()

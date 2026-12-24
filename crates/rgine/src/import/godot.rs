@@ -1,7 +1,7 @@
-use super::{Finding, Mapping, Node};
+use super::{Finding, Mapping, Node, ReportSize};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::json;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 pub fn read(text: &str) -> Result<Mapping> {
     let mut lines = text
@@ -29,7 +29,10 @@ pub fn read(text: &str) -> Result<Mapping> {
             ));
         }
     }
-    let mut paths = BTreeSet::new();
+    // Each path keeps its position size and whether it or an ancestor has one.
+    let mut paths = BTreeMap::<String, (usize, bool)>::new();
+    let mut report = ReportSize::default();
+    let mut flat = false;
     let mut active = None;
     let mut unmapped_section = None;
     let mut positioned = false;
@@ -66,13 +69,25 @@ pub fn read(text: &str) -> Result<Mapping> {
                     None if nodes.is_empty() => ".".to_owned(),
                     None => bail!("expected a single root node"),
                     Some(parent) => {
-                        ensure!(paths.contains(parent), "unknown parent {parent:?}");
+                        ensure!(paths.contains_key(parent), "unknown parent {parent:?}");
                         if parent == "." { name.clone() } else { format!("{parent}/{name}") }
                     }
                 };
-                ensure!(paths.insert(path.clone()), "duplicate node path {path}");
                 let node_type = fields.get("type").map(|raw| string(raw)).transpose()?;
                 let dimensions = spatial_dimensions(node_type.as_deref());
+                let (above, anchored) = parent
+                    .as_ref()
+                    .map_or((0, false), |parent| paths[parent.as_str()]);
+                ensure!(
+                    paths.insert(path.clone(), (dimensions, anchored || dimensions > 0)).is_none(),
+                    "duplicate node path {path}"
+                );
+                if anchored && dimensions > 0 && above != dimensions {
+                    findings.push(Finding::unsupported(
+                        path.clone(), "Parent may not pass on its ancestors' position",
+                        "Rgine adds the positions of all ancestors. Check the world position of this node.",
+                    ));
+                }
                 if !matches!(node_type.as_deref(), Some("Node" | "Node2D" | "Node3D")) {
                     findings.push(Finding::unsupported(
                         path.clone(), line,
@@ -123,8 +138,26 @@ pub fn read(text: &str) -> Result<Mapping> {
                 let node = &mut nodes[index];
                 if property == "position" && dimensions > 0 {
                     ensure!(!positioned, "duplicate position at {}", node.key);
-                    node.position = position(value.trim(), dimensions)?;
+                    if dimensions == 2 {
+                        let [x, y] = numbers(value.trim(), "Vector2")?;
+                        node.position = [x, y, 0.];
+                        flat = true;
+                    } else {
+                        node.position = numbers(value.trim(), "Vector3")?;
+                    }
                     positioned = true;
+                } else if property == "transform" && dimensions == 3 {
+                    // The editor saves 3D placement here: a 3x3 basis, then the origin.
+                    ensure!(!positioned, "duplicate position at {}", node.key);
+                    let transform: [f32; 12] = numbers(value.trim(), "Transform3D")?;
+                    node.position = [transform[9], transform[10], transform[11]];
+                    positioned = true;
+                    if transform[..9] != [1., 0., 0., 0., 1., 0., 0., 0., 1.] {
+                        findings.push(Finding::unsupported(
+                            node.key.clone(), format!("{property} ={value}"),
+                            "Only the origin was imported. Apply the rotation and scale to the geometry and check child placement.",
+                        ));
+                    }
                 } else {
                     findings.push(Finding::unsupported(
                         node.key.clone(), format!("{property} ={value}"),
@@ -132,8 +165,15 @@ pub fn read(text: &str) -> Result<Mapping> {
                     ));
                 }
             }
-            Ok(())
+            report.check(&findings)
         })().with_context(|| format!("Godot scene line {line_number}"))?;
+    }
+    if flat {
+        findings.push(Finding::unsupported(
+            "document".into(),
+            "2D positions in pixels with Y pointing down",
+            "The values are unchanged. Convert the scale and the Y direction before using them as world positions.",
+        ));
     }
     ensure!(!nodes.is_empty(), "scene contains no nodes");
     Ok(Mapping { nodes, findings })
@@ -271,25 +311,21 @@ fn section(line: &str) -> Result<(&str, BTreeMap<&str, &str>)> {
     Ok((kind, fields))
 }
 
-fn position(raw: &str, dimensions: usize) -> Result<[f32; 3]> {
-    let prefix = if dimensions == 2 {
-        "Vector2("
-    } else {
-        "Vector3("
-    };
+fn numbers<const N: usize>(raw: &str, kind: &str) -> Result<[f32; N]> {
     let values = raw
-        .strip_prefix(prefix)
+        .strip_prefix(kind)
+        .and_then(|s| s.strip_prefix('('))
         .and_then(|s| s.strip_suffix(')'))
-        .context("invalid position vector")?;
+        .with_context(|| format!("invalid position, expected {kind}"))?;
     let mut values = values.split(',').map(str::trim);
-    let mut position = [0_f32; 3];
-    for coordinate in &mut position[..dimensions] {
-        *coordinate = values
+    let mut numbers = [0_f32; N];
+    for number in &mut numbers {
+        *number = values
             .next()
             .context("missing position coordinate")?
             .parse()?;
-        ensure!(coordinate.is_finite(), "non-finite position");
+        ensure!(number.is_finite(), "non-finite position");
     }
     ensure!(values.next().is_none(), "too many position coordinates");
-    Ok(position)
+    Ok(numbers)
 }

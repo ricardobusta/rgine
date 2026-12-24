@@ -34,8 +34,13 @@ def parse(text):
         key = int(header[2])
         if key in objects:
             raise ValueError(f"Duplicate fileID {key}")
-        kind, fields = next(iter(doc.items()))
-        objects[key] = dict(kind=kind, stripped=bool(header[3]), **fields)
+        if not isinstance(doc, dict) or len(doc) != 1:
+            raise ValueError(f"Expected one object with fields at fileID {key}")
+        [(kind, fields)] = doc.items()
+        if not isinstance(fields, dict) or not all(isinstance(name, str) for name in fields):
+            raise ValueError(f"Expected one object with fields at fileID {key}")
+        # A script may serialize fields with the names used here. "fields" lists the originals.
+        objects[key] = dict(fields, kind=kind, stripped=bool(header[3]), fields=sorted(fields))
     return objects
 
 
@@ -85,7 +90,9 @@ def scene_mapping(text, metadata):
         findings.append(dict(location=str(key), source=source, action=action))
 
     def unmapped_fields(key, obj, mapped):
-        for field in sorted(obj.keys() - mapped - {"kind", "stripped"}):
+        for field in obj["fields"]:
+            if field in mapped:
+                continue
             unsupported(key, field, "Review this serialized field and map its effect to Rgine content.")
 
     for key, obj in sorted(objects.items()):
@@ -96,7 +103,7 @@ def scene_mapping(text, metadata):
                 reference = obj.get("m_SourcePrefab", {})
             else:
                 reference = obj.get("m_Script", obj.get("m_CorrespondingSourceObject", {}))
-            if reference_guid := reference.get("guid"):
+            if isinstance(reference, dict) and (reference_guid := reference.get("guid")):
                 source = f"{source} GUID {reference_guid}"
             unsupported(key, source, "Resolve the source component or prefab and map it to Rgine content.")
             unmapped_fields(key, obj, set())
@@ -150,6 +157,9 @@ def scene_mapping(text, metadata):
     for key, obj in objects.items():
         if obj["kind"] == "GameObject" and not obj["stripped"] and key not in owners:
             unsupported(key, "GameObject without a mapped Transform", "Resolve its Transform and re-import.")
+    if any(node["position"][2] for node in nodes):
+        unsupported("document", "Left-handed coordinates",
+                    "The values are unchanged. Unity's Z axis points the opposite way, so mirror Z or the scene is reversed.")
     if not nodes:
         raise ValueError("No importable Unity transforms")
     return dict(nodes=nodes, findings=findings, guid=guid)

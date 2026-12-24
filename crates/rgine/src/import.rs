@@ -18,6 +18,7 @@ use std::{
 };
 
 const MAX_SOURCE_BYTES: usize = 4 * 1024 * 1024;
+const MAX_REPORT_BYTES: usize = 64 * 1024 * 1024;
 const ADAPTER_VERSION: u32 = 1;
 
 #[derive(Clone, Copy, ValueEnum, Serialize)]
@@ -102,6 +103,27 @@ impl Finding {
             source: source.into(),
             action: action.into(),
         }
+    }
+}
+
+/// Bounds the report, which repeats a node's path in each of its findings.
+#[derive(Default)]
+struct ReportSize {
+    counted: usize,
+    bytes: usize,
+}
+
+impl ReportSize {
+    fn check(&mut self, findings: &[Finding]) -> Result<()> {
+        for finding in &findings[self.counted..] {
+            self.bytes += finding.location.len() + finding.source.len() + finding.action.len();
+        }
+        self.counted = findings.len();
+        ensure!(
+            self.bytes <= MAX_REPORT_BYTES,
+            "import report exceeds 64 MiB. Split the source into smaller scenes."
+        );
+        Ok(())
     }
 }
 
@@ -204,6 +226,7 @@ pub fn run(workspace: &Workspace, options: Options) -> Result<Value> {
         )),
     })()
     .with_context(|| format!("invalid {}", options.source))?;
+    ReportSize::default().check(&mapping.findings)?;
     let scene = options.scene;
     validate_import_scene_id(&scene)?;
     let project = workspace.load()?;
