@@ -59,10 +59,9 @@ game/
 
 This is the [layout for several small games](../../docs/architecture.md#recommended-project-layout).
 
-The meshes in Lantern Isles, Rush Hour, Target Run and the new parts of Sunwake
-are simple stand-ins. Each `source/placeholders.py` writes them with the shared
-[mesh builder](game/shared/source/shapes.py). Final art replaces a mesh by using
-the same file name. The covers are captures of the games.
+The meshes in Ember Depths, Lantern Isles, Rush Hour, Target Run and the new parts
+of Sunwake come from each game's `source/placeholders.py` and the shared
+[mesh builder](game/shared/source/shapes.py). Most covers are captures of the games.
 
 ## Saves
 

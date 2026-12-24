@@ -35,4 +35,4 @@ python3 samples/gallery/game/ember-depths/source/placeholders.py
 
 The `escape` replay plays the whole level with all three guns, and `fallen`
 loses a fight and starts over. The other commands rebuild the level and the
-stand-in meshes.
+meshes.

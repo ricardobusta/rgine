@@ -25,8 +25,4 @@ python3 samples/gallery/game/rush-hour/source/placeholders.py
 ```
 
 The replay checks the crowd sizes, the light cycle and the pause. The last
-command rebuilds the stand-in meshes. Mobile devices have not been measured.
-
-The scene loads the shapes in `assets/shapes`. `assets/models` holds another,
-[textured set](../shared/source/README.md) with the same names and sizes. To use
-it, change the paths in `game.toml` and name the atlas in the scene.
+command rebuilds the meshes. Mobile devices have not been measured.

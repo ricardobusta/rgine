@@ -1,4 +1,4 @@
-"""Rebuild the simple stand-in meshes of Ember Depths. level.py writes the level."""
+"""Rebuild the meshes of Ember Depths. level.py writes the level."""
 import math
 from pathlib import Path
 import sys

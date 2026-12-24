@@ -30,10 +30,6 @@ python3 samples/gallery/game/target-run/source/placeholders.py
 ```
 
 `round` plays a full round with 61 hits. `blocked` checks a shot that meets wood
-and one that meets an owl. The last command rebuilds the stand-in meshes. The
+and one that meets an owl. The last command rebuilds the meshes. The
 [browser probe](../../../../tools/test-target-run.mjs) shoots with real mouse
 clicks on WebGPU and WebGL2.
-
-The scene loads the shapes in `assets/shapes`. `assets/models` holds another,
-[textured set](../shared/source/README.md) with the same names and sizes. To use
-it, change the paths in `game.toml` and name the atlas in the scene.

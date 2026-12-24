@@ -1,4 +1,4 @@
-"""Rebuild the simple stand-in meshes of Target Run."""
+"""Rebuild the meshes of Target Run."""
 import math
 from pathlib import Path
 import random
@@ -6,8 +6,6 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared/source"))
 from shapes import Mesh, linear, shade  # noqa: E402
-
-Mesh.folder = "assets/shapes"
 
 rng = random.Random(8)
 SAMPLE = "target-run"

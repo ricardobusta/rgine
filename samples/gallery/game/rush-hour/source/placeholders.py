@@ -1,4 +1,4 @@
-"""Rebuild the simple stand-in meshes of Rush Hour."""
+"""Rebuild the meshes of Rush Hour."""
 import math
 from pathlib import Path
 import random
@@ -6,8 +6,6 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared/source"))
 from shapes import Mesh, linear, shade  # noqa: E402
-
-Mesh.folder = "assets/shapes"
 
 rng = random.Random(11)
 SAMPLE = "rush-hour"

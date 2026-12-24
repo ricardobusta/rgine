@@ -19,8 +19,4 @@ python3 samples/gallery/game/lantern-isles/source/placeholders.py
 ```
 
 The replay plays the whole level: three lanterns, the moving platform, the
-spring and the lighthouse. The second command rebuilds the stand-in meshes.
-
-The scene loads the shapes in `assets/shapes`. `assets/models` holds another,
-[textured set](../shared/source/README.md) with the same names and sizes. To use
-it, change the paths in `game.toml` and name the atlas in the scene.
+spring and the lighthouse. The second command rebuilds the meshes.

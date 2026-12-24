@@ -32,7 +32,7 @@ Read `rgine://project/guide` or run `rgine --project samples/gallery guide`. Sta
 
 ## Reproduce
 
-The checked-in meshes and chimes are ready to use. Run `python3 samples/gallery/game/sunwake/source/generate.py` to regenerate the court, its sky and the PCM WAV files using the standard library. `source/placeholders.py` writes the stand-in meshes of the hall, the mirrors and the artifact. Use an unused output path for each export.
+The checked-in meshes and chimes are ready to use. Run `python3 samples/gallery/game/sunwake/source/generate.py` to regenerate the court, its sky and the PCM WAV files using the standard library. `source/placeholders.py` writes the meshes of the hall, the mirrors and the artifact. Use an unused output path for each export.
 
 ```sh
 target/release/rgine --project samples/gallery test --scenario crossing
@@ -46,6 +46,3 @@ node tools/test-sunwake.mjs target/gallery
 ```
 
 The last command uses Chrome and the Playwright installation from the browser CI job. The [build and performance report](report.md) describes the earlier version with two prisms.
-
-The light puzzle and the artifact load the shapes in `assets/shapes`. `assets/models`
-holds [another set](../shared/source/README.md) of the same pieces for comparison.

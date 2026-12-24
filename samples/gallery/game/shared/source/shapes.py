@@ -16,8 +16,6 @@ def shade(color, amount):
 
 
 class Mesh:
-    folder = "assets/models"
-
     """Triangles with Y up. Models face negative Z and stand on Y = 0."""
 
     def __init__(self):
@@ -102,7 +100,7 @@ class Mesh:
         return self
 
     def save(self, sample, name):
-        path = GAME / sample / self.folder / (name + ".rgm")
+        path = GAME / sample / "assets/models" / (name + ".rgm")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"RGM1" + b"".join(
             struct.pack("<6f", *point, *color) for point, color in self.vertices))

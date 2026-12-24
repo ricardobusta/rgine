@@ -1,12 +1,10 @@
-"""Rebuild the simple stand-in meshes of the hall, the light puzzles and the artifact."""
+"""Rebuild the meshes of the hall, the light puzzles and the artifact."""
 import math
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared/source"))
 from shapes import Mesh, linear, shade  # noqa: E402
-
-Mesh.folder = "assets/shapes"
 
 SAMPLE = "sunwake"
 INK, ROCK, BRASS, GOLD = "252445", "433957", "d79356", "ffe2a1"
