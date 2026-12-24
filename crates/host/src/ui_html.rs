@@ -37,6 +37,8 @@ const ATTRIBUTES: &[&str] = &[
     "data-player",
     "data-controls",
     "data-fake-reward",
+    "data-fake-review",
+    "data-service-diagnostic",
     "data-safe-area",
     "data-image",
     "data-opacity",

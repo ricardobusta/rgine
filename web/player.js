@@ -15,9 +15,10 @@ safeProbe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;box-sizi
     "var(--rgine-safe-bottom) var(--rgine-safe-left)";
 document.body.append(safeProbe);
 const allowedTags = new Set("div section span button strong em br p h1 h2 h3 small label output style".split(" "));
-const allowedAttributes = new Set("style class data-action data-bind data-capture data-release data-visible data-move data-stick data-deadzone data-button data-look data-l10n data-locale data-presentation data-prompt data-player data-controls data-fake-reward data-safe-area data-image data-opacity data-reference data-shift aria-label aria-live role".split(" "));
+const allowedAttributes = new Set("style class data-action data-bind data-capture data-release data-visible data-move data-stick data-deadzone data-button data-look data-l10n data-locale data-presentation data-prompt data-player data-controls data-fake-reward data-fake-review data-service-diagnostic data-safe-area data-image data-opacity data-reference data-shift aria-label aria-live role".split(" "));
 const OPEN_CONTROLS = "open controls";
 const fakeRewardStatuses = new Set(["accepted", "confirmed", "cancelled", "closed", "failed", "unavailable"]);
+const fakeReviewStatuses = new Set(["accepted", "cancelled", "closed", "failed", "unavailable"]);
 
 function parseHud(bytes, actions, localization) {
     const template = document.createElement("template");
@@ -44,6 +45,14 @@ function parseHud(bytes, actions, localization) {
         if (node.hasAttribute("data-fake-reward") &&
             (node.localName !== "button" || !fakeRewardStatuses.has(node.dataset.fakeReward))) {
             throw Error("Invalid fake reward button");
+        }
+        if (node.hasAttribute("data-fake-review") &&
+            (node.localName !== "button" || !fakeReviewStatuses.has(node.dataset.fakeReview))) {
+            throw Error("Invalid fake review button");
+        }
+        if (node.hasAttribute("data-service-diagnostic") &&
+            node.dataset.serviceDiagnostic !== "last_callback") {
+            throw Error("Invalid service diagnostic");
         }
         if (node.hasAttribute("data-controls") && (node.localName !== "button" || node.hasAttribute("data-action"))) {
             throw Error("data-controls requires a button without data-action");
@@ -276,6 +285,7 @@ async function start() {
     const touching = (...codes) => Number([...held.values()].some(code => codes.includes(code)));
     const serviceCallbacks = [];
     let pendingReward;
+    let pendingReview;
     const decodedSounds = new Map();
     const spatialSources = new Map();
     const controls = virtualControls(hud, action, activateAudio);
@@ -560,6 +570,14 @@ async function start() {
             }
             return;
         }
+        const fakeReview = event.target.closest("button[data-fake-review]");
+        if (fakeReview) {
+            if (pendingReview && serviceCallbacks.length < 16) {
+                serviceCallbacks.push({capability:"review_prompts", attempt:pendingReview.attempt,
+                    status:fakeReview.dataset.fakeReview});
+            }
+            return;
+        }
         const locale = event.target.closest("[data-locale]");
         if (locale) {
             selectedLocale = locale.dataset.locale;
@@ -644,6 +662,7 @@ async function start() {
 
     function show(frame) {
         pendingReward = frame.services?.rewardedAds;
+        pendingReview = frame.services?.reviewPrompts;
         const engineHud = game.canvas_hud();
         if (scene !== frame.scene || canvasHud !== engineHud) {
             controls.clear();
@@ -681,6 +700,10 @@ async function start() {
         for (const element of hud.querySelectorAll("[data-bind]")) {
             const text = String(hudValue(element.dataset.bind) ?? "");
             if (element.textContent !== text) element.textContent = text;
+        }
+        const diagnostic = frame.services?.diagnostics?.lastCallback;
+        for (const element of hud.querySelectorAll("[data-service-diagnostic]")) {
+            element.textContent = diagnostic ? `${diagnostic.capability}: ${diagnostic.status} (${diagnostic.outcome}${diagnostic.reason ? ": " + diagnostic.reason : ""})` : "";
         }
         for (const element of hud.querySelectorAll("[data-prompt]")) {
             const text = game.input_prompt(Number(element.dataset.player ?? 1), element.dataset.prompt) ?? "";

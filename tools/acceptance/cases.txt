@@ -52,6 +52,7 @@ quick m2_2_physics_checkpoint_continues_in_fresh_session
 quick m2_2_spatial_audio_and_completion
 quick m2_2_triangle_mesh_collision
 quick m2_3_fake_rewards_correlate_attempts
+quick m2_3_fake_review_and_service_diagnostics
 migration m2_4_godot_text
 migration m2_4_godot_reimport_and_recover
 migration m2_4_unity_text

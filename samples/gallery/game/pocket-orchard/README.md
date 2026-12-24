@@ -2,7 +2,8 @@
 
 A tiny time-based progression sample. It earns a harvest while open or away,
 caps storage, lets the player claim and upgrade, and includes deterministic fake
-reward-provider outcomes. It uses no external services or credentials.
+reward-provider outcomes and fake review-prompt callbacks. The HUD shows the
+last provider diagnostic. It uses no external services or credentials.
 
 Run the authored scenarios from the engine checkout:
 

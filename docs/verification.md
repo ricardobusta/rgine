@@ -701,6 +701,15 @@ after a rejected tick and verifies a single credit. The exported browser
 player also restores the fully committed balance and ignores a confirmation
 from the previous session.
 
+The `m2_3_fake_review_and_service_diagnostics` quick case requests a fake
+review prompt, ignores a wrong attempt and a late duplicate, then delivers
+acceptance and closure without granting a reward. It compares the authored
+and cooked-web CLI snapshots, including provider availability, pending
+attempts and ignored-callback diagnostics. MCP preview reads the same session
+snapshot. The Pocket Orchard package exposes fake review controls and the last
+callback diagnostic in its HUD. Its Chrome probe passed on WebGPU and WebGL2;
+`tools/check` also passed. No platform SDK or account was used.
+
 ## Asset cooking and memory checks
 
 The browser audio contract spies on decoded buffers and playback starts. Repeated rendering of a frame must not replay its sound event, and one cue decodes once before playback. The probe passes on Chrome WebGPU and WebGL2.

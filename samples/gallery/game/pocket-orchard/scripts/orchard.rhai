@@ -8,7 +8,7 @@ fn update(state, event) {
     if event.phase == "enter" {
         let data = event.data;
         state = #{saves:state.saves, last:event.calendar, pending:0, credits:0, level:0, claims:0,
-                  adClaims:0, adPending:false, status:"Harvest is growing",
+                  adClaims:0, adPending:false, reviewPending:false, status:"Harvest is growing",
                   loaded:false,
                   baseRate:data.baseRate, ratePerLevel:data.ratePerLevel,
                   baseCapacity:data.baseCapacitySeconds,
@@ -96,6 +96,11 @@ fn update(state, event) {
 
     for event_result in event.services {
         let status = event_result.status;
+        if event_result.capability == "review_prompts" {
+            if status != "accepted" { state.reviewPending = false; }
+            state.status = "Fake review prompt: " + status;
+            continue;
+        }
         if status == "accepted" {
             state.status = "Fake provider accepted the request";
         } else {
@@ -111,10 +116,15 @@ fn update(state, event) {
         }
     }
     let requests = [];
-    if "service_request" in event.input.actions && !state.adPending {
+    if "service_request" in event.input.actions && !state.adPending && !state.reviewPending {
         state.adPending = true;
         state.status = "Waiting for the fake reward provider";
         requests.push(#{capability:"rewarded_ads", attempt:"reward-" + event.tick.to_string()});
+    }
+    if "review_request" in event.input.actions && !state.reviewPending && !state.adPending {
+        state.reviewPending = true;
+        state.status = "Waiting for the fake review provider";
+        requests.push(#{capability:"review_prompts", attempt:"review-" + event.tick.to_string()});
     }
     let leave = "Escape" in event.input.actions;
     let result = #{};

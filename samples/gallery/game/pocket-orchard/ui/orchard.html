@@ -41,5 +41,13 @@ button:hover,button:focus-visible{background:#ffdc8b;outline:2px solid #fff4c9;o
       <button data-fake-reward="unavailable">Unavailable</button>
     </div>
     <p class="status" data-bind="status" role="status" aria-live="polite"></p>
+    <span class="label">Fake review prompt</span>
+    <div class="actions">
+      <button data-action="review_request">Request review</button>
+      <button data-fake-review="accepted">Show prompt</button>
+      <button data-fake-review="closed">Close prompt</button>
+      <button data-fake-review="unavailable">Unavailable</button>
+    </div>
+    <p class="status" data-service-diagnostic="last_callback" role="status" aria-live="polite"></p>
   </div>
 </section>

@@ -6,7 +6,7 @@ import subprocess
 import sys
 import zlib
 
-from project import ProjectCase, ROOT
+from project import CLI, ProjectCase, ROOT
 
 
 class Runtime(ProjectCase):
@@ -749,6 +749,63 @@ pitch = [0.9, 1.1]
                       callback("b","accepted",0), callback("a","confirmed",0),
                       callback("b","confirmed",1), callback("b","confirmed",1)]
         self.replay()
+
+    def test_m2_3_fake_review_and_service_diagnostics(self):
+        self.manifest += '\n[services]\nreview_prompts="fake"\n'
+        self.script = '''fn update(s,e) {
+            if e.phase == "enter" { s = #{seen:0}; }
+            for result in e.services { if result.status == "closed" { s.seen += 1; } }
+            if "begin" in e.input.actions {
+                return #{state:s, services:[#{capability:"review_prompts", attempt:"review-1"}]};
+            }
+            #{state:s}
+        }'''
+        def callback(attempt, status, seen, outcome):
+            return dict(input={"services":[dict(capability="review_prompts", attempt=attempt, status=status)]},
+                        expect={"/state/seen":seen, "/services/diagnostics/lastCallback/outcome":outcome})
+        self.steps = [dict(input={"actions":["begin"]},
+                           expect={"/services/reviewPrompts/attempt":"review-1",
+                                   "/services/reviewPrompts/accepted":False}),
+                      callback("wrong", "accepted", 0, "ignored"),
+                      callback("review-1", "accepted", 0, "delivered"),
+                      callback("review-1", "closed", 1, "delivered"),
+                      callback("review-1", "closed", 1, "ignored")]
+        snapshot = self.replay()
+        self.assertEqual(snapshot["services"]["reviewPrompts"], None)
+        self.assertEqual(snapshot["services"]["diagnostics"]["ignoredCallbacks"], 2)
+        self.assertEqual(snapshot["services"]["providers"]["reviewPrompts"], "fake")
+        self.assertEqual(self.invoke("test", "--scenario", "probe", "--target", "web")["snapshot"]["services"], snapshot["services"])
+        with subprocess.Popen([CLI, "--project", self.root, "mcp"], cwd=ROOT,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              text=True) as server:
+            number = 0
+            def rpc(method, params=None, notify=False):
+                nonlocal number
+                number += 1
+                request = dict(jsonrpc="2.0", method=method, params=params or {})
+                if not notify:
+                    request["id"] = number
+                print(json.dumps(request), file=server.stdin, flush=True)
+                if notify:
+                    return None
+                response = json.loads(server.stdout.readline())
+                self.assertEqual(response["id"], number)
+                return response["result"]
+            def tool(name, arguments=None):
+                result = rpc("tools/call", dict(name=name, arguments=arguments or {}))
+                self.assertFalse(result.get("isError"), result)
+                return result["structuredContent"]
+            rpc("initialize", dict(protocolVersion="2025-06-18"))
+            rpc("notifications/initialized", notify=True)
+            tool("preview_start", dict(seed=17))
+            pending = tool("preview_input", dict(actions=["begin"]))["services"]
+            self.assertEqual(pending["reviewPrompts"]["attempt"], "review-1")
+            tool("preview_input", dict(services=[dict(capability="review_prompts", attempt="wrong", status="accepted")]))
+            diagnostic = tool("preview_snapshot")["services"]["diagnostics"]
+            self.assertEqual(diagnostic["lastCallback"]["reason"], "no_pending_attempt")
+            self.assertEqual(diagnostic["ignoredCallbacks"], 1)
+            server.stdin.close()
+            self.assertEqual(server.wait(timeout=10), 0)
 
     def test_m2_10_activation_updates_collision_and_target(self):
         self.scene["spawn"] = [0, 0.9, 0]

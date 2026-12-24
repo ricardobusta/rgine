@@ -104,6 +104,18 @@ try{
         await page.evaluate(()=>window.advance(1));
         assert.equal(await page.locator("[data-bind=credits]").textContent(),"21712",
             "duplicate provider results must not pay twice");
+        await page.locator('[data-action="review_request"]').click();
+        await page.evaluate(()=>window.advance(1));
+        await page.locator('[data-fake-review="accepted"]').click();
+        await page.evaluate(()=>window.advance(1));
+        assert.match(await page.locator('[data-service-diagnostic]').textContent(),
+            /review_prompts: accepted \(delivered\)/);
+        await page.locator('[data-fake-review="closed"]').click();
+        await page.evaluate(()=>window.advance(1));
+        assert.match(await page.locator('[data-service-diagnostic]').textContent(),
+            /review_prompts: closed \(delivered\)/);
+        assert.equal(await page.locator("[data-bind=credits]").textContent(),"21712",
+            "a review prompt must not grant a reward");
         await page.locator('canvas[data-save="saved"]').waitFor();
         await page.reload();
         await page.waitForFunction(()=>document.querySelector("canvas").dataset.backend,null,{polling:50});

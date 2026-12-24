@@ -669,7 +669,7 @@ impl Session {
                 .collect();
         }
         if !self.project.manifest.services.is_empty() {
-            frame["services"] = self.services.report();
+            frame["services"] = self.services.report(&self.project.manifest.services);
         }
         if let Some(presentation) = &self.simulation.presentation {
             frame["presentationPool"] = json!(presentation.stats());
@@ -1468,7 +1468,11 @@ fn dispatch(
                 && phase == "step"
                 && !frame.suspended
                 && changes.scene.is_none()
-                && project.manifest.services.rewarded_ads == Some(crate::RewardProvider::Fake)),
+                && project
+                    .manifest
+                    .services
+                    .provider(changes.services[0].capability)
+                    == Some(crate::RewardProvider::Fake)),
         "one service request is allowed on an active step with a configured fake provider"
     );
     Ok(changes)

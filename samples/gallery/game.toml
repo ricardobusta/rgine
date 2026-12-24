@@ -3,9 +3,10 @@ name = "Rgine Gallery"
 description = "Eight engine samples in one project. Pick one from the menu with 1 to 8. Escape returns to the menu. Each replay opens its own sample first."
 entry = "menu"
 save_id = "rgine.gallery"
-actions = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "Escape", "start", "restart", "interact", "jump", "pause", "claim", "upgrade", "service_request", "freeze", "hide_row"]
+actions = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "Escape", "start", "restart", "interact", "jump", "pause", "claim", "upgrade", "service_request", "review_request", "freeze", "hide_row"]
 
 [services]
+review_prompts = "fake"
 rewarded_ads = "fake"
 
 # Texts of the Pocket Arcade menu.

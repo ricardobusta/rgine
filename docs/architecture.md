@@ -1180,6 +1180,16 @@ attempt under `services.rewardedAds`. A browser HUD can trigger fake outcomes
 through `data-fake-reward` controls. A game saves its confirmed credit through
 the existing checkpoint contract. Attempt IDs belong to the live session.
 
+`review_prompts = "fake"` opts into a second capability without a platform SDK.
+Scripts request `review_prompts` with an attempt ID and receive `accepted`,
+`closed`, `cancelled`, `failed` or `unavailable` callbacks. A review prompt cannot
+confirm a reward. The pending request and provider declarations appear under
+`services.reviewPrompts` and `services.providers` in snapshots used by replay,
+CLI and MCP preview. `services.diagnostics` counts ignored callbacks and records
+the last callback, outcome and reason. Diagnostics commit with the tick. The
+browser HUD can send fake review outcomes with `data-fake-review` buttons and
+display the last callback with `data-service-diagnostic="last_callback"`.
+
 ## Rebindable controls
 
 Add `[input]` to `game.toml` to give the players a **Controls** menu. The web
