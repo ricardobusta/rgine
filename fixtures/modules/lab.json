@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "lab",
+  "script": "lab.rhai",
+  "fixed_camera": true,
+  "required": ["box", "ui-room"],
+  "entities": [
+    {"id": "box", "movable": true, "position": [0, 0, 0], "components": {"asset": "box"}}
+  ]
+}

@@ -136,7 +136,9 @@ requirements. It is outside `all`.
 The replay runner scans `fixtures/*/game.toml` and `samples/*/game.toml`.
 Each named route must have at least one assertion. The [baseline](../tools/replay-baseline.json)
 records required routes and minimum counts. When adding a permanent route,
-add its reviewed minimum so deleting the registration also fails CI. The
+add its reviewed minimum so deleting the registration also fails CI. A project
+with native modules needs programs of its own, so `tools/test-modules.py` runs
+it in the quick, native and web lanes instead. The
 runner checks the number actually executed. A count alone cannot prove the
 quality of the assertions. Check the expected values in the scenario as well.
 
@@ -209,7 +211,7 @@ work that requires source fixtures, a product decision or physical hardware.
 | M2.26–M2.27 | `InputMapper` and native menu unit tests, the `fixtures/players` replays, `tools/test-players.mjs` with two synthetic controllers, and scripted controllers in the packaged Linux player | Physical controllers and joysticks on each system, and the native controls menu on touch devices |
 | M2.28 | Contract tests compare the shared state of two sessions with different screens after every tick and reject screen values in `update`. The `wide` and `tall` replays show one match on two screens | Two devices that exchange input, once online play is needed |
 | M2.29 | The mock console in `crates/host/tests/console.rs` and the quick `m2_29_console_host_has_no_desktop_dependencies` case | A build with a console toolchain, once there is a vendor agreement |
-| M2.30 | Design only in [the version 1 contract](native-game-modules.md); no runtime case yet | An engine-owned module with native/web replay parity, save migration, rollback, panic and capability checks, plus package and license inspection |
+| M2.30 | `tools/test-modules.py` builds [fixtures/modules](../fixtures/modules/game.toml): repeatable 120-tick replay, restored, migrated and rejected saves, rollback, panic, stale builds, missing capability, package contents, WebGPU and WebGL2 parity; `crates/runtime/tests/modules.rs` covers the tick contract | Runs of a game with modules on macOS, Windows, iOS Simulator and Android |
 | M2.31–M2.32 | Runtime tests for default limits, budget rejection, 100-cycle leases, retention end conditions, eviction, preloading and cyclic scripts, `tools/test-sounds.mjs` for the browser sound cache, and `tools/test-preload.mjs` with the `fixtures/memory` replay. `rgine soak` and `tools/soak-web.mjs` run the [30-minute soak](verification.md#memory-soak) by hand | Repeat the soak on Windows and physical phones, and measure default limits there |
 | M2.33 | Sprite order, lighting and pixel-grid presentation checks | Transform, tint, opacity and multiple-atlas captures on each backend, and whole-pixel scrolling |
 | M2.34 | Runtime contracts for styles, cameras, areas and pointers. Ignored GPU tests in `view.rs` for a pixel camera beside a realistic one, sprites over a backdrop and memory after 20 scene switches, and pipelines on demand, run by the native lane. The `two_views` replay and `tools/test-views.mjs`. `m2_34_package_shaders_follow_scenes` and `m2_34_pixel_package_has_no_realistic_shaders` inspect packages | Metal, Windows, mobile and hardware WebGPU runs |

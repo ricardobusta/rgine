@@ -235,6 +235,8 @@ async function start() {
         try {
             game.step(serialized);
         } catch (error) {
+            // A panic leaves the game object unusable, also for its log.
+            if (error instanceof WebAssembly.RuntimeError) throw error;
             if (verbose) forwardLog();
             if (!error.assetPaths?.length) throw error;
             pending = new AbortController();

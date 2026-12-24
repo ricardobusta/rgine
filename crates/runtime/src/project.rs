@@ -56,6 +56,9 @@ pub struct Manifest {
     /// with an error when any other pool overflows.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub allow_overflow: BTreeSet<crate::Pool>,
+    /// Rust crates of the game that take part in the simulation.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modules: Vec<crate::NativeModule>,
     #[serde(default)]
     pub tests: BTreeMap<String, String>,
     /// Engine shaders in a cooked package. The cook step writes this list.
@@ -211,6 +214,9 @@ pub struct PerformanceBudget {
     pub max_live_particles: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_particle_update_p95_us: Option<f64>,
+    /// All native modules of a tick together.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_module_update_p95_us: Option<f64>,
 }
 
 impl PerformanceBudget {
@@ -230,6 +236,7 @@ impl PerformanceBudget {
                 "max_particle_update_p95_us",
                 self.max_particle_update_p95_us,
             ),
+            ("max_module_update_p95_us", self.max_module_update_p95_us),
         ]
         .into_iter()
         .filter_map(|(name, limit)| Some((name, limit?)))
@@ -247,6 +254,15 @@ pub struct Scene {
     pub presentation_capacity: usize,
     pub id: String,
     pub script: String,
+    /// Order of the scene's native modules. Defaults to the order of `game.toml`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub module_order: Vec<String>,
+    /// Places of the scene's modules in the manifest, in the order they run.
+    #[serde(skip)]
+    pub(crate) modules: Vec<usize>,
+    /// Entity IDs that the modules receive. Empty in a scene without any.
+    #[serde(skip)]
+    pub(crate) entity_ids: Arc<[String]>,
     #[serde(default)]
     pub atlas: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -841,6 +857,8 @@ pub struct Project {
     deferred: BTreeSet<String>,
     pub(crate) decoded: Option<BTreeMap<String, crate::assets::Resident>>,
     provider: Option<BlobReader>,
+    /// Hash of each native module's crate. Packages have none.
+    pub module_sources: BTreeMap<String, String>,
 }
 
 pub fn schemas() -> Value {
@@ -1302,6 +1320,10 @@ impl Project {
             }
         }
         manifest.validate_memory()?;
+        manifest.validate_modules()?;
+        for path in manifest.modules.iter().filter_map(|m| m.path.as_ref()) {
+            validate_path(path)?;
+        }
         check_names(manifest.materials.keys())?;
         for (id, material) in &manifest.materials {
             material
@@ -1528,6 +1550,10 @@ impl Project {
                 "{path}: invalid light direction"
             );
             resolve_entities(&mut scene, &prefabs).with_context(|| path.clone())?;
+            scene.modules = manifest.scene_modules(id, &scene.module_order)?;
+            if !scene.modules.is_empty() {
+                scene.entity_ids = scene.entities.iter().map(|e| e.id.clone()).collect();
+            }
             for entity in &scene.entities {
                 let Components {
                     asset, frames, lod, ..
@@ -1943,7 +1969,6 @@ impl Project {
             }
             tests.insert(name.clone(), scenario);
         }
-        let mut hash = blake3::Hasher::new();
         let mut source_hashes = BTreeMap::new();
         for (path, bytes) in &sources {
             let digest = previous
@@ -1967,8 +1992,8 @@ impl Project {
                 "bundle inventory mismatch"
             );
         }
-        for (path, digest) in &source_hashes {
-            if let Some(index) = index {
+        if let Some(index) = index {
+            for (path, digest) in &source_hashes {
                 ensure!(
                     index
                         .portable_hash(path)
@@ -1976,22 +2001,29 @@ impl Project {
                     "content hash mismatch for {path}"
                 );
             }
-            hash.update(path.as_bytes())
-                .update(&[0])
-                .update(digest.as_bytes());
         }
+        let mut module_sources =
+            previous.map_or_else(BTreeMap::new, |project| project.module_sources.clone());
+        module_sources.retain(|id, _| manifest.modules.iter().any(|module| &module.id == id));
         Ok(Self {
             provider: None,
             decoded: None,
             deferred,
             manifest,
-            revision: hash.finalize().to_hex().to_string(),
+            revision: revision(&source_hashes, &module_sources),
             sources,
             source_hashes,
             scripts,
             scenes,
             tests,
+            module_sources,
         })
+    }
+
+    /// Record the hash of each module's crate, which the revision then covers.
+    pub fn set_module_sources(&mut self, sources: BTreeMap<String, String>) {
+        self.revision = revision(&self.source_hashes, &sources);
+        self.module_sources = sources;
     }
 
     /// One player runs every registered scene, including deferred scenes.
@@ -2024,6 +2056,7 @@ impl Project {
 
     pub fn web_build_command(&self) -> String {
         match self.web_features() {
+            _ if !self.manifest.modules.is_empty() => "rgine modules build --target web".to_owned(),
             "" => "tools/build-web".to_owned(),
             features => format!("tools/build-web {features}"),
         }
@@ -2040,8 +2073,13 @@ impl Project {
             })
             .collect();
         let folders = folders.into_iter().collect::<Vec<_>>().join(", ");
+        let modules = if self.manifest.modules.is_empty() {
+            ""
+        } else {
+            "\nThis game has native Rust modules, listed under `modules` in `game.toml`. After you change one, run `rgine modules build`, or queue the `build_modules` task with `job_start`, and restart the MCP server. Rhai reads the committed state in `event.modules`.\n"
+        };
         format!(
-            "# {}\n\n{}\n\nEntry scene: {}. Actions: {}.\nScenes: {}.\nPrefabs: {}.\nAssets: {}.\nScenarios: {}.\n\n## Agent workflow\n\n- Read `rgine://project/schemas` and inspect the project with `project_inspect`. Use its `assets`, `prefabs`, `tests`, `scenes/ID`, `prefabs/ID`, `assets/ID`, and `tests/ID` views to find content and fixtures.\n- Read a registered gameplay script or `ui-*` HTML file with `project_read_source` before changing it. Use `project_plan_source` and `project_apply_source` for source edits. For entity collections, parenting, lighting or coordinated changes, inspect `source-scenes/ID` for local positions and overrides, then use `project_plan_batch` and `project_apply_batch` with the same batch and both returned revisions. `scenes/ID` shows world positions and inherited components. Use `project_plan_edit` and `project_apply_edit` for scene JSON fields, or `project_plan_prefab_edit` and `project_apply_prefab_edit` for prefab component fields. Apply the exact planned revision and a unique operation ID.\n- Create and move files with the batch changes `create_scene`, `create_script`, `create_prefab`, `create_hud` and `move_file`, or with `rgine create` and `rgine move`. They create missing folders, register the file in `game.toml` and keep every ID. Keep authored files in `game/`, grouped as `scenes/`, `scripts/`, `prefabs/`, `ui/`, `tests/`, `source/` and `assets/` with `textures/`, `sprites/`, `models/`, `audio/` and `fonts/`. A project with several small games repeats these folders in `game/NAME/`. Existing projects may use another arrangement. Follow the one in use. Builds, exports and caches go to the ignored `.rgine/`. `rgine new` adds root-only ignore rules for common generated outputs and local settings; keep authored source files in version control. `rgine validate` warns about generated files that Git would add or already tracks. An export outside the ignored workspace reports a warning if Git would add it. The registered files are in {folders}.\n- Show a project PNG in a HUD with `data-image=\"ID\"` and list it in the scene's `required`. A HUD cannot load `url()` addresses or linked stylesheets.\n- Start a preview with `preview_start`, reload validated changes with `preview_reload`, and check the returned `appliedRevision`. Use `preview_snapshot` to inspect state and `preview_input` or `preview_step` to advance the simulation. Verify the changed behavior. Refresh cached scene parameters from `event.data` on both `enter` and `reload` in Rhai. Use `print` and `debug` in a script and read the lines in the `log` field of the result. Reading a missing map property is an error, so read an optional one with `state.get(\"key\")`.\n- For a separate playable browser session, run `rgine --project PATH preview` from the engine checkout after `{build}`. The tab automatically reloads compatible changes. For physics, read `physicsCommands` in the schemas resource and inspect `event.physics` in Rhai. Return commands only while `event.physics.active` is true. Restart the active scene after editing its physics declaration.\n- Run each relevant named scenario with `test_run`. Pass its optional `target` to replay cooked content in the native simulator and inspect `bundleReads` and `bundleStreaming` for read and decode timings, peak staging bytes and outstanding transfers. Use `profile_run` for a repeatable CPU or optional render profile.\n- Inspect the manifest's cook settings and use `asset_cook` with a target from `cookTargets` to prepare the bundle and compare asset bytes. `bootstrapBytes` covers the initial content set.\n- For long runs, submit `job_start` with the inspected revision, a fresh operation ID and a test, profile or cook task. Use `build_export` for a web-static or itch-html5-zip target and explicit development or release profile. Poll `job_status` by jobId until terminal. Request `job_cancel` to stop early. Read the successful build result’s `manifestUri` to verify the exported revision.\n\nFrom the project folder, run `rgine validate`, then `rgine test --scenario NAME`. Use `rgine://project/capabilities` to check the available runner, export and profiling features.\n",
+            "# {}\n\n{}\n\nEntry scene: {}. Actions: {}.\nScenes: {}.\nPrefabs: {}.\nAssets: {}.\nScenarios: {}.\n\n## Agent workflow\n\n- Read `rgine://project/schemas` and inspect the project with `project_inspect`. Use its `assets`, `prefabs`, `tests`, `scenes/ID`, `prefabs/ID`, `assets/ID`, and `tests/ID` views to find content and fixtures.\n- Read a registered gameplay script or `ui-*` HTML file with `project_read_source` before changing it. Use `project_plan_source` and `project_apply_source` for source edits. For entity collections, parenting, lighting or coordinated changes, inspect `source-scenes/ID` for local positions and overrides, then use `project_plan_batch` and `project_apply_batch` with the same batch and both returned revisions. `scenes/ID` shows world positions and inherited components. Use `project_plan_edit` and `project_apply_edit` for scene JSON fields, or `project_plan_prefab_edit` and `project_apply_prefab_edit` for prefab component fields. Apply the exact planned revision and a unique operation ID.\n- Create and move files with the batch changes `create_scene`, `create_script`, `create_prefab`, `create_hud` and `move_file`, or with `rgine create` and `rgine move`. They create missing folders, register the file in `game.toml` and keep every ID. Keep authored files in `game/`, grouped as `scenes/`, `scripts/`, `prefabs/`, `ui/`, `tests/`, `source/` and `assets/` with `textures/`, `sprites/`, `models/`, `audio/` and `fonts/`. A project with several small games repeats these folders in `game/NAME/`. Existing projects may use another arrangement. Follow the one in use. Builds, exports and caches go to the ignored `.rgine/`. `rgine new` adds root-only ignore rules for common generated outputs and local settings; keep authored source files in version control. `rgine validate` warns about generated files that Git would add or already tracks. An export outside the ignored workspace reports a warning if Git would add it. The registered files are in {folders}.\n- Show a project PNG in a HUD with `data-image=\"ID\"` and list it in the scene's `required`. A HUD cannot load `url()` addresses or linked stylesheets.\n- Start a preview with `preview_start`, reload validated changes with `preview_reload`, and check the returned `appliedRevision`. Use `preview_snapshot` to inspect state and `preview_input` or `preview_step` to advance the simulation. Verify the changed behavior. Refresh cached scene parameters from `event.data` on both `enter` and `reload` in Rhai. Use `print` and `debug` in a script and read the lines in the `log` field of the result. Reading a missing map property is an error, so read an optional one with `state.get(\"key\")`.\n- For a separate playable browser session, run `rgine --project PATH preview` from the engine checkout after `{build}`. The tab automatically reloads compatible changes. For physics, read `physicsCommands` in the schemas resource and inspect `event.physics` in Rhai. Return commands only while `event.physics.active` is true. Restart the active scene after editing its physics declaration.\n- Run each relevant named scenario with `test_run`. Pass its optional `target` to replay cooked content in the native simulator and inspect `bundleReads` and `bundleStreaming` for read and decode timings, peak staging bytes and outstanding transfers. Use `profile_run` for a repeatable CPU or optional render profile.\n- Inspect the manifest's cook settings and use `asset_cook` with a target from `cookTargets` to prepare the bundle and compare asset bytes. `bootstrapBytes` covers the initial content set.\n- For long runs, submit `job_start` with the inspected revision, a fresh operation ID and a test, profile or cook task. Use `build_export` for a web-static or itch-html5-zip target and explicit development or release profile. Poll `job_status` by jobId until terminal. Request `job_cancel` to stop early. Read the successful build result’s `manifestUri` to verify the exported revision.\n\nFrom the project folder, run `rgine validate`, then `rgine test --scenario NAME`. Use `rgine://project/capabilities` to check the available runner, export and profiling features.\n{modules}",
             self.manifest.name,
             self.manifest.description,
             self.manifest.entry,
@@ -2079,6 +2117,9 @@ impl Project {
         manifest.tests.clear();
         if let Some(localization) = &mut manifest.localization {
             localization.fonts.clear();
+        }
+        for module in &mut manifest.modules {
+            module.path = None;
         }
         let mut used = BTreeSet::new();
         for scene in self.scenes.values() {
@@ -2123,6 +2164,23 @@ impl Project {
         })?;
         Ok((manifest, cooked.sources))
     }
+}
+
+fn revision(
+    sources: &BTreeMap<String, blake3::Hash>,
+    modules: &BTreeMap<String, String>,
+) -> String {
+    let mut hash = blake3::Hasher::new();
+    for (path, digest) in sources {
+        hash.update(path.as_bytes())
+            .update(&[0])
+            .update(digest.as_bytes());
+    }
+    for (id, digest) in modules {
+        // No source path contains a colon.
+        hash.update(format!("module:{id}\0{digest}").as_bytes());
+    }
+    hash.finalize().to_hex().to_string()
 }
 
 pub fn dependencies(assets: &BTreeMap<String, Asset>, id: &str) -> Result<BTreeSet<String>> {

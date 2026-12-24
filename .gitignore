@@ -10,6 +10,8 @@
 **/*-rgine/
 .DS_Store
 **/.rgine/
+# This lock repeats the one of the engine. A game commits its own.
+/fixtures/modules/rgine.modules.lock
 # Release symbol archives. Keep them with the release, not in the source tree.
 **/symbols/
 **/__pycache__/

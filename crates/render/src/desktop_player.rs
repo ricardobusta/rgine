@@ -1,3 +1,9 @@
+use crate::{
+    DesktopSurface,
+    native_gamepads::Gamepads,
+    native_system::{copy_text, system_dialog},
+    touch,
+};
 use anyhow::{Context, Result, ensure};
 use rgine_host::{
     native_audio,
@@ -5,12 +11,6 @@ use rgine_host::{
     native_failure::{Choice, NativeGame, catch},
     native_host::{MOUSE, SILENT},
     platform::{Display, Graphics},
-};
-use rgine_render::{
-    DesktopSurface,
-    native_gamepads::Gamepads,
-    native_system::{copy_text, system_dialog},
-    touch,
 };
 use rgine_runtime::{
     AudioMixer, AudioOutput, BundlePlayer, Gamepad, Input, InputMapper, Pointer, PointerPhase,

@@ -1,9 +1,9 @@
 [workspace]
-members = ["crates/rgine", "crates/runtime", "crates/host", "crates/render"]
+members = ["crates/rgine", "crates/module-api", "crates/runtime", "crates/host", "crates/render"]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.7"
+version = "0.1.8"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
@@ -15,6 +15,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 schemars = "1"
 glam = { version = "0.30", features = ["bytemuck"] }
+rgine-module-api = { path = "crates/module-api" }
 rgine-runtime = { path = "crates/runtime", default-features = false }
 rgine-host = { path = "crates/host", default-features = false }
 rgine-render = { path = "crates/render" }

@@ -114,6 +114,7 @@ impl AndroidBuild<'_> {
         if let Some(name) = self.profile_name {
             index["buildProfileName"] = json!(name);
         }
+        crate::modules::describe(project, &mut index);
         export::seal_identity(&mut index, &library)?;
         fs::write(assets.join("project.json"), serde_json::to_vec(&index)?)?;
         let manifest = format!(

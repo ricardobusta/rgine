@@ -31,7 +31,10 @@ def discover():
              for p in sorted(Path(area).glob("*/game.toml"))}
     assert not minimum.keys() - roots.keys(), f"missing projects: {minimum.keys() - roots.keys()}"
     for folder, manifest in roots.items():
-        tests = tomllib.loads(manifest.read_text(encoding="utf8")).get("tests", {})
+        game = tomllib.loads(manifest.read_text(encoding="utf8"))
+        if "modules" in game:
+            continue  # tools/test-modules.py builds the program that can run it.
+        tests = game.get("tests", {})
         required = minimum.get(folder, {})
         assert tests and required.keys() <= tests.keys(), (folder, "missing routes", required.keys() - tests.keys())
         for name, path in tests.items():

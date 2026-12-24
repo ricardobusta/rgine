@@ -88,7 +88,7 @@ fn tools() -> Value {
         tool::<ExplainError>("error_explain","Find the script line and engine functions behind error text copied from an exported game. Uses the symbols that the export kept for the same build ID."),
         tool::<jobs::Build>("build_export","Queue web-static, itch-html5-zip, macos, linux, windows, android or ios under .rgine/builds. Native exports require a player built for that target. Android supports development APKs; on macOS, ios supports development builds for the iOS Simulator. Poll job_status."),
         tool::<jobs::NamedBuild>("build_export_profile","Queue one target from a named project build profile at the given project revision. Inspect build-profiles to discover mode, targets and options."),
-        tool::<jobs::Request>("job_start","Queue an asynchronous test, profile or cook for one project revision. Reuse operation only for an identical retry within this session."),
+        tool::<jobs::Request>("job_start","Queue an asynchronous test, profile, cook or native module build for one project revision. Reuse operation only for an identical retry within this session."),
         tool::<jobs::Handle>("job_status","Read progress, status and final result for a job in this session."),
         tool::<jobs::Handle>("job_cancel","Request cancellation of a pending or running job. Poll job_status until terminal. Publishing and completed jobs keep their actual outcome."),
         tool::<Profile>("profile_run","Measure CPU update time for a named replay after warmup. Times are in microseconds.")
@@ -169,6 +169,13 @@ impl Server {
                 "audioCues":{"manifestField":"audio_cues","scriptField":"sound",
                     "snapshotFields":["sound","soundPlayback"]},
                 "services":project.manifest.services,
+                "nativeModules":{
+                    "manifestField":"modules", "interface":"v1", "language":"rust",
+                    "capabilities":rgine_runtime::MODULE_CAPABILITIES,
+                    "scriptField":"event.modules", "snapshotFields":["modules","moduleDigest"],
+                    "build":{"job":"build_modules","command":"rgine modules build"},
+                    "declared":project.module_set()
+                },
                 "physics":{
                     "dimensions":["2d","3d"], "commands":["move","velocity","impulse"],
                     "events":["contact_started","contact_ended","sensor_entered","sensor_exited"],

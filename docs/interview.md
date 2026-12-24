@@ -224,7 +224,7 @@ After each round, record the decision, why it matters, the document or milestone
 
 The project owner accepted the eight recommendations for M2.30 on 2026-12-24.
 They set the first version of the [native module contract](native-game-modules.md),
-which is still a design. A later change needs a new decision from the owner.
+which is now implemented. A later change needs a new decision from the owner.
 
 | Question | Options considered | Decision | Why it matters and how to validate it |
 | --- | --- | --- | --- |

@@ -37,14 +37,6 @@ impl DesktopTarget {
         }
     }
 
-    pub fn host(self, engine: &Value) -> PathBuf {
-        engine["sourceRoot"]
-            .as_str()
-            .map(PathBuf::from)
-            .unwrap_or_else(crate::toolchain::source_checkout_default)
-            .join(format!("target/{}-host", self.name()))
-    }
-
     pub fn symbols(self) -> &'static str {
         match self {
             Self::Windows => "rgine_player.pdb",
@@ -239,6 +231,7 @@ impl DesktopBuild<'_> {
         if let Some(protection) = &protection {
             index["protection"] = protection.clone();
         }
+        crate::modules::describe(project, &mut index);
         export::seal_identity(&mut index, &program)?;
         fs::write(resources.join("project.json"), serde_json::to_vec(&index)?)?;
         // Only macOS has codesign. Another host reports the bundle as unsigned.

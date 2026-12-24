@@ -19,6 +19,7 @@ mod lights;
 mod log;
 mod material;
 mod memory;
+mod modules;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 mod particles;
@@ -77,6 +78,9 @@ pub use lights::{Light2d, LightSpace2d, Lighting2d, LocalLight, MAX_LOCAL_LIGHTS
 pub use log::{Level, Log, LoggedError, Record};
 pub use material::{Blend, CustomMaterial, MAX_MATERIAL_PARAMS, MaterialParam, ShaderMaterial};
 pub use memory::{GPU_POSE_BYTES, GPU_VERTEX_BYTES, GpuWork, MemoryLimits, scene_gpu_bytes};
+#[cfg(feature = "game-modules")]
+pub use modules::{LinkedModule, linked_modules};
+pub use modules::{MODULE_CAPABILITIES, ModuleCost, NativeModule};
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::*;
 pub use particles::{ContinuousEmission, Emitter, ParticleBurst, ParticleDraw, Particles};
@@ -169,6 +173,10 @@ fn run_scenario(
     let result = run_steps(driver, name, scenario, progress, observe);
     let log = driver.current().log();
     let mut result = result.map_err(|error| LoggedError::attach(error, log))?;
+    let modules = driver.current().project.module_set();
+    if !modules.is_empty() {
+        result["modules"] = json!(modules);
+    }
     if log.records().len() > 0 {
         result["log"] = json!(log.records().collect::<Vec<_>>());
     }

@@ -14,6 +14,8 @@ tools/cargo test --locked -p rgine-host --no-default-features
 tools/cargo test --locked -p rgine-runtime --features scene-inspector inspector::tests
 tools/cargo clippy --locked -p rgine-runtime --features scene-inspector,physics-2d,physics-3d --all-targets -- -D warnings
 tools/cargo test --locked -p rgine-runtime --features scene-inspector,physics-2d,physics-3d --lib inspector
+tools/cargo clippy --locked -p rgine-runtime --features game-modules --all-targets -- -D warnings
+tools/cargo test --locked -p rgine-runtime --features game-modules --test modules
 tools/cargo test --locked -p rgine-runtime --features physics-2d physics2d --lib
 tools/cargo test --locked -p rgine-runtime --features physics-3d physics3d --lib
 # The workspace build leaves out the native player and its audio device.
@@ -26,6 +28,7 @@ python3 tools/test-batch.py
 python3 tools/test-jobs.py
 python3 tools/test-cook.py
 target/debug/rgine --project fixtures/physics test --scenario crossing --target web
+python3 tools/test-modules.py
 python3 tools/test-instance-grid.py
 python3 fixtures/signal-vault/source/generate.py --check
 python3 tools/test-cli.py

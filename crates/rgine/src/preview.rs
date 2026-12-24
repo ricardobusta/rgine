@@ -78,6 +78,13 @@ impl Preview {
                 },
             )
         });
+        // The previous project still names its modules when a save breaks the new one.
+        if let Some(project) = result.as_ref().ok().or(self.current.as_ref()) {
+            for name in crate::modules::watched(workspace, project).unwrap_or_default() {
+                let stamp = stamp(workspace, &name);
+                watched.insert(name, stamp);
+            }
+        }
         self.watched = watched;
         let result = result.and_then(|project| {
             rgine_render::ui_html::check_project(&project)?;
@@ -99,6 +106,16 @@ impl Preview {
                 "physics modules changed, run {} and restart preview",
                 project.web_build_command()
             ));
+            return;
+        }
+        if self.current.as_ref().is_some_and(|old| {
+            old.manifest.modules != project.manifest.modules
+                || old.module_sources != project.module_sources
+        }) {
+            self.error = Some(
+                "native modules changed. Run `rgine modules build --target web` and restart preview"
+                    .into(),
+            );
             return;
         }
         // The watch list retains the authoring inputs. The browser receives
@@ -219,13 +236,10 @@ pub fn serve(workspace: Workspace, host: &Path, port: u16) -> Result<()> {
     if let Some(error) = &preview.error {
         return Err(anyhow!("{error}"));
     }
-    let host = crate::export::select_host(
-        host,
-        preview
-            .current
-            .as_ref()
-            .context("missing preview project")?,
-    )?;
+    let project = preview.current.as_ref();
+    let project = project.context("missing preview project")?;
+    crate::modules::check_player(&workspace, project, &host.join(project.web_features()))?;
+    let host = crate::export::select_host(host, project)?;
     let host_file = |name: &str| {
         fs::read(host.join(name)).context("build the browser host with tools/build-web first")
     };

@@ -20,7 +20,19 @@ case "$features" in
     ""|physics-2d|physics-3d|physics-2d,physics-3d) ;;
     *) echo "usage: tools/build-web [--inspector] [physics-2d|physics-3d|physics-2d,physics-3d]" >&2; exit 2 ;;
 esac
-host="target/web${inspector:+-inspector}-host${features:+/$features}"
+# `rgine modules build` sets this to the generated crate that adds the Rust
+# modules of a game. Everything it makes stays in the project of that game.
+package=rgine-render
+library=rgine_render
+output=target
+hosts=target
+if [ -n "${RGINE_GAME_MODULES:-}" ]; then
+    package=rgine-game-player
+    library=rgine_game
+    output=$RGINE_GAME_MODULES/target
+    hosts=$RGINE_GAME_MODULES/players
+fi
+host="$hosts/web${inspector:+-inspector}-host${features:+/$features}"
 build_features="${features}${features:+${inspector:+,}}${inspector}"
 mkdir -p "$host"
 receipt="$host/rgine-host.lock"
@@ -35,14 +47,23 @@ fi
 separator=$(printf '\037')
 flags=${CARGO_ENCODED_RUSTFLAGS:-$(printf '%s' "${RUSTFLAGS:-}" | tr ' ' '\037')}
 export CARGO_ENCODED_RUSTFLAGS="${flags:+$flags$separator}--remap-path-prefix=$PWD=/engine${separator}--remap-path-prefix=$registry=/cargo"
+if [ -n "${RGINE_GAME_MODULES:-}" ]; then
+    game=$(cd "$RGINE_GAME_MODULES/../.." && pwd)
+    CARGO_ENCODED_RUSTFLAGS="$CARGO_ENCODED_RUSTFLAGS${separator}--remap-path-prefix=$game=/game"
+fi
 # Function names and lines go to a file that exports keep out of the package.
 export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
 export CARGO_PROFILE_RELEASE_STRIP=none
-tools/cargo build --locked --release --target wasm32-unknown-unknown -p rgine-render --features "$build_features"
+# Link-time optimization across crates makes the player about 15% larger.
+export CARGO_PROFILE_RELEASE_LTO=false
+tools/cargo rustc --locked --release --target wasm32-unknown-unknown \
+    ${RGINE_GAME_MODULES:+--manifest-path "$RGINE_GAME_MODULES/Cargo.toml" --target-dir "$output"} \
+    -p "$package" --lib --crate-type cdylib --features "$build_features"
 if [ -x .toolchain/cargo/bin/wasm-bindgen ]; then
     export PATH="$PWD/.toolchain/cargo/bin:$PATH"
 fi
-wasm-bindgen --target web --no-typescript --keep-debug --out-dir "$host" target/wasm32-unknown-unknown/release/rgine_render.wasm
+wasm-bindgen --target web --no-typescript --keep-debug --out-dir "$host" --out-name rgine_render \
+    "$output/wasm32-unknown-unknown/release/$library.wasm"
 mkdir -p "$host/symbols"
 mv "$host/rgine_render_bg.wasm" "$host/symbols/rgine_render_bg.wasm"
 python3 tools/strip-wasm.py "$host/symbols/rgine_render_bg.wasm" "$host/rgine_render_bg.wasm"

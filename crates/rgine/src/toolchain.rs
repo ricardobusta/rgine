@@ -421,6 +421,14 @@ fn link_checkout(
     }))
 }
 
+/// The engine source of this program, to compare it with other programs.
+pub fn running_engine() -> Value {
+    match compiled_engine_identity() {
+        Some(engine) => json!({"commit":engine.commit, "dirtyDiffHash":engine.dirty_diff_hash}),
+        None => json!("unknown"),
+    }
+}
+
 fn compiled_engine_identity() -> Option<EngineIdentity> {
     let repository = env!("RGINE_BUILD_REPOSITORY").trim();
     let commit = env!("RGINE_BUILD_COMMIT").trim();

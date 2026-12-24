@@ -342,6 +342,7 @@ impl WebBuild<'_> {
             index["mediaEncryption"] = media.metadata();
             index["protection"]["sealedPayloadCount"] = json!(media.len());
         }
+        crate::modules::describe(project, &mut index);
         seal_identity(&mut index, &root.join("rgine_render_bg.wasm"))?;
         fs::write(root.join("project.json"), serde_json::to_vec(&index)?)?;
 

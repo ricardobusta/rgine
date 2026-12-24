@@ -1,56 +1,123 @@
-# Native game modules: version 1 contract
+# Native game modules, interface version 1
 
-M2.30 design only. No module loader or game module is implemented yet. Rhai
-remains the default for game rules. A game may opt into Rust for a bounded,
-performance-critical system while the engine retains control of the fixed tick,
-asset ownership, saves, replay and platform services. Game code stays in the
-game repository; the engine and its samples never depend on a particular game.
+A game can move a bounded, performance-critical system from Rhai to Rust. The
+engine compiles the game's crates into every program that runs the game: the
+test runner, the browser player and the native players. Rhai remains the
+default for game rules. Modules live in the game repository, and the engine and
+its samples never depend on a particular game.
 
-## Declaration and build boundary
+Measure first with `rgine profile`. A module costs a Rust toolchain, longer
+builds and a player build for each target, so use one only for a system that
+a script cannot run fast enough.
 
-- `game.toml` declares a stable module ID, a crate path inside the game
-  repository, a versioned interface (`v1`), a state schema version, the scenes
-  that use it and any requested engine capabilities. Paths are validated under
-  the game root. A scene invokes a declared module in a fixed order alongside
-  its Rhai script; no module is found by scanning the filesystem at runtime.
-- `rgine.lock` continues to pin the canonical engine repository and full
-  commit ID. The game commits its module source, its Cargo lockfile and its
-  target feature selection. Development reports an explicit engine override or
-  dirty state. Release requires the exact clean engine pin and a clean game
-  source revision. Build receipts name both revisions and the module IDs.
-- The CLI resolves the selected project and generates build glue under the
-  game's ignored `.rgine/` directory. It compiles the declared game crate and
-  the pinned engine together for each requested target and profile. The game
-  does not patch the engine workspace or require a global Rgine install.
-  Modules are statically linked into the selected player; runtime dynamic
-  libraries, downloaded code, JIT and native plugin discovery are outside v1.
-- Native targets use their target triples: Windows, macOS, Linux, Android and
-  iOS. The web target compiles the same Rust crate for
-  `wasm32-unknown-unknown` into the player WebAssembly module. WebGPU and
-  WebGL2 use that same simulation code. Conditional compilation may adapt
-  presentation, but authoritative state transitions must have the same result
-  on every target. A target lacking a required capability fails at build time
-  with the module ID and missing capability; it is never silently omitted.
-- A [console port](architecture.md#closed-platforms) links the same modules
-  statically through its private toolchain and the `rgine-host` crate. No
-  console toolchain has built the engine yet, so v1 only keeps the interface
-  free of platform types and dynamic loading.
-- `rgine test`, MCP replays and previews run a project inside engine programs
-  that contain no game code. The build glue must also produce a headless runner
-  and a preview player with the declared modules, or these commands must reject
-  the project with a clear diagnostic. They never skip a module.
-- Development builds retain actionable module source locations and an
-  unstripped or separate debug image. Release packages omit debug symbols and
-  game source, retain notices, and report their module set. Matching symbols
-  and the module source revision stay outside the package for error lookup.
-  Optional systems and dependencies must disappear when no scene uses them.
+The project owner [accepted the decisions](interview.md#native-game-module-decisions)
+behind this contract on 2026-12-24.
+[What has run](verification.md#native-game-modules) lists the evidence and the
+targets that nobody has tested yet.
 
-## Public API and tick transaction
+## Add a module
 
-Introduce a small `rgine-module-api` crate at interface version 1. Its public
-types use owned, bounded, serializable data rather than engine internals or
-native handles. A module registers a constructor by stable ID and implements
-these operations:
+1. Create a crate in the game, for example `game/modules/counter`, that depends
+   only on the version of the interface:
+
+   ```toml
+   [package]
+   name = "counter"
+   version = "0.1.0"
+   edition = "2024"
+   publish = false
+
+   [dependencies]
+   rgine-module-api = "1"
+   ```
+
+2. Implement the rules in `src/lib.rs`:
+
+   ```rust
+   use rgine_module_api::{
+       GameModuleV1, ModuleErrorV1, StateV1, TickInputV1, TickOutputV1, export_module, json,
+   };
+
+   #[derive(Default)]
+   struct Counter;
+
+   impl GameModuleV1 for Counter {
+       fn update(&self, input: TickInputV1, state: StateV1) -> Result<TickOutputV1, ModuleErrorV1> {
+           let count = state.whole("count").unwrap_or(0) + u64::from(input.action("increment"));
+           let mut output = TickOutputV1::state(json!({"count": count}));
+           if input.action("save") {
+               output.request_checkpoint()?;
+           }
+           Ok(output)
+       }
+   }
+
+   export_module!("counter", state_version = 1, Counter);
+   ```
+
+3. Declare it in `game.toml`:
+
+   ```toml
+   [[modules]]
+   id = "counter"
+   crate = "game/modules/counter"
+   interface = "v1"
+   state_version = 1
+   scenes = ["room"]
+   capabilities = ["checkpoint"]
+   ```
+
+4. Run `rgine modules build`, then `rgine test --scenario NAME`.
+5. Before an export or `rgine preview`, run
+   `rgine modules build --target web`, or name another target.
+
+Read a module's state in Rhai with `event.modules.get("counter")`. The HUD binds
+script values, so the script copies what the HUD shows. That copy is one tick
+behind.
+
+## Declaration and build
+
+- `id` is the stable name in saves and replays. `scenes` lists where the
+  module runs. Modules run in the order of `game.toml`. A scene can set another
+  order with `"module_order": ["b", "a"]`, which names each of its modules once.
+  Nothing scans the file system for modules, and an undeclared crate never enters
+  a player.
+- `rgine modules build` writes a small Cargo workspace to `.rgine/modules/` and
+  compiles the declared crates with the engine checkout that the project uses.
+  Without `--target`, it makes the program that `validate`, `test`, `capture`,
+  `profile`, `soak` and `mcp` hand over to. With `--target`, it makes the player
+  of that target with the engine's own build script. The engine checkout stays
+  unchanged. The folder can take several gigabytes and is safe to remove.
+- Modules are linked statically. Version 1 has no dynamic libraries, downloaded
+  code or plugin discovery.
+- Each program carries the hash of its modules, of the game crates that they use
+  and of the lock file, and the test runner also carries the engine revision. A
+  command stops when any of them changed after the build and names the build
+  command. A module is never skipped.
+- `rgine.modules.lock` pins every crate in the game's programs. Commit it.
+  Crates that the engine uses always have the engine's versions, so the file
+  also changes after an engine update.
+- A crate can depend on other crates in the game by `path`, and on published
+  crates. Paths outside the game and symbolic links are rejected. Every
+  published crate passes the [license check](architecture.md#dependency-licenses)
+  and appears in the notices of the package.
+- A release export needs the exact engine pin, and `game.toml`,
+  `rgine.modules.lock` and all module sources in a clean Git commit of the game.
+  The export report and the symbol archive keep the source hashes and that
+  commit. The package lists only ID, interface and state version.
+- A [console port](architecture.md#closed-platforms) can link the same crates
+  through its private toolchain. No console toolchain has built the engine yet.
+
+Cargo builds outside `.rgine/modules` do not know the pinned interface crate. For
+`cargo test` or an editor, add this to `.cargo/config.toml`, and keep the file
+out of Git because the path differs between computers:
+
+```toml
+[patch.crates-io]
+rgine-module-api = { path = "/path/to/rgine/crates/module-api" }
+```
+
+## Interface and tick
 
 ```rust
 trait GameModuleV1 {
@@ -61,116 +128,107 @@ trait GameModuleV1 {
 }
 ```
 
-`TickInputV1` contains the fixed tick number, the script phase (`enter`,
-`reload` or `step`), ordered player actions, the scene's stable IDs, declared read-only
-observations and a deterministic random stream derived from the session seed,
-module ID and tick. It has no wall clock, filesystem path, raw pointer, GPU
-handle or mutable engine reference. Modules take part in `update`, so a scene
-with a [`view` function](architecture.md#match-state-and-view) gives them no
-viewport, pointer or locale and rejects camera and sound requests from them.
-`StateV1` is a size-limited JSON-compatible
-value with a schema version. `TickOutputV1` contains the next state and a
-bounded list of typed commands: state changes, checkpoint requests and
-presentation requests already available to scripts. The API specifies units,
-ordering, numeric limits and validation errors. Engine code checks every
-command and the output size before applying anything.
+`TickInputV1` has the tick, the phase (`Enter`, `Reload` or `Step`), the scene,
+the controls of all players together and of each player, the stable IDs of the
+scene's entities, a random stream and what the capabilities add. Its random
+stream depends only on the session seed, module, phase and tick. It has no clock,
+path, screen size, locale, GPU handle or engine reference.
 
-The engine calls modules in declared order within one fixed-tick transaction.
-It snapshots the state, supplies the same committed observations to Rhai and
-Rust participants, validates their outputs, then commits them together in a
-documented order. A rejected output commits no module state, checkpoint,
-resource lease or external effect. Presentation commands are dispatched only
-after commit. A module cannot call platform services directly through this
-API; requests go through optional, declared engine capabilities and test
-doubles. CPU time, command count, state size and memory use are profiled per
-module. Command count and serialized sizes have fixed limits that reject a tick
-the same way on every device. CPU time and process memory vary between devices,
-so they are reported and checked by profiling and never decide a tick's result.
-The engine cannot interrupt a native module that does not return.
+| Capability | Adds |
+| --- | --- |
+| `scene-state` | Reads the state of the scene script |
+| `poses` | Reads the poses of movable entities |
+| `checkpoint` | Can request a save |
+| `presentation` | Can set the pose of a movable entity, the camera and one sound |
 
-## Failure, saves and replay
+A capability is denied unless the module declares it. A build fails with the
+module, the capability and the target when the target does not provide it. In
+version 1 all targets provide the same four.
 
-- A returned `ModuleErrorV1` has a stable code, module ID and phase. It follows
-  the existing recoverable error path and reports the build ID, scene, tick and
-  seed. Invalid output, exceeded fixed limits and a failed migration reject the
-  transaction and preserve the last committed state and save. Development
-  reports a useful source location; release errors resolve through the
-  separately kept symbol archive.
-- Rust panic is a defect, never a normal module result. Native builds catch a
-  supported unwind at the module boundary, discard that tick and report
-  `RG-PANIC`. As with [any Rust panic](architecture.md#after-the-error-window-is-dismissed),
-  the session cannot resume; restart and quit remain. A target or build that cannot unwind, including a WebAssembly
-  build without tested unwind support, must fail closed: stop the current
-  session, keep the last transactional checkpoint and report the build ID for
-  diagnosis. It must not claim same-session recovery after a trap. No unwind
-  crosses a C, platform or WebAssembly host boundary.
-- Saves store the module ID, interface version, state schema version and
-  bounded state value in the existing transactional checkpoint. Restore
-  verifies the exact module set before play. `migrate` is deterministic,
-  versioned and tested from every supported older schema; a failed or newer
-  save remains untouched. Compatible Rhai and HUD edits may still hot reload.
-  Changing a compiled module requires a player rebuild and session restart,
-  with a save migration when its state schema changes.
-- Replays record the same seed, tick inputs, ordered module IDs, interface and
-  schema versions, and committed state/command digests. CLI replay rejects a
-  module source or version mismatch and compares authoritative snapshots tick by tick
-  across native and web. Module output cannot depend on thread scheduling,
-  host locale, wall time or nondeterministic platform calls. Randomized hash
-  map order and platform math functions such as `f32::sin` can also differ
-  between targets, so v1 needs engine-supplied replacements and a test for them.
+One tick is one transaction:
 
-## Permissions and security boundary
+1. Every module and then the scene script read the values that the last tick
+   committed. No participant sees the results of another one in the same tick.
+2. The engine checks the outputs. Two participants cannot set the same pose, the
+   camera or a sound in one tick, so their order never decides a result.
+3. Everything commits together, or nothing does. After a rejected tick the
+   states, the save and the presentation are those of the tick before.
 
-Engine capabilities are deny-by-default and declared per module. The first
-version should allow only deterministic scene observations and typed
-presentation/checkpoint commands. Later storage, network or SDK requests need
-separate interfaces, user-visible project configuration and offline test
-doubles. A compiled native Rust crate runs in the player's process: an API
-capability list does not sandbox arbitrary Rust or its dependencies. V1 accepts
-trusted game-authored modules, reviews transitive licenses and forbids secrets
-in client builds. Untrusted mods require a separately designed isolation
-boundary. Browser sandboxing does not make module code or data secret.
+In a scene with a [`view` function](architecture.md#match-state-and-view), a
+module cannot set the camera or a sound, because these differ between players.
+When a tick leaves the scene, requests for poses, camera and sound are dropped.
+A module's state outlives the scene, and the module continues with it in the next
+scene that lists it. Modules do not run while the game is suspended.
 
-## Minimal engine-owned example and acceptance gate
+Fixed limits reject a tick the same way on every device:
 
-An engine-owned fixture declares `counter` for one scene. Its state is
-`{version: 1, count: 0}`. On an `increment` action it returns `count + 1`; on
-`save` it requests a checkpoint. No other tick changes state. A deliberately
-invalid output returns a module error before any state or save change.
+| Limit | Value |
+| --- | --- |
+| Modules in a game | 32 |
+| State of one module | 64 KiB of JSON, 32 nested levels |
+| Commands of one module in a tick | 256 |
+| Whole numbers | up to 2^53 − 1, as a browser save keeps them |
 
-Proposed game declaration and update logic, shown to define the interface
-rather than as code that compiles today:
+The engine stores a decimal without a fraction, such as `2.0`, as the whole
+number `2`, because a save returns it like that. Read it with `state.number`.
 
-```toml
-[[modules]]
-id = "counter"
-crate = "modules/counter"
-interface = "v1"
-state_version = 1
-scenes = ["room"]
-capabilities = ["checkpoint"]
+A module must be a function of its input and state. Do not read clocks, files,
+threads or the network, and keep nothing in statics or cells. Use `Map` and `Set`
+from the crate in place of `HashMap`, whose order varies, and `math` in place of
+`f32::sin` and similar functions, whose last digits differ between systems.
+
+`rgine profile` reports `modules` with the time, largest state and command count
+of each module, and `moduleUpdateUs` for all of them. Limit the latter with
+[`max_module_update_p95_us`](architecture.md#performance-budgets). Time varies
+between devices, so it never decides a tick. The engine cannot interrupt a module
+that does not return.
+
+## Failures
+
+| Failure | Result |
+| --- | --- |
+| Returned `ModuleErrorV1`, invalid output, exceeded limit, failed migration | `RG-MODULE` with module, phase and reason. The tick is dropped and play can continue. |
+| Panic on a native target | `RG-PANIC` with module, phase and source line. The engine catches it at the module boundary and drops the tick. The session cannot continue. |
+| Panic in the browser | `RG-PANIC` with the source line. WebAssembly cannot unwind here, so the whole player stops. |
+
+After a panic the error window offers restart and quit, and the last save is
+still there. A panic is a defect, so return a `ModuleErrorV1` for expected cases.
+Paths in messages start with `/game` in place of the folder on your computer.
+
+## Saves and replays
+
+- A checkpoint holds `modules.ID` with `interface`, `version` and `state` beside
+  the fields of the scene script. The script cannot use the field `modules` in
+  these games, and does not see it in `event.input.saved`.
+- A save that a module requests keeps the script's part of the previous
+  checkpoint.
+- Raise `state_version` in `game.toml` and in the crate when the shape of the
+  state changes, and convert older states in `migrate`. The engine calls it once
+  before the tick that reads the save.
+- A save from a newer version, with another interface or for a module that the
+  game no longer has is rejected and stays on disk. A module that the save does
+  not mention starts empty, so an update can add a module.
+- Snapshots contain `modules` and `moduleDigest`. The digest covers the state and
+  commands of every module call so far, so equal digests mean that every tick
+  was equal. Test reports list the module set with source hashes.
+- Scripts, scenes and HUDs still reload live. A changed module needs a new build
+  and a restarted session.
+
+## Security
+
+A module is compiled into the player and runs with all of its rights.
+Capabilities keep the interface small, but they do not sandbox Rust code or its
+dependencies. Use only code that you trust, and keep secrets out of it. Mods from
+other people need a separate design with real isolation.
+
+## Test fixture
+
+[fixtures/modules](../fixtures/modules/game.toml) is the engine's own example. Its
+`counter` counts and saves, its `probe` computes with the engine's math and
+random numbers and fails on request, and its `idle` crate is not declared, so no
+package may contain it. Run it with:
+
+```sh
+python3 tools/test-modules.py                   # test runner
+python3 tools/test-modules.py --web --desktop   # and the players
 ```
-
-```rust
-fn update(&self, input: TickInputV1, state: StateV1)
-    -> Result<TickOutputV1, ModuleErrorV1> {
-    let mut count = state.count()?;
-    if input.action("increment") { count += 1; }
-    let mut output = TickOutputV1::state(json!({"version": 1, "count": count}));
-    if input.action("save") { output.request_checkpoint()?; }
-    Ok(output)
-}
-```
-
-The implementation milestone must demonstrate that fixture on native and web:
-identical 120-tick replay snapshots and saved values, restoration in a fresh
-session, deterministic v1-to-v2 migration, rejection of a newer save, failure
-rollback, a panic report with the documented target-specific outcome, a
-missing-capability build error, and a package that contains only the declared
-module and required notices. Test both browser backends and the native targets
-claimed by the build. Record build profile, engine and game revisions, target,
-module set, package size and any untested devices. Do not tick M2.30 until
-these gates pass.
-
-The owner accepted the decisions behind this contract on 2026-12-24. They are in
-[the design interview](interview.md#native-game-module-decisions).

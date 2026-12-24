@@ -1,6 +1,7 @@
 """Check every Cargo dependency. Optionally collect notices for the browser runtime."""
 from pathlib import Path
 import json
+import os
 import re
 import subprocess
 import sys
@@ -27,12 +28,16 @@ def choose(expr):
 
 def inventory(platform=None, features=""):
     executable = "cargo" if sys.platform == "win32" else "tools/cargo"
-    command = [executable, "metadata", "--locked", "--all-features", "--format-version", "1"]
+    # The player of a game with native modules has a workspace of its own.
+    game = os.environ.get("RGINE_GAME_MODULES") if platform else None
+    workspace = ["--manifest-path", str(Path(game) / "Cargo.toml")] if game else []
+    command = [executable, "metadata", "--locked", "--all-features", "--format-version", "1",
+               *workspace]
     metadata = json.loads(subprocess.check_output(command, cwd=ROOT))
     packages = {p["id"]: p for p in metadata["packages"]}
-    tree = [executable, "tree", "--locked", "--prefix", "none"]
+    tree = [executable, "tree", "--locked", "--prefix", "none", *workspace]
     if platform:
-        tree.extend(["-p", "rgine-render", "--target", platform,
+        tree.extend(["-p", "rgine-game-player" if game else "rgine-render", "--target", platform,
                      "--edges", "normal", "--features", features])
     else:
         tree.extend(["--workspace", "--all-features", "--target", "all"])
@@ -44,6 +49,8 @@ def inventory(platform=None, features=""):
     for key, p in packages.items():
         if (p["name"], p["version"]) not in active:
             continue
+        if game and not p["source"]:
+            continue  # The owner of the game licenses its own crates.
         policy = choose(p["license"])
         if not policy:
             raise SystemExit(f'License review required for {p["name"]} {p["version"]}: {p["license"]}')

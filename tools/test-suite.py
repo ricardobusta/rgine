@@ -62,6 +62,7 @@ def native():
             "--features", "desktop-player", "--bin", "rgine-player", "--", "-D", "warnings")
         run(f"tools/build-{desktop}")
         run(PYTHON, "tools/test-next.py", "--lane", f"native-{desktop}")
+        run(PYTHON, "tools/test-modules.py", "--desktop", timeout=3600)
 
 
 def web():
@@ -83,6 +84,7 @@ def web():
                     for path in Path(area).glob("*/game.toml")}
         required = WEB.keys() | json.loads(Path("tools/replay-baseline.json").read_text()).keys()
         assert required <= projects, f"missing browser projects: {required - projects}"
+        projects.remove("fixtures/modules")  # Needs players of its own, see below.
         for project in sorted(projects):
             folder = root / project
             folder.parent.mkdir(exist_ok=True)
@@ -115,6 +117,7 @@ def web():
         run(CLI, "--project", "fixtures/physics", "export", "--development", "--inspector",
             "--output", inspected, capture=True)
         run("node", "tools/test-inspector.mjs", inspected, timeout=240)
+    run(PYTHON, "tools/test-modules.py", "--web", timeout=3600)
     run("node", "tools/test-preview.mjs", timeout=240)
     run("node", "tools/test-errors.mjs", timeout=240)
     run("node", "tools/test-instance-grid.mjs", "fixtures/instance-grid", timeout=240)

@@ -28,6 +28,9 @@ struct Archive {
     /// Each script with its line map when the package holds a compact copy.
     scripts: BTreeMap<String, Option<Vec<ScriptPlace>>>,
     player: Option<String>,
+    /// The game's own Rust sources, for games with native modules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    modules: Option<Value>,
 }
 
 fn build_id(id: &str) -> Result<&str> {
@@ -78,6 +81,7 @@ pub(crate) fn write(
         engine: crate::export::artifact_engine(&report["engine"]),
         scripts,
         player,
+        modules: report.get("nativeModules").cloned(),
     };
     fs::write(
         staging.path().join(INDEX),

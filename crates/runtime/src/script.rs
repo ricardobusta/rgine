@@ -104,6 +104,9 @@ pub struct Changes {
     /// The state of the `view` function, if it ran.
     #[serde(skip)]
     pub view_state: Option<Value>,
+    /// What the native modules of the tick return.
+    #[serde(skip)]
+    pub(crate) modules: crate::modules::ModuleTick,
 }
 
 /// An asset ID, or a map that also says when the asset may go.

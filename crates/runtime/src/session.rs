@@ -2,6 +2,7 @@ use crate::{
     ActionSource, AxisValue, Manifest, PlayerInput, PlayerStatus, Project, Residency, Scene,
     SpatialSound,
     controls::{Controls, Values, validate_sources},
+    modules::Modules,
     script::{Changes, LOCAL_EVENT, LOCAL_INPUT},
     spatial_audio::SpatialAudio,
 };
@@ -182,6 +183,16 @@ pub struct Snapshot {
     /// State of the scene's `view` function. It belongs to this screen.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub view_state: Option<Value>,
+    /// Committed state of each native module that has run.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub modules: BTreeMap<String, Value>,
+    /// Hash over the results of all module calls so far. Two replays that have
+    /// the same one had the same states and requests in every tick.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub module_digest: Option<String>,
+    /// The script's part of the last checkpoint, for a module that saves alone.
+    #[serde(skip)]
+    pub(crate) script_save: Option<Value>,
     /// The selected locale, or an empty string without localization.
     #[serde(skip)]
     pub locale: String,
@@ -279,6 +290,7 @@ pub struct Session {
     particle_timer: Option<Option<std::time::Duration>>,
     overflowed: Vec<crate::Pool>,
     log: ScriptLog,
+    modules: Modules,
     /// The asset that a host is loading ahead, and its missing sources.
     preload: Option<(String, Vec<String>)>,
 }
@@ -335,7 +347,7 @@ impl ScriptLog {
 
 impl Session {
     pub fn start(project: Project, seed: u32) -> Result<Self> {
-        let mut session = Self::initial(project, seed);
+        let mut session = Self::initial(project, seed)?;
         match session.enter() {
             Ok(()) => Ok(session),
             Err(error) => Err(crate::LoggedError::attach(error, session.log())),
@@ -351,7 +363,8 @@ impl Session {
         self.surface.viewport
     }
 
-    pub(crate) fn initial(project: Project, seed: u32) -> Self {
+    pub(crate) fn initial(project: Project, seed: u32) -> Result<Self> {
+        let modules = Modules::open(&project)?;
         let scene = &project.scenes[&project.manifest.entry];
         let mut frame = Snapshot {
             scene: scene.id.clone(),
@@ -371,6 +384,9 @@ impl Session {
             target: None,
             state: json!({}),
             view_state: None,
+            modules: BTreeMap::new(),
+            module_digest: None,
+            script_save: None,
             locale: default_locale(&project.manifest),
             local_player: 0,
             sprites: Vec::new(),
@@ -393,7 +409,8 @@ impl Session {
             pixel_ratio: 1.,
         };
         frame.viewport = surface.layout(scene).0.viewport;
-        Self {
+        Ok(Self {
+            modules,
             simulation: SceneSimulation::default(),
             controls: Controls::new(&project.manifest),
             project,
@@ -408,7 +425,7 @@ impl Session {
             overflowed: Vec::new(),
             log: ScriptLog::default(),
             preload: None,
-        }
+        })
     }
 
     // A deferred entry may be retried after each asset or decode batch.
@@ -426,6 +443,7 @@ impl Session {
             &mut frame,
             &mut assets,
             &self.controls.rest(),
+            &self.modules,
             &self.log,
         )?;
         self.project.discard_transfers();
@@ -526,6 +544,12 @@ impl Session {
             self.project.manifest.services == candidate.manifest.services,
             "service provider configuration changed, restart required"
         );
+        self.modules.check()?;
+        ensure!(
+            self.project.manifest.modules == candidate.manifest.modules
+                && self.project.module_sources == candidate.module_sources,
+            "native modules changed. Run `rgine modules build` and restart"
+        );
         let scene = candidate
             .scenes
             .get(&self.frame.scene)
@@ -564,7 +588,7 @@ impl Session {
             (&Input::default(), &controls.rest()),
             (&self.simulation, &animation),
             &[],
-            &self.log,
+            (&self.modules, &self.log),
         )?;
         ensure!(update.scene.is_none(), "reload requires a scene restart");
         let replace_particles = scene.particles != old_scene.particles
@@ -625,6 +649,8 @@ impl Session {
         };
         frame.state = update.state;
         frame.view_state = update.view_state;
+        frame.modules = update.modules.states;
+        frame.module_digest = update.modules.digest;
         frame.sprites = update.sprites;
         frame.poses = update.poses;
         frame.frames = update.frames;
@@ -745,7 +771,7 @@ impl Session {
         let shared = json!({
             "scene":frame.scene, "tick":frame.tick, "seed":frame.seed,
             "position":frame.position, "yaw":frame.yaw, "pitch":frame.pitch,
-            "blocked":frame.blocked, "state":frame.state, "poses":frame.poses,
+            "blocked":frame.blocked, "state":frame.state, "modules":frame.modules, "poses":frame.poses,
             "inactive":frame.inactive_entities, "controls":self.controls,
             "animation":self.simulation.animation.tick,
             "animations":self.simulation.animation.actors_snapshot(&self.project.scenes[&frame.scene]),
@@ -758,6 +784,11 @@ impl Session {
             return shared;
         }
         shared
+    }
+
+    /// What each native module cost when it last ran.
+    pub fn module_costs(&self) -> BTreeMap<String, crate::ModuleCost> {
+        self.modules.costs()
     }
 
     pub fn presentation_pool_stats(&self) -> Option<crate::PresentationPoolStats> {
@@ -977,6 +1008,7 @@ impl Session {
     }
 
     fn try_step(&mut self, input: &Input) -> Result<()> {
+        self.modules.check()?;
         input.validate(&self.project.manifest)?;
         let surface = input.viewport.map_or(self.surface, |viewport| Surface {
             viewport,
@@ -1030,6 +1062,10 @@ impl Session {
         next.sound = None;
         next.sound_playback = None;
         next.checkpoint = None;
+        if let Some(saved) = &input.saved {
+            self.modules
+                .restore(&self.project.manifest, saved, &mut next)?;
+        }
         if !next.suspended || input.lifecycle.is_some() {
             let service_step = self.services.process(&input.services);
             let mut update = dispatch(
@@ -1039,7 +1075,7 @@ impl Session {
                 (input, &controls),
                 (&self.simulation, &self.simulation.animation),
                 &service_step.events,
-                &self.log,
+                (&self.modules, &self.log),
             )?;
             let service_request = update.services.pop();
             if let Some(request) = &service_request {
@@ -1104,7 +1140,10 @@ impl Session {
             next.highlight = update.highlight;
             next.sound = clip;
             next.sound_playback = playback;
+            next.modules = update.modules.states;
+            next.module_digest = update.modules.digest;
             next.checkpoint = update.checkpoint;
+            next.keep_script_save(&self.project.manifest);
             next.apply_activity(scene, update.active);
             if let Some(cue) = cue {
                 let assets = staged.as_ref().unwrap_or(&self.assets);
@@ -1132,6 +1171,7 @@ impl Session {
                     &mut next,
                     staged.as_mut().unwrap(),
                     &controls.rest(),
+                    &self.modules,
                     &self.log,
                 )?;
             } else {
@@ -1148,6 +1188,7 @@ impl Session {
                             .save_physics
                             .then(|| next.checkpoint.as_mut().expect("validated checkpoint"));
                         world.advance(update.physics, !next.suspended, save)?;
+                        next.keep_script_save(&self.project.manifest);
                     }
                 }
                 if !scene.skeletons.is_empty() && (!next.suspended || !update.animations.is_empty())
@@ -1210,6 +1251,7 @@ fn activate(
     frame: &mut Snapshot,
     assets: &mut Residency,
     controls: &Controls,
+    modules: &Modules,
     log: &ScriptLog,
 ) -> Result<SceneSimulation> {
     #[cfg(feature = "scene-inspector")]
@@ -1260,7 +1302,7 @@ fn activate(
         (&Input::default(), controls),
         (&simulation, &simulation.animation),
         &[],
-        log,
+        (modules, log),
     )?;
     ensure!(
         change.scene.is_none(),
@@ -1289,6 +1331,8 @@ fn activate(
     assets.keep_preloads(scene);
     frame.state = change.state;
     frame.view_state = change.view_state;
+    frame.modules = change.modules.states;
+    frame.module_digest = change.modules.digest;
     frame.sprites = change.sprites;
     frame.poses = change.poses;
     frame.frames = change.frames;
@@ -1301,6 +1345,7 @@ fn activate(
     frame.sound_playback = playback;
     if change.checkpoint.is_some() {
         frame.checkpoint = change.checkpoint;
+        frame.keep_script_save(&project.manifest);
     }
     simulation.animation.play(scene, &change.animations);
     simulation.place_feet(scene, frame);
@@ -1369,19 +1414,26 @@ fn dispatch(
     (input, controls): (&Input, &Controls),
     (_simulation, animation): (&SceneSimulation, &crate::animation::Animation),
     service_events: &[crate::ServiceResult],
-    log: &ScriptLog,
+    (modules, log): (&Modules, &ScriptLog),
 ) -> Result<Changes> {
     let scene = &project.scenes[&frame.scene];
     let target = scene
         .entities
         .iter()
         .find(|e| Some(&e.id) == frame.target.as_ref());
+    // Modules and the script see the same committed values, and none sees what
+    // another one returns in this tick.
+    let mut module_tick = modules.run(project, frame, phase, controls)?;
+    let saved = input
+        .saved
+        .as_ref()
+        .map(|saved| crate::modules::script_part(&project.manifest, saved));
     let (origin, direction) = frame.view();
     let aim = json!({"origin":origin.to_array(), "direction":direction.to_array()});
     let mut event = json!({"phase":phase,"tick":frame.tick,"seed":frame.seed,"dt":1./TICK_RATE as f64,
         "data":(phase != "step").then_some(&scene.data),
         "target":target,"aim":aim,"input":controls,"viewport":frame.viewport,"calendar":frame.calendar,
-        "services":service_events,"animations":animation.actors_event(scene)});
+        "modules":frame.modules,"services":service_events,"animations":animation.actors_event(scene)});
     #[cfg(feature = "scene-inspector")]
     if let Some(target) = target {
         event["target"]["position"] = json!(frame.scene_position(target));
@@ -1390,7 +1442,7 @@ fn dispatch(
     for (name, value) in [
         ("pointers", json!(input.pointers)),
         ("touch", json!(input.touch)),
-        ("saved", json!(input.saved)),
+        ("saved", json!(saved)),
         ("viewport", json!(input.viewport)),
         ("calendar", json!(input.calendar)),
         ("lifecycle", json!(input.lifecycle)),
@@ -1431,7 +1483,9 @@ fn dispatch(
         script.update(&frame.state, &event, !log.quiet)
     };
     log.collect(frame, &scene.script, script);
-    let changes = changes?;
+    let mut changes = changes?;
+    module_tick.merge(project, frame, &mut changes, script.has_view())?;
+    changes.modules = module_tick;
     #[cfg(any(feature = "physics-2d", feature = "physics-3d"))]
     {
         let in_world = phase == "step" && _simulation.world.is_some() && changes.scene.is_none();
@@ -1686,6 +1740,14 @@ impl<'a> From<&'a Value> for HudValues<'a> {
 }
 
 impl Snapshot {
+    fn keep_script_save(&mut self, manifest: &Manifest) {
+        if !manifest.modules.is_empty()
+            && let Some(payload) = &self.checkpoint
+        {
+            self.script_save = Some(crate::modules::script_part(manifest, payload));
+        }
+    }
+
     pub fn hud_values(&self) -> HudValues<'_> {
         HudValues {
             view: self.view_state.as_ref(),

@@ -26,6 +26,16 @@ mod desktop;
 pub use desktop::{DesktopSurface, touch};
 #[cfg(all(target_os = "android", feature = "android-player"))]
 mod android_player;
+#[cfg(all(
+    feature = "desktop-player",
+    any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "linux",
+        target_os = "windows"
+    )
+))]
+pub mod desktop_player;
 mod local_lights;
 mod lod;
 pub mod materials;

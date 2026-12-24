@@ -1,0 +1,13 @@
+[package]
+name = "rgine-module-api"
+# The major version is the interface version. It moves on its own, so a game
+# states which interface it was written for.
+version = "1.0.0"
+description = "Interface between Rgine and the native modules of a game"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+libm = "0.2"
+serde_json.workspace = true

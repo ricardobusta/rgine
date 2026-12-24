@@ -3,7 +3,7 @@ use crate::{
     desktop_export::{DesktopBuild, DesktopTarget},
     export::WebBuild,
     jobs::Progress,
-    toolchain,
+    modules, toolchain,
     workspace::Workspace,
 };
 use anyhow::{Context, Result, ensure};
@@ -37,14 +37,6 @@ fn desktop(target: ExportTarget) -> Option<DesktopTarget> {
         ExportTarget::Ios => Some(DesktopTarget::Ios),
         ExportTarget::WebStatic | ExportTarget::ItchHtml5Zip | ExportTarget::Android => None,
     }
-}
-
-pub(crate) fn web_host(engine: &Value) -> PathBuf {
-    engine["sourceRoot"]
-        .as_str()
-        .map(PathBuf::from)
-        .unwrap_or_else(toolchain::source_checkout_default)
-        .join("target/web-host")
 }
 
 impl<'a> Selection<'a> {
@@ -115,14 +107,19 @@ impl<'a> Selection<'a> {
     ) -> Result<Value> {
         rgine_render::ui_html::check_project(project)?;
         let release = self.mode == BuildMode::Release;
+        let host = host_override.map_or_else(|| self.host(workspace, engine), Path::to_owned);
+        let modules = modules::provenance(workspace, project, release)?;
+        modules::check_player(workspace, project, &host.join(project.web_features()))?;
         let folder = self
             .symbols
             .clone()
             .or_else(|| release.then(|| workspace.0.join("symbols")));
         let warnings = |output: &Path| Vec::from_iter(workspace.export_warning(output));
         let Some(folder) = folder else {
-            let mut report =
-                self.package(workspace, project, engine, host_override, output, progress)?;
+            let mut report = self.package(workspace, project, engine, &host, output, progress)?;
+            if let Some(modules) = modules {
+                report["nativeModules"] = modules;
+            }
             report["warnings"] = json!(warnings(output));
             return Ok(report);
         };
@@ -130,7 +127,7 @@ impl<'a> Selection<'a> {
             !folder.starts_with(output),
             "keep the symbols outside the package"
         );
-        let file = self.player_symbols(project, engine, host_override);
+        let file = self.player_symbols(project, &host);
         ensure!(
             file.is_file() || !release,
             "the player has no symbols, build it again with tools/build-{}",
@@ -140,8 +137,10 @@ impl<'a> Selection<'a> {
                 target => desktop(target).map_or("web", DesktopTarget::name),
             }
         );
-        let mut report =
-            self.package(workspace, project, engine, host_override, output, progress)?;
+        let mut report = self.package(workspace, project, engine, &host, output, progress)?;
+        if let Some(modules) = modules {
+            report["nativeModules"] = modules;
+        }
         if self.symbols.is_none() {
             workspace.ignore_symbols(project)?;
         }
@@ -157,26 +156,25 @@ impl<'a> Selection<'a> {
         Ok(report)
     }
 
-    /// Debug data that the player build scripts write beside the player.
-    fn player_symbols(
-        &self,
-        project: &Project,
-        engine: &Value,
-        host_override: Option<&Path>,
-    ) -> PathBuf {
-        let (host, name) = match (self.target, desktop(self.target)) {
-            (_, Some(target)) => (target.host(engine), target.symbols()),
-            (ExportTarget::Android, _) => (
-                web_host(engine).with_file_name("android-host"),
-                "librgine_render.so",
-            ),
-            _ => (web_host(engine), "rgine_render_bg.wasm"),
+    /// The folder where the build scripts leave the player of this target.
+    fn host(&self, workspace: &Workspace, engine: &Value) -> PathBuf {
+        let name = match (self.target, desktop(self.target)) {
+            (_, Some(target)) => target.name(),
+            (ExportTarget::Android, _) => "android",
+            _ if self.options.inspector => "web-inspector",
+            _ => "web",
         };
-        host_override
-            .unwrap_or(&host)
-            .join(project.web_features())
-            .join("symbols")
-            .join(name)
+        modules::players(workspace, engine).join(format!("{name}-host"))
+    }
+
+    /// Debug data that the player build scripts write beside the player.
+    fn player_symbols(&self, project: &Project, host: &Path) -> PathBuf {
+        let name = match (self.target, desktop(self.target)) {
+            (_, Some(target)) => target.symbols(),
+            (ExportTarget::Android, _) => "librgine_render.so",
+            _ => "rgine_render_bg.wasm",
+        };
+        host.join(project.web_features()).join("symbols").join(name)
     }
 
     fn package(
@@ -184,7 +182,7 @@ impl<'a> Selection<'a> {
         workspace: &Workspace,
         project: &Project,
         engine: &Value,
-        host_override: Option<&Path>,
+        host: &Path,
         output: &Path,
         progress: &Progress,
     ) -> Result<Value> {
@@ -219,7 +217,7 @@ impl<'a> Selection<'a> {
             );
             return DesktopBuild {
                 target,
-                host: host_override.unwrap_or(&target.host(engine)),
+                host,
                 output,
                 development,
                 harden: self.compacts_scripts(),
@@ -232,24 +230,15 @@ impl<'a> Selection<'a> {
                 !(self.options.harden || self.options.encrypt_assets),
                 "hardening options currently require a web target"
             );
-            let host = engine["sourceRoot"]
-                .as_str()
-                .map(PathBuf::from)
-                .unwrap_or_else(toolchain::source_checkout_default)
-                .join("target/android-host");
             return AndroidBuild {
-                host: &host,
+                host,
                 output,
                 profile_name: self.name,
             }
             .run(workspace, project, engine, progress);
         }
-        let mut default_host = web_host(engine);
-        if self.options.inspector {
-            default_host.set_file_name("web-inspector-host");
-        }
         WebBuild {
-            host: host_override.unwrap_or(&default_host),
+            host,
             output,
             development,
             itch: self.target == ExportTarget::ItchHtml5Zip,

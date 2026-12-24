@@ -1,6 +1,6 @@
 //! A bounded worker per MCP session. Each Project and its Rhai VM live on
 //! the worker thread. Only progress and serialized results cross threads.
-use crate::{build::Selection, cook, profile, toolchain, workspace::Workspace};
+use crate::{build::Selection, cook, modules, profile, toolchain, workspace::Workspace};
 use anyhow::{Context, Result, ensure};
 use rgine_runtime::{BuildMode, BuildOptions, CookTarget, ExportTarget};
 use schemars::JsonSchema;
@@ -66,6 +66,10 @@ enum Task {
     },
     Cook {
         target: CookTarget,
+    },
+    /// Compile the native modules, without a target into the program that tests use.
+    BuildModules {
+        target: Option<CookTarget>,
     },
     #[schemars(skip)]
     #[serde(skip_deserializing)]
@@ -281,6 +285,14 @@ impl Job {
                 seed,
                 target,
             } => cook::test_project(workspace, project, scenario, *seed, *target, &progress)?,
+            Task::BuildModules { target } => {
+                progress.step("compile", 0, 0)?;
+                let options = modules::Build {
+                    target: *target,
+                    ..Default::default()
+                };
+                modules::build(workspace, &engine, options)?
+            }
             Task::Cook { target } => {
                 cook::run_with_progress(workspace, &project, *target, &progress)?.report
             }

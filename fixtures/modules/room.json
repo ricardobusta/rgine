@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "id": "room",
+  "script": "room.rhai",
+  "fixed_camera": true,
+  "required": ["ui-room"]
+}

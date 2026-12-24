@@ -59,6 +59,13 @@ For [scene physics](architecture.md#physics-module-contract), inspect `scene` an
 `physics.movements` and `physics.events` in preview snapshots. Use
 `preview_step` one tick at a time when inspecting individual events.
 
+For [native game modules](native-game-modules.md), read `nativeModules` in the
+capabilities resource. After a Rust change, queue `job_start` with the task
+`{"kind":"build_modules"}`, or with a `target` before an export, and restart the
+server when it has finished. The server runs the modules that it was started
+with and rejects a project whose modules changed. Snapshots show the committed
+`modules` and their `moduleDigest`.
+
 For [audio variation](architecture.md#audio-cue-variation), inspect `audioCue`
 in schemas and `audio_cues` in the project manifest. After a script emits
 `sound`, the preview shows the selected clip in `sound` and applied gain and
@@ -87,7 +94,7 @@ List game-defined content schemas and fixture parameters in the project guide. A
 | `error_explain` | Supply the `text` copied from an error window or log. Return the script file, line, column and function, the calling lines, and the engine functions of a panic. `symbols` names another [symbols folder](architecture.md#finding-the-cause-in-release-builds) than the project's `symbols/`. |
 | `import_plan`, `import_apply` | Preview or apply an authorized conversion plan. Return provenance, mappings, warnings, and actionable diagnostics. |
 | `build_export`, `job_status`, `job_cancel` | Queue a revision-pinned web-static or itch HTML5 export under `.rgine/builds`. Poll progress or request cancellation before publication. A completed job reports the artifact, total uncompressed bytes, the configured web budget if present, and an immutable `rgine://project/builds/JOB/project.json` manifest. An oversized export fails before publication. Release builds require a clean matching engine pin. |
-| `job_start`, `job_status`, `job_cancel` | Queue revision-pinned `test`, `profile`, or `cook` operations. Poll by the returned job ID. Duplicate operation IDs are idempotent for identical input in the current MCP session. |
+| `job_start`, `job_status`, `job_cancel` | Queue revision-pinned `test`, `profile`, `cook` or `build_modules` operations. Poll by the returned job ID. Duplicate operation IDs are idempotent for identical input in the current MCP session. |
 
 `build_export_profile` queues one target from a named project build profile.
 Check `exportTargets` and `pendingExportTargets` in the capabilities resource

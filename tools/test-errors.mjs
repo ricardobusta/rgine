@@ -191,8 +191,10 @@ async function exercise(context, profile, mode) {
     if (release && text.startsWith("RG-PANIC")) {
         const {stack} = explain(text);
         const engine = stack.flat().filter(call => /crates\/render\/src\/\w+\.rs$/.test(call.file ?? ""));
-        assert(engine.some(call => call.function?.includes("rgine_render::") && call.line > 0),
-            JSON.stringify(stack, null, 1));
+        // The compiler decides which engine functions keep their full name: an
+        // inlined one has a short name with its file and line.
+        assert(engine.some(call => call.function && call.line > 0), JSON.stringify(stack, null, 1));
+        assert(stack.flat().some(call => call.function?.includes("::")), JSON.stringify(stack, null, 1));
     }
     assert.equal(await choice("resume").count(), 0);
     assert(text.includes(index.buildId));

@@ -54,6 +54,7 @@ impl Defect {
     pub const GRAPHICS: &'static str = "RG-GRAPHICS";
     pub const ASSET: &'static str = "RG-ASSET";
     pub const SHADER: &'static str = "RG-SHADER";
+    pub const MODULE: &'static str = "RG-MODULE";
 
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {
@@ -295,6 +296,16 @@ mod stack {
             .map(|frame| *frame as usize)
             .collect()
     }
+}
+
+/// Say which part of the game a panic came from. The host takes the record
+/// later, with its stack. Returns the new message if the hook is installed.
+#[cfg(feature = "game-modules")]
+pub(crate) fn name_panic(source: &str) -> Option<String> {
+    let mut last = LAST_PANIC.lock().unwrap_or_else(|lock| lock.into_inner());
+    let record = last.as_mut()?;
+    record.message = format!("{source}: {}", record.message);
+    Some(record.message.clone())
 }
 
 pub fn take_panic() -> Option<PanicRecord> {

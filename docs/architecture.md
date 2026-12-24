@@ -220,6 +220,7 @@ Treat `<game>/.rgine/` as the game's disposable engine workspace, similar to Uni
 | `logs/`, `profiles/` | Local diagnostics and performance results | Yes; retain separately when they are regression evidence |
 | `temp/` | In-progress importer/exporter staging | Yes, when no engine job is running |
 | `transactions/` | Revisioned edit journals used for retry-safe MCP writes | Yes after no operation is in flight; lost journals only discard retry history |
+| `modules/` | Programs with the [native modules](native-game-modules.md) of the game, and their Cargo build | Yes; run `rgine modules build` again |
 | `local.toml` | Machine-specific engine checkout path | Regenerate with `rgine link` |
 
 Only remove generated workspace data while the project is not building or editing. Deleting cache/build data must never delete or rewrite a game's original sources. Explicitly retained runtime assets are a separate in-memory residency policy and do not make the local disk cache permanent.
@@ -311,6 +312,7 @@ The first line of the copied text is the error code and message:
 | `RG-GRAPHICS` | Lost graphics device or a command that it rejected |
 | `RG-SHADER` | Game shader that the graphics driver rejected, with its file and line |
 | `RG-EDIT` | Rejected live edit |
+| `RG-MODULE` | [Native game module](native-game-modules.md#failures) that returned an error, gave invalid output or does not match the program |
 | `RG-ENGINE`, `RG-PAGE` | Any other engine or page error |
 
 Native players write a log for each game to `logs/` in their data folder, for example `~/Library/Application Support/Rgine/logs/` on macOS, `~/.local/share/rgine/logs/` on Linux and `%LOCALAPPDATA%\Rgine\logs\` on Windows. The file holds up to 1 MiB and the previous 1 MiB is kept beside it. The error window shows its path. In the native window Enter continues, R restarts, C copies, Q quits and the arrow keys scroll. Set `RGINE_PANIC_TICK=30` to make a desktop player panic at tick 30 and check the window on a new system. `--window-frames` and `--probe-ticks` runs open no window and fail immediately.
@@ -378,7 +380,7 @@ A closure can capture variables while the call runs, for example `list.filter(|i
 
 ### Native game modules
 
-Status **Designed, not implemented** · Games can write performance-critical systems as Rust modules compiled into the player. Scripts remain the default for game rules. Modules live in the game repository, run inside the fixed tick and follow the same replay, save and failure contracts as scripts. The [version 1 design](native-game-modules.md) defines the proposed API, target builds, failure and save behavior, permissions and acceptance gate. The project owner [accepted its decisions](interview.md#native-game-module-decisions) on 2026-12-24.
+Status **Implemented** · Games can write performance-critical systems as Rust modules compiled into the player. Scripts remain the default for game rules. Modules live in the game repository, run inside the fixed tick and follow the same replay, save and failure contracts as scripts. `rgine modules build` compiles them into the test runner and the players of one game. [Native game modules](native-game-modules.md) explains how to add one, the interface, saves, failures and limits.
 
 ### Physics module contract
 
@@ -775,6 +777,7 @@ max_triangles = 200000
 max_mesh_draw_calls = 300
 max_live_particles = 1024
 max_particle_update_p95_us = 100
+max_module_update_p95_us = 500
 ```
 
 Every field is optional, and each applies to the frames measured after the

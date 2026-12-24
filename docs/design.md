@@ -39,7 +39,7 @@ Status **Draft for interview** · A requirement comes from the project brief. A 
 - **Global illumination.** Use precomputed lighting on web and mobile, and dynamic global illumination on desktop and consoles. [Tiers](architecture.md#rendering-tiers).
 - **View style per camera.** Set pixel-perfect or realistic on each camera, with an optional scene default. The developer required mixing both in one game and left the granularity open. The per-camera choice is an engine design decision and can change. [Contract](architecture.md#view-styles).
 - **Material shaders.** Games can supply their own material shaders. The engine still owns render passes, and user-scriptable render pipelines stay out of scope.
-- **Native game modules.** Games can use Rust modules in addition to scripts. [Contract](architecture.md#native-game-modules).
+- **Native game modules.** Games can use Rust modules in addition to scripts. [Contract](native-game-modules.md).
 - **Players and match state.** Key input by player and separate shared match state from what belongs to each screen. [Contract](architecture.md#players-and-online-readiness).
 - **Failures and logs.** Follow the [failure handling contract](architecture.md#failure-handling). Rejected live edits show the error window and keep the last working version. Release logs stay on the device unless the game enables sending and the player consents.
 - **Memory.** Set asset limits per platform, end conditions for retained assets and protection from script reference cycles, and run a 30-minute leak test. [Rules](architecture.md#memory-rules).

@@ -1,0 +1,44 @@
+version = 1
+name = "Rgine module probes"
+description = "Two Rust modules count, compute and fail beside their scene scripts."
+entry = "room"
+save_id = "rgine.module-probes"
+actions = ["increment", "save", "travel", "spin", "fail", "invalid", "panic"]
+
+[input.bindings]
+increment = { keyboard = ["KeyI"] }
+save = { keyboard = ["KeyK"] }
+travel = { keyboard = ["KeyT"] }
+spin = { keyboard = ["KeyR"] }
+fail = { keyboard = ["KeyF"] }
+invalid = { keyboard = ["KeyV"] }
+panic = { keyboard = ["KeyP"] }
+
+[scenes]
+room = "room.json"
+lab = "lab.json"
+
+[assets.box]
+path = "box.rgm"
+
+[assets.ui-room]
+path = "room.html"
+
+[[modules]]
+id = "counter"
+crate = "modules/counter"
+interface = "v1"
+state_version = 1
+scenes = ["room"]
+capabilities = ["checkpoint"]
+
+[[modules]]
+id = "probe"
+crate = "modules/probe"
+interface = "v1"
+state_version = 1
+scenes = ["lab"]
+capabilities = ["poses", "presentation", "scene-state"]
+
+[tests]
+replay = "replay.json"

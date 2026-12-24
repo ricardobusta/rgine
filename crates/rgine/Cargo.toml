@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+game-modules = ["rgine-render/game-modules"]
+
 [dependencies]
 rgine-runtime = { workspace = true, features = ["physics-2d", "physics-3d"] }
 rgine-render = { workspace = true, features = ["embedded-shaders", "gpu-counters"] }

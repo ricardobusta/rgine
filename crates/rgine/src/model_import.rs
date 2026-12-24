@@ -258,10 +258,11 @@ pub(crate) fn read(
             inputs.insert(path.to_owned(), bytes);
         }
     }
-    let project = Project::read_cached(previous, |name| {
+    let mut project = Project::read_cached(previous, |name| {
         inputs.get(name).cloned().map_or_else(|| read(name), Ok)
     })?;
     rgine_render::materials::validate(&project)?;
+    crate::modules::attach(workspace, &mut project)?;
     Ok(project)
 }
 

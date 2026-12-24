@@ -178,7 +178,7 @@ impl BundlePlayer {
                 }
             })?;
         Ok(Self {
-            game: Session::initial(project, seed),
+            game: Session::initial(project, seed)?,
             entered: false,
             input: None,
             pending: None,

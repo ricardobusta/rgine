@@ -20,7 +20,17 @@ case "$features" in
     ""|physics-2d|physics-3d|physics-2d,physics-3d) ;;
     *) echo "usage: tools/build-$platform [physics-2d|physics-3d|physics-2d,physics-3d]" >&2; exit 2 ;;
 esac
-host="target/$platform-host${features:+/$features}"
+# `rgine modules build` sets this to the generated crate that adds the Rust
+# modules of a game. Everything it makes stays in the project of that game.
+package=rgine-render
+output=target
+hosts=target
+if [ -n "${RGINE_GAME_MODULES:-}" ]; then
+    package=rgine-game-player
+    output=$RGINE_GAME_MODULES/target
+    hosts=$RGINE_GAME_MODULES/players
+fi
+host="$hosts/$platform-host${features:+/$features}"
 mkdir -p "$host"
 receipt="$host/rgine-host.lock"
 printf 'development\n' > "$receipt"
@@ -31,6 +41,10 @@ fi
 separator=$(printf '\037')
 flags=${CARGO_ENCODED_RUSTFLAGS:-$(printf '%s' "${RUSTFLAGS:-}" | tr ' ' '\037')}
 export CARGO_ENCODED_RUSTFLAGS="${flags:+$flags$separator}--remap-path-prefix=$PWD=/engine${separator}--remap-path-prefix=$registry=/cargo"
+if [ -n "${RGINE_GAME_MODULES:-}" ]; then
+    game=$(cd "$RGINE_GAME_MODULES/../.." && pwd)
+    CARGO_ENCODED_RUSTFLAGS="$CARGO_ENCODED_RUSTFLAGS${separator}--remap-path-prefix=$game=/game"
+fi
 # Function names and lines go to a file that exports keep out of the package.
 export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
 case "$platform" in
@@ -57,8 +71,10 @@ case "$triple" in
         export CARGO_ENCODED_RUSTFLAGS="$CARGO_ENCODED_RUSTFLAGS${separator}-Ctarget-feature=+crt-static"
         ;;
 esac
-tools/cargo build --locked --release --target "$triple" -p rgine-render --bin rgine-player --features "$player_features"
-built="target/$triple/release"
+tools/cargo build --locked --release --target "$triple" \
+    ${RGINE_GAME_MODULES:+--manifest-path "$RGINE_GAME_MODULES/Cargo.toml" --target-dir "$output"} \
+    -p "$package" --bin rgine-player --features "$player_features"
+built="$output/$triple/release"
 mkdir -p "$host/symbols"
 case "$platform" in
     linux)

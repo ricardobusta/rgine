@@ -3,7 +3,7 @@ use rgine_runtime::{
     BuildMode, CookTarget, PerformanceBudget, PresentationPoolStats, Project, Session,
 };
 use serde_json::{Value, json};
-use std::time::Instant;
+use std::{collections::BTreeMap, time::Instant};
 
 pub fn profile(
     project: Project,
@@ -42,6 +42,7 @@ pub fn measure(
         .copied();
     let mut session = Session::start(project, scenario.seed)?;
     let mut particle_times = Vec::new();
+    let mut modules = ModuleSamples::default();
     let mut samples = Vec::with_capacity(frames as usize);
     let mut rendering = Vec::with_capacity(frames as usize);
     let resolution = [session.frame.viewport.width, session.frame.viewport.height];
@@ -107,6 +108,7 @@ pub fn measure(
         }
         if index >= warmup {
             samples.push(update_us);
+            modules.add(&session);
             if let Some(time) = session.time_particles() {
                 particle_times.push(time.as_secs_f64() * 1_000_000.);
             }
@@ -157,10 +159,51 @@ pub fn measure(
         "gpuTimingScope":"render_passes","gpuTimestampSupported":gpu_timestamp_supported,"gpuTimestampCoverage":gpu_timestamp_coverage,
         "gpuMs":stats(gpu),"assets":session.assets.report(),"memory":session.memory(),"presentationPool":presentation_pool,
         "particlePool":particle_pool,"particleUpdateUs":stats(particle_times)});
+    modules.report(&mut report);
     if let (Some(target), Some(budget)) = (target, budget) {
         report["performance"] = verdict(target, &budget, &report);
     }
     Ok(report)
+}
+
+/// What the native modules cost in each measured tick.
+#[derive(Default)]
+struct ModuleSamples {
+    totals: Vec<f64>,
+    modules: BTreeMap<String, (Vec<f64>, usize, usize)>,
+}
+
+impl ModuleSamples {
+    fn add(&mut self, session: &Session) {
+        let costs = session.module_costs();
+        if costs.is_empty() {
+            return;
+        }
+        let mut total = 0.;
+        for (id, cost) in costs {
+            let time = cost.time.as_secs_f64() * 1_000_000.;
+            total += time;
+            let (times, bytes, commands) = self.modules.entry(id).or_default();
+            times.push(time);
+            *bytes = cost.state_bytes.max(*bytes);
+            *commands = cost.commands.max(*commands);
+        }
+        self.totals.push(total);
+    }
+
+    fn report(self, report: &mut Value) {
+        if self.modules.is_empty() {
+            return;
+        }
+        let modules = self.modules.into_iter();
+        let modules = modules.map(|(id, (times, bytes, commands))| {
+            let entry = json!({"updateUs":stats(times), "peakStateBytes":bytes,
+                "peakCommands":commands});
+            (id, entry)
+        });
+        report["modules"] = Value::Object(modules.collect());
+        report["moduleUpdateUs"] = stats(self.totals);
+    }
 }
 
 /// The export target whose limits apply to a profile on this computer.
@@ -186,6 +229,7 @@ fn verdict(target: CookTarget, budget: &PerformanceBudget, report: &Value) -> Va
                 "max_gpu_p95_ms" => &report["gpuMs"]["p95"],
                 "max_triangles" if rendered => &report["peakTriangles"],
                 "max_mesh_draw_calls" if rendered => &report["peakMeshDrawCalls"],
+                "max_module_update_p95_us" => &report["moduleUpdateUs"]["p95"],
                 "max_live_particles" => &report["particlePool"]["highWater"],
                 "max_particle_update_p95_us" => &report["particleUpdateUs"]["p95"],
                 _ => &Value::Null,

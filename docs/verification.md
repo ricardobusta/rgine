@@ -958,6 +958,64 @@ On 2026-12-16 the real engine checkout at `a585424` passed linking, trusted Code
 
 Temporary copies of Pocket Arcade and Sunwake also launched preview from their own directories using one engine binary. They resolved the same engine lock, recorded matching development override hashes and had different project-scoped MCP entries. The browser manifests identified the correct games and both servers returned Wasm. Opening the exported artifact through the interactive Codex client remains a separate check.
 
+## Native game modules
+
+The [fixture](../fixtures/modules/game.toml) belongs to the engine. Its
+`counter` module keeps a saved number, `probe` uses scene state, poses and
+presentation and can fail on request, and `idle` is never declared. The check
+builds the fixture in `target/test-modules` and never changes the source copy:
+
+```sh
+python3 tools/test-modules.py                  # the program behind rgine test, part of tools/check
+python3 tools/test-modules.py --web --desktop  # also the browser player and this system's player
+```
+
+| Recorded | Value |
+| --- | --- |
+| Engine | 0.1.8, the change that added modules on top of `eb7ffaf` |
+| Game | The fixture at that engine revision, copied to `target/test-modules` without a commit of its own |
+| Modules | `counter` with saved version 1 and then 2, `probe` with saved version 1, all interface v1 |
+| Profile | Development export of a release player. The program behind `rgine test` is a development build |
+| Targets | Linux x86-64 with Vulkan, and Chrome for Testing 159 with WebGPU and WebGL2 |
+| Package | 11,284,392 bytes for the web directory and 22,132,705 bytes for the Linux folder |
+| Machine | A Linux container without a GPU, with software rendering on every backend |
+
+What passed on 2026-12-24:
+
+- The replay takes one snapshot after each of its 120 ticks. The native
+  program, WebGPU and WebGL2 produce equal snapshots, including saved values:
+  242 comparisons. Web and native cooks give the same results as the authored
+  project.
+- The packaged Linux player and the browser restore a save in a new session.
+  Version 2 of the game migrates it to the same result every time. Version 1
+  then rejects the newer save and leaves it unchanged.
+- An error and a panic in a module discard the whole tick. A live session
+  continues from the last good tick. The Linux player ends with an error that
+  names the module, and the browser opens its error window. Before this work, a panic
+  during a tick in a development browser build did not open that window.
+- Games without modules keep their player. The browser player is less than 1%
+  larger than before this work in each of its four physics variants.
+- Builds stop on a capability that the target lacks, for all six targets, and
+  on a crate made for another interface version. The error names the cause.
+  Validation asks for a new build after a change in the Rust source.
+- Packages hold the code of the two declared modules, their versions, and the
+  notices of their dependencies. They hold no Rust source, no path of the
+  build machine and nothing from `idle`.
+- The live preview asks for a new build when the Rust source changes, and
+  accepts changes to scripts and scenes without one.
+
+Fourteen other browser tests cannot pass in that container: its WebGPU
+screenshots are blank, and software rendering exceeds several time limits,
+including the one of the gallery's browser replay. All of them fail at
+`ed57d23` without this change too, so they need a run on a computer with a GPU.
+They were not repeated after the change moved onto `eb7ffaf`. The fixture and
+`tools/check` were.
+
+These runs do not cover macOS, Windows, the iOS Simulator, Android, any
+physical GPU, a release export from a committed game, or a real game's
+bottleneck. They measure no performance gain: the counter is too small for
+that.
+
 ## Profiling interface
 
 ### Codex GPU profiling

@@ -13,6 +13,9 @@ audio-device = ["dep:cpal"]
 scene-inspector = []
 physics-2d = ["dep:rapier2d"]
 physics-3d = ["dep:rapier3d"]
+# Run the native modules of a game. The program that turns this on defines
+# `rgine_game_modules`, as the build files made by `rgine modules build` do.
+game-modules = ["dep:rgine-module-api"]
 
 [dependencies]
 anyhow.workspace = true
@@ -21,6 +24,7 @@ serde_json.workspace = true
 schemars.workspace = true
 glam.workspace = true
 blake3 = "1"
+rgine-module-api = { workspace = true, optional = true }
 png = "0.18"
 toml = "0.9"
 rhai = { version = "1.27", default-features = false, features = ["std", "runtime-rng", "compact_str", "serde", "no_module", "no_time", "no_custom_syntax", "internals"] }
@@ -43,3 +47,7 @@ cpal = { version = "0.18.2", optional = true }
 
 [dev-dependencies]
 tempfile = "3"
+
+[[test]]
+name = "modules"
+required-features = ["game-modules"]
