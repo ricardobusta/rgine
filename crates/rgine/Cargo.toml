@@ -26,3 +26,6 @@ object = { version = "0.40", default-features = false, features = ["read", "std"
 
 [build-dependencies]
 blake3 = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+mach2 = "0.6"

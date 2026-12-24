@@ -190,6 +190,12 @@ listener gains each committed tick so the mixer updates motion and retires
 expired voices. Device output uses its bounded callback command queue. Verify
 physical playback and queue delay separately before claiming device coverage.
 
+**Mac memory measurement.** Read the current process's resident size through
+the Mach task API for native soaks. The shell `ps` command can be unavailable
+in sandboxed runs. Treat short runs as smoke checks; retain the 30-minute Metal
+and browser gate before closing M2.32. Device GPU allocation accounting remains
+open where the backend does not expose it.
+
 | Question | Proposed default | What the answer determines |
 | --- | --- | --- |
 | What measurable workload represents the high-end goal? Which entity counts, content sizes, effects and frame budgets make it demanding? | Use an engine-owned advanced sample to select algorithms, quality tiers and budgets for the mapped features. | Render passes, streaming, world partitioning, parallelism, memory limits and benchmark scale. |

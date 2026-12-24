@@ -202,7 +202,24 @@ fn process_bytes() -> Option<u64> {
     Some(kilobytes * 1024)
 }
 
-#[cfg(all(unix, not(target_os = "linux")))]
+#[cfg(target_os = "macos")]
+fn process_bytes() -> Option<u64> {
+    let mut info = std::mem::MaybeUninit::<mach2::task_info::mach_task_basic_info>::uninit();
+    let mut count = mach2::task_info::MACH_TASK_BASIC_INFO_COUNT;
+    let status = unsafe {
+        mach2::task::task_info(
+            mach2::traps::mach_task_self(),
+            mach2::task_info::MACH_TASK_BASIC_INFO,
+            info.as_mut_ptr().cast(),
+            &mut count,
+        )
+    };
+    (status == mach2::kern_return::KERN_SUCCESS
+        && count == mach2::task_info::MACH_TASK_BASIC_INFO_COUNT)
+        .then(|| unsafe { info.assume_init().resident_size })
+}
+
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
 fn process_bytes() -> Option<u64> {
     let output = std::process::Command::new("ps")
         .args(["-o", "rss=", "-p", &std::process::id().to_string()])

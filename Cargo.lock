@@ -2344,6 +2344,7 @@ dependencies = [
  "blake3",
  "clap",
  "flate2",
+ "mach2",
  "object",
  "png",
  "rgine-render",
