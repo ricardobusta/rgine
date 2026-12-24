@@ -260,6 +260,7 @@ The first line of the copied text is the error code and message:
 | `RG-POOL` | Full pool in a development build. List the pool in `allow_overflow` in `game.toml` when dropping entries is intended, for example `allow_overflow = ["particles"]` |
 | `RG-PANIC` | Rust panic, with its engine source location |
 | `RG-GRAPHICS` | Lost graphics device or a command that it rejected |
+| `RG-SHADER` | Game shader that the graphics driver rejected, with its file and line |
 | `RG-EDIT` | Rejected live edit |
 | `RG-ENGINE`, `RG-PAGE` | Any other engine or page error |
 
@@ -865,6 +866,58 @@ Without other settings the line is white and two pixels wide. The optional scene
 - It draws in each camera that shows the world, after `view_volumes` and before the HUD. `highlight` belongs to one screen, so a scene with a `view` function returns it from `view`.
 
 The highlighted entities draw again into a one-byte mask against the finished depth. Two passes measure the exact distance to the mask, along rows and then columns, and process only the part of the screen that the entities cover. A frame without a visible highlight runs none of these passes. The two mask images take two bytes per pixel, are created by the first highlight and stay until the scene changes. A scene with `outline` compiles the shaders as it loads. Without it, the first highlight compiles them.
+
+#### Game material shaders
+
+A game can draw a static mesh with its own WGSL shader. The file belongs to the project, like a script. The engine supplies the inputs and keeps ownership of passes, depth, draw order and colour encoding. Register the material in `game.toml`:
+
+```toml
+[materials.pool]
+shader = "shaders/pool.wgsl"
+reads_scene = true        # copy the image behind the surface, default false
+blend = "opaque"          # or "alpha", default "opaque"
+
+[materials.pool.params]   # every parameter with its default
+tint = [0.2, 0.7, 0.9]
+hue = 0.0
+```
+
+An entity uses it and can replace parameters:
+
+```json
+{"id":"pool","position":[0,0,0],"components":{"asset":"pool",
+ "custom_material":{"id":"pool","params":{"tint":[0.1,0.5,0.6]}}}}
+```
+
+The shader defines one function. It returns linear RGB and an opacity, which only `alpha` uses:
+
+```wgsl
+fn material(surface: Surface) -> vec4<f32> {
+    return vec4<f32>(scene_color(surface.pixel) * params.tint, 1.);
+}
+```
+
+| Name | Contents |
+| --- | --- |
+| `surface.position`, `surface.normal` | World position, and the flat unit normal that faces the camera |
+| `surface.color`, `surface.uv` | Vertex colour in linear RGB and mesh coordinates. RGM1 meshes have zero coordinates |
+| `surface.pixel` | Position in the camera's image in pixels, from the top left |
+| `params.NAME` | A declared parameter as `f32`, `vec2<f32>`, `vec3<f32>` or `vec4<f32>`, by the length of its default |
+| `frame.time`, `frame.camera`, `frame.height` | Simulation time in seconds, world position of the camera, and height of its image in pixels |
+| `frame.ambient`, `frame.sunlight`, `frame.sun_direction` | The scene's `lighting`. The direction points toward the light |
+| `frame.sky_top`, `frame.sky_horizon` | The scene's `sky`, or its background colour |
+| `atlas_color(uv)` | The scene's `material_atlas`, filtered, in linear RGB with alpha. White without an atlas |
+| `with_fog(color, position)` | The colour after the scene's fog |
+| `scene_color(pixel)` | The image behind the surface in linear RGB, at any pixel. Needs `reads_scene`. Positions outside the image use its edge |
+
+- **Behind the surface.** `scene_color` contains the sky, solid geometry, engine water and the custom surfaces farther away than the first one that reads the scene. All reading surfaces share this one copy. Where two of them overlap on screen, the nearer one does not show the farther one. Put faces that belong together in one mesh.
+- **Order.** Custom surfaces draw after engine water, from the farthest centre to the nearest. They test and write depth. `discard` leaves a hole in both.
+- **View volumes.** `view_volumes` still change the whole image while the camera is inside one. A shader that repeats the same tint should compare `frame.camera` with the box, passed as parameters, to avoid applying it twice.
+- **Cost of the copy.** One extra colour image per camera, at the size of that camera, and one full-screen draw per frame. The depth image must also be stored between two passes, which matters on tile-based phone GPUs. Nothing is copied in a scene without a reading material, or while its reading surfaces are outside the camera's view. The image is created by the first visible reading surface, stays until the scene changes and counts in `gpuTargetBytes`.
+- **Limits.** Custom materials work on static RGM meshes, without `material`, `pbr` or `water`. They cast and receive no shadows, stay out of planar reflections and outlines, and take no lights unless the shader computes them. A material has at most 16 parameters of finite numbers. Scripts cannot change parameters yet. Names that start with `rg_`, entry points, bindings and pipeline overrides belong to the engine.
+- **Portability.** Every shader is checked against the portable tier, so one source runs on Metal, Vulkan, Direct3D, WebGPU and WebGL2 and needs no fallback.
+- **Errors.** `rgine` checks shaders whenever it loads a project, so checks, edits, captures, the live preview and exports fail with `shaders/pool.wgsl:12:5` and the reason. The preview keeps the last working revision. A browser or driver can still reject a shader that passed. The player then reports `RG-SHADER` with the same file and line in its error window. After the player resumes, that surface is not drawn.
+- **Packaging.** Exports include the source files of the materials that shipped scenes use. Players compile them when a scene first needs them. The web player compiles them all while it loads.
 
 Scene `vertical_fov` sets the camera's vertical field of view in degrees and defaults to 65. `min_horizontal_fov` can still widen it on narrow screens.
 
