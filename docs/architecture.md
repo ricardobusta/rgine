@@ -93,7 +93,10 @@ to export one. The CLI stages the set under the project's ignored
 The report contains the project revision and an artifact report for each target.
 
 Targets currently include `web-static`, `itch-html5-zip`, `macos`, `linux`
-and `windows`. The `harden` and `encrypt_assets` options apply to web targets.
+and `windows`; an iOS Simulator development target is also available on Mac.
+`harden` compacts scripts for web, native desktop and iOS Simulator targets;
+native desktop release builds compact them by default. `encrypt_assets`
+applies only to web targets. Android script hardening remains unsupported.
 Texture and audio settings come from the project's platform cook table.
 Using `mode = "release"` requires the project's exact clean engine pin and
 matching runtime receipts. Packaged indexes record `buildProfileName` and
@@ -276,7 +279,7 @@ Replays fail on a full pool that is not listed, like development play. A live pr
 - Each release export writes its debug symbols, authored scripts and script line maps to `symbols/<build ID>/` in the project, and names that folder as `symbols` in its report. The package contains none of them. Keep the folder for as long as players can have that release, and do not publish it. `--symbols DIR` on `rgine export` chooses another folder, and also keeps an archive for a development export.
 - `rgine explain-error error.txt`, or the MCP tool `error_explain`, takes the copied text and returns the script file, line, column and function, the calling lines, and the engine functions of a panic. It finds the archive by the build ID and refuses an archive from another build.
 - The build ID covers the player binary as well as the content, so an archive always matches the addresses in the text. `tools/build-web` and the native build scripts put the player's symbols in `symbols/` beside it. A release export fails if they are missing.
-- Native packages contain authored scripts, so their errors already name the authored line. Web packages exported with `--harden` need the line map.
+- Ordinary native development packages contain authored scripts, so their errors already name the authored line. Hardened native and web packages need the line map kept in the separate symbol archive.
 - Windows panic stacks need a debugger with the archived `.pdb` file. The panic's source location is in the text.
 - Optionally keep the most recent inputs in a fixed-size buffer, so a report can help reproduce the failure as a replay.
 - Logs exclude save contents and personal data. They stay on the device by default. Sending reports to a service is an optional provider that needs the player's consent.
@@ -1167,9 +1170,14 @@ They load one at a time while the scene plays, without pausing it. The browser d
 Use `rgine export --harden` or set `harden: true` in the MCP
 `build_export` request to compact the packaged Rhai scripts. The exporter uses
 Rhai's tokenizer, validates the resulting project, and recalculates content
-hashes and startup byte counts before publication. The option applies to
-static web folders and itch.io ZIPs in development and release builds. The
-artifact manifest and result report original and packaged script bytes.
+hashes before publication. The option applies to static web folders, itch.io
+ZIPs and native desktop packages in development and release builds, plus iOS
+Simulator development packages. Native desktop release builds enable it by
+default; native development builds keep scripts readable unless explicitly
+hardened. The artifact manifest and result report
+original and packaged script bytes. Native player builds strip public symbols
+from the package while keeping a matching debug image outside it. Release
+archives retain the original scripts and line maps for `rgine explain-error`.
 Authored scripts and the ordinary cook cache retain their source text.
 Packaged script text remains readable and retains identifiers and string
 literals.

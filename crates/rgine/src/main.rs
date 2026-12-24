@@ -101,7 +101,7 @@ enum Command {
         /// Package the web export as an itch.io HTML5 upload ZIP.
         #[arg(long)]
         itch: bool,
-        /// Remove comments and insignificant whitespace from shipped Rhai scripts.
+        /// Compact shipped Rhai scripts; native release exports do this by default.
         #[arg(long)]
         harden: bool,
         /// Authenticate and encrypt cooked media in the web package.
@@ -400,8 +400,8 @@ fn main() -> Result<()> {
                 CookTarget::Ios => ExportTarget::Ios,
             };
             ensure!(
-                target.is_web() || !(itch || harden || encrypt_assets),
-                "--itch, --harden and --encrypt-assets currently require the web target"
+                target.is_web() || !(itch || encrypt_assets),
+                "--itch and --encrypt-assets currently require the web target"
             );
             let build = build::Selection {
                 name: None,

@@ -112,7 +112,9 @@ own playback key.
 
 Use `target: "macos"` or `target: "linux"` after building the matching player
 with `tools/build-macos` or `tools/build-linux`. The result's `entrypoint` is
-relative to the package directory. Web hardening options apply to web artifacts.
+relative to the package directory. `harden` applies to web, native desktop and
+iOS Simulator artifacts; native desktop release builds compact scripts by
+default. Asset encryption applies to web artifacts.
 
 `project_read_source` returns the current text, byte count, BLAKE3 hash, and project revision for a scene's registered Rhai script or an HTML file referenced by a `ui-*` asset. The source editor accepts complete updates up to 1 MiB for those same files. Planning parses the candidate project before a commit. Applying requires the source revision returned by the plan and a unique operation ID; a retry with the same request returns the committed result. `preview_reload` activates the new revision after validation. Cook profiles are authored in `game.toml`. The `asset_cook` tool writes generated cache data only. General source-engine import remains planned.
 

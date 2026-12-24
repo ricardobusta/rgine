@@ -196,6 +196,14 @@ in sandboxed runs. Treat short runs as smoke checks; retain the 30-minute Metal
 and browser gate before closing M2.32. Device GPU allocation accounting remains
 open where the backend does not expose it.
 
+**Native release code protection.** Keep authored Rhai readable in ordinary
+development packages, and compact it in native release packages. Allow an
+explicit hardened development export to test the same code path. Keep the
+matching original scripts, line maps and player debug image outside the app so
+release errors remain traceable. The shipped binary has its public symbols
+stripped. This adds friction to casual inspection, not secrecy; native binary
+obfuscation beyond stripping and platform device acceptance remain open.
+
 | Question | Proposed default | What the answer determines |
 | --- | --- | --- |
 | What measurable workload represents the high-end goal? Which entity counts, content sizes, effects and frame budgets make it demanding? | Use an engine-owned advanced sample to select algorithms, quality tiers and budgets for the mapped features. | Render passes, streaming, world partitioning, parallelism, memory limits and benchmark scale. |

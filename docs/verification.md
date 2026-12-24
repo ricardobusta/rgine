@@ -662,14 +662,36 @@ named `rgine-player.exe` without publishing an output. The Windows CI lane
 builds the host and runs its package and startup case. Windows startup and
 presentation still need verification on a Windows runner.
 
-## Compact web exports
+## Compact exports and native protection
 
 The required ZIP test checks repeatable output, removal of a synthetic source
 comment, and an equivalent native replay from the packaged scripts. An MCP
 contract checks that the export result and artifact manifest agree on the
 packaged script bytes. A local native run replayed all 30 authored routes
-against extracted hardened web content and passed 304 assertions. Hardened
-browser startup remains unverified.
+against extracted hardened web content and passed 304 assertions. The
+packaged browser startup, input, audio and save probes pass on WebGPU and
+WebGL2 as recorded in the M2.11 checklist item.
+
+On macOS 27.2.1 arm64, `tools/build-macos`, `tools/check` and the eight-case
+`native-macos` acceptance lane passed. The new M2.11 case compared an ordinary
+development app's readable Rhai with a hardened app's compact copy, checked
+that the original script and line map were only in the external symbol archive,
+and resolved a real packaged script error to its authored function and line.
+The existing M2.24 case confirmed the packaged player has no DWARF or public
+engine symbols, resolved a panic with the external debug image, and rejected a
+wrong build ID. A hardened development app, ad hoc signed without a developer
+account, opened through Finder; its exact player process owned one onscreen
+window. Its script shrank from 997 to 722 bytes. A separate clean-pinned
+release export, without `--harden`, compacted the same script by default,
+passed strict ad hoc signature verification and played two ticks. A second
+release app with a synthetic script failure resolved its authored function and
+line through its external archive. The release packages held neither the
+original script nor the debug image. `tools/build-ios` also produced an iOS
+Simulator player without signing credentials. An explicitly hardened iOS
+Simulator development export contained compact Rhai, with the original script
+and player debug image outside its app. It was inspected as a package but not
+installed or launched. Windows and Linux runtime checks, iOS installed
+runtime, and Android implementation and device checks remain open.
 
 The encrypted-media acceptance case verifies a static export and an extracted
 itch.io ZIP. It checks that a second export has a fresh key, that the CLI

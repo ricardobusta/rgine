@@ -140,11 +140,12 @@ impl<'a> Selection<'a> {
         if self.symbols.is_none() {
             workspace.ignore_symbols(project)?;
         }
+        let compacted = self.options.harden || (release && desktop(self.target).is_some());
         let symbols = crate::symbols::write(
             project,
             &folder,
             &report,
-            self.options.harden,
+            compacted,
             file.is_file().then_some(file.as_path()),
         )?;
         report["symbols"] = json!(symbols);
@@ -209,14 +210,15 @@ impl<'a> Selection<'a> {
         );
         if let Some(target) = desktop(self.target) {
             ensure!(
-                !(self.options.harden || self.options.encrypt_assets),
-                "hardening options currently require a web target"
+                !self.options.encrypt_assets,
+                "asset encryption currently requires a web target"
             );
             return DesktopBuild {
                 target,
                 host: host_override.unwrap_or(&target.host(engine)),
                 output,
                 development,
+                harden: self.options.harden || !development,
                 profile_name: self.name,
             }
             .run(workspace, project, engine, progress);

@@ -105,6 +105,7 @@ pub struct DesktopBuild<'a> {
     pub host: &'a Path,
     pub output: &'a Path,
     pub development: bool,
+    pub harden: bool,
     pub profile_name: Option<&'a str>,
 }
 
@@ -121,6 +122,7 @@ impl DesktopBuild<'_> {
             host,
             output,
             development,
+            harden,
             profile_name,
         } = *self;
         ensure!(
@@ -133,7 +135,38 @@ impl DesktopBuild<'_> {
             .parent()
             .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
-        let bundle = cook::run_with_progress(workspace, project, target.cook_target(), progress)?;
+        let mut bundle =
+            cook::run_with_progress(workspace, project, target.cook_target(), progress)?;
+        let protection = if harden {
+            let scripts: std::collections::BTreeSet<_> =
+                project.scenes.values().map(|scene| &scene.script).collect();
+            let mut before = 0;
+            let mut after = 0;
+            for (i, path) in scripts.iter().enumerate() {
+                progress.step("compact-scripts", i as u64, scripts.len() as u64)?;
+                let source = bundle
+                    .sources
+                    .get_mut(*path)
+                    .context("missing cooked script")?;
+                let compact = rgine_runtime::compact_script(std::str::from_utf8(source)?)
+                    .with_context(|| format!("compact {path}"))?;
+                before += source.len();
+                after += compact.len();
+                *source = compact.into_bytes().into();
+            }
+            let packaged = Project::read_cached(Some(project), |path| {
+                bundle
+                    .sources
+                    .get(path)
+                    .cloned()
+                    .context("missing packaged source")
+            })?;
+            bundle.stream = packaged.stream_plan()?;
+            Some(json!({"scripts":"rhai-compact","scriptCount":scripts.len(),
+                "originalScriptBytes":before,"packagedScriptBytes":after}))
+        } else {
+            None
+        };
         fs::create_dir_all(parent)?;
         let staging = tempfile::tempdir_in(parent)?;
         let (program, resources, plist) = target.layout(staging.path(), output);
@@ -203,6 +236,9 @@ impl DesktopBuild<'_> {
         if let Some(name) = profile_name {
             index["buildProfileName"] = json!(name);
         }
+        if let Some(protection) = &protection {
+            index["protection"] = protection.clone();
+        }
         export::seal_identity(&mut index, &program)?;
         fs::write(resources.join("project.json"), serde_json::to_vec(&index)?)?;
         // Only macOS has codesign. Another host reports the bundle as unsigned.
@@ -249,6 +285,9 @@ impl DesktopBuild<'_> {
         }
         if let Some(name) = profile_name {
             report["buildProfileName"] = json!(name);
+        }
+        if let Some(protection) = &protection {
+            report["protection"] = protection.clone();
         }
         Ok(report)
     }
