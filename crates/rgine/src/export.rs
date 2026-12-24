@@ -123,6 +123,7 @@ pub struct WebBuild<'a> {
     pub harden: bool,
     pub encrypt_assets: bool,
     pub inspector: bool,
+    pub version_label: bool,
     pub profile_name: Option<&'a str>,
 }
 
@@ -142,6 +143,7 @@ impl WebBuild<'_> {
             harden,
             encrypt_assets,
             inspector,
+            version_label,
             profile_name,
         } = *self;
         ensure!(!entry_exists(output)?, "choose an unused build output path");
@@ -322,6 +324,9 @@ impl WebBuild<'_> {
         }
         if let Some(name) = profile_name {
             index["buildProfileName"] = json!(name);
+        }
+        if version_label {
+            index["versionLabel"] = json!(concat!("RGine ", env!("RGINE_VERSION")));
         }
         if inspector {
             index["sceneInspector"] = json!(true);

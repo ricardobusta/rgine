@@ -65,6 +65,47 @@ Every game commits an `rgine.lock` that records the canonical engine repository 
 
 The sibling checkout path is machine-local configuration, stored in ignored `.rgine/local.toml` and `.codex/config.toml` files. These do not affect the committed pin. Before using a checkout, tooling checks that its repository and `HEAD` match `rgine.lock`. Pinned project commands reject a different commit or dirty engine checkout by default. A deliberate development override must pass `--allow-engine-override`; reports include the actual commit and a hash of uncommitted changes. Release exports require a lock and a clean matching checkout, even when development overrides are enabled elsewhere. Mark local playtests with `export --development`; a dirty engine can be used for them only with the explicit override. The engine does not have to be installed globally. A future launcher may cache multiple commit-pinned versions side by side and select the project's locked version. Exported games bundle the runtime and selected modules, so players do not need the developer CLI or engine checkout.
 
+### Engine versions
+
+The engine version is `version` under `[workspace.package]` in `Cargo.toml`.
+It has the form `MAJOR.MINOR.PATCH+COMMIT`, for example `0.1.0+e8dff03`. The
+build adds the short commit, so the number in `Cargo.toml` stays plain. A build
+from modified files ends in `.dirty`. `rgine --version` prints the full form.
+
+| Part | When it goes up |
+| --- | --- |
+| Major | From 0 to 1 when the [checklist](checklist.md) is complete. It stays 0 while the engine is incomplete |
+| Minor | When a package of features is finished. The patch returns to 0 |
+| Patch | On each iteration within the same package that enters `main` |
+
+Run `tools/bump-version.py patch`, `minor` or `major` once, right before the
+change enters `main`, and include `Cargo.toml` and `Cargo.lock` in that commit.
+Bumping in a long-lived branch only causes conflicts. The `rgine.lock` of a game
+still pins the full commit, because two commits can share a number.
+
+`--version-label` on `rgine export`, or `version_label = true` in the web options
+of a build profile, shows the version in the bottom-left corner of the page. The
+label ignores the pointer and appears in every scene. Other exports omit it.
+
+### Gallery on GitHub Pages
+
+`tools/publish-gallery.py` makes a release export of the [Rgine Gallery](../samples/gallery/README.md)
+from a clean checkout, with the version label. The result goes to the ignored
+`target/pages/site`, so trial builds never grow the repository. Test it under the
+published subpath with `node tools/test-pages.mjs`.
+
+With `--publish` the tool also replaces the versioned copy: `play/`, a root
+`index.html` that opens `play/`, and `.nojekyll`. Run it with `--publish`, commit
+or push that copy only when the owner asks to update the published gallery. The
+label names the source commit, which is the parent of the commit that adds the build.
+Pages may keep serving the previous files for about ten minutes after a push.
+
+Each published build adds its changed files to the Git history for good. Unchanged
+assets keep their content address and cost nothing. The tool stops at the Pages
+limits of 100 MB for a file and 1 GB for the site. The player needs no special HTTP
+headers and uses relative URLs, so it works in a subpath. Symbols stay in the
+ignored `target/pages-symbols` for `rgine explain-error`.
+
 ### Browser runtime provenance
 
 Run the project's `tools/build-web` command from the pinned engine checkout. It invalidates the selected player's previous receipt before compilation. A clean checkout with the same commit at the beginning and end of the build produces `rgine-host.lock` in that player's directory under `target/web-host`. The first line holds the full engine commit. The second records the selected features and is empty for the default player. The next three lines hold Git blob IDs for the JS bindings, Wasm and notices, in that order. The builder and exporter use the engine repository's object format and hash bytes without Git filters. Dirty and unversioned builds remain available for development.

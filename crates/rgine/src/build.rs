@@ -256,6 +256,7 @@ impl<'a> Selection<'a> {
             harden: self.options.harden,
             encrypt_assets: self.options.encrypt_assets,
             inspector: self.options.inspector,
+            version_label: self.options.version_label,
             profile_name: self.name,
         }
         .run(workspace, project, engine.clone(), progress)

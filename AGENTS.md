@@ -111,6 +111,15 @@ open questions and assumptions in [the interview](docs/interview.md).
 - Target Windows, macOS, Linux, Android, iOS and web. Use portable wgpu/WGSL
   rendering with Vulkan where supported, Metal on Apple targets and WebAssembly
   with WebGPU and WebGL2 fallback in browsers. Verify each claimed target.
+- Number the engine as `0.MINOR.PATCH+COMMIT` and follow the
+  [version rules](docs/architecture.md#engine-versions). Raise the minor when a
+  package of features is finished and the patch on each iteration within it. Run
+  `tools/bump-version.py patch` or `minor` once per change, right before it enters
+  `main`. The major stays 0 until the checklist is complete.
+- Commit a build of the gallery only when the owner explicitly asks to update the
+  one on GitHub Pages. Then run `tools/publish-gallery.py --publish`, which replaces
+  `play/`. Keep every other build in ignored folders. See
+  [the steps](docs/architecture.md#gallery-on-github-pages).
 - For itch.io, produce a self-contained HTML5 ZIP with root `index.html`,
   relative URLs and required notices. Check the packaged build over HTTP,
   including input, audio activation and storage. Track hosted iframe validation

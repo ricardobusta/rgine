@@ -243,6 +243,7 @@ impl Job {
                     harden: *harden,
                     encrypt_assets: *encrypt_assets,
                     inspector: *inspector,
+                    ..Default::default()
                 },
                 symbols: None,
             }),

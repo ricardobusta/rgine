@@ -25,7 +25,7 @@ use workspace::{Workspace, atomic_write};
 
 #[derive(Parser)]
 #[command(
-    version,
+    version = env!("RGINE_VERSION"),
     about = "Develop, inspect, replay, and profile Rgine projects"
 )]
 struct Options {
@@ -110,6 +110,9 @@ enum Command {
         /// Attach the live hierarchy inspector to a development web export.
         #[arg(long)]
         inspector: bool,
+        /// Show the engine version and commit in the bottom-left corner of a web export.
+        #[arg(long)]
+        version_label: bool,
         #[arg(long)]
         output: Option<PathBuf>,
         /// Folder that keeps script lines and player symbols by build ID. Releases use the
@@ -387,6 +390,7 @@ fn main() -> Result<()> {
             harden,
             encrypt_assets,
             inspector,
+            version_label,
             output,
             symbols,
             host,
@@ -402,8 +406,8 @@ fn main() -> Result<()> {
                 CookTarget::Ios => ExportTarget::Ios,
             };
             ensure!(
-                target.is_web() || !(itch || encrypt_assets),
-                "--itch and --encrypt-assets currently require the web target"
+                target.is_web() || !(itch || encrypt_assets || version_label),
+                "--itch, --encrypt-assets and --version-label currently require the web target"
             );
             let build = build::Selection {
                 name: None,
@@ -412,6 +416,7 @@ fn main() -> Result<()> {
                     harden,
                     encrypt_assets,
                     inspector,
+                    version_label,
                 },
                 mode: if development {
                     BuildMode::Development

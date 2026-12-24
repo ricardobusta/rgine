@@ -71,6 +71,15 @@ fn main() {
     });
 
     let (repository, commit, dirty_hash) = identity.unwrap_or_default();
+    // SemVer build metadata maps a version to its source without affecting precedence.
+    let mut version = env::var("CARGO_PKG_VERSION").expect("package version");
+    if let Some(short) = commit.get(..7) {
+        version.push_str(&format!("+{short}"));
+        if !dirty_hash.is_empty() {
+            version.push_str(".dirty");
+        }
+    }
+    println!("cargo:rustc-env=RGINE_VERSION={version}");
     println!("cargo:rustc-env=RGINE_BUILD_REPOSITORY={repository}");
     println!("cargo:rustc-env=RGINE_BUILD_COMMIT={commit}");
     println!("cargo:rustc-env=RGINE_BUILD_DIRTY_HASH={dirty_hash}");

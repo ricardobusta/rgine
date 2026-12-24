@@ -26,6 +26,8 @@ quick m2_15_seeded_audio_variation
 web m2_15_browser_audio_variation
 model-tools m2_16_blender_models
 quick m2_18_named_build_profiles
+quick m2_38_version_label
+quick m2_38_version_bumps
 quick m2_18_build_manager
 native m2_18_build_manager_http
 quick m2_19_inspector_is_opt_in

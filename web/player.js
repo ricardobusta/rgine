@@ -161,6 +161,12 @@ async function start() {
     let project = await (await fetchFile("project.json")).json();
     host.project = project;
     document.title = project.name;
+    if (project.versionLabel) {
+        const label = document.createElement("small");
+        label.id = "version";
+        label.textContent = project.versionLabel;
+        document.body.append(label);
+    }
     const requestedLocale = new URL(location.href).searchParams.get("locale");
     const queryLocale = project.localization?.locales[requestedLocale] ? requestedLocale : undefined;
     let selectedLocale = queryLocale ?? project.localization?.default;

@@ -37,6 +37,9 @@ pub struct BuildOptions {
     pub encrypt_assets: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub inspector: bool,
+    /// Show the engine version and commit in a corner of the page.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub version_label: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
@@ -75,6 +78,10 @@ impl BuildProfile {
             ensure!(
                 target.is_web() || !options.encrypt_assets,
                 "build profile {name} asset encryption requires a web target"
+            );
+            ensure!(
+                target.is_web() || !options.version_label,
+                "build profile {name} version label requires a web target"
             );
             ensure!(
                 *target != ExportTarget::Android || !options.harden,

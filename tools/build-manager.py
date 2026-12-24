@@ -186,7 +186,8 @@ def desktop(cli, project, allow_override):
                     continue
                 flags = profile.get("options", {}).get(key, {})
                 active = [label for field, label in (("harden", "compact scripts"),
-                          ("encrypt_assets", "encrypted media"), ("inspector", "scene inspector")) if flags.get(field)]
+                          ("encrypt_assets", "encrypted media"), ("inspector", "scene inspector"),
+                          ("version_label", "version label")) if flags.get(field)]
                 if active:
                     flagged.append(f"{manager.TARGET_LABELS[key]} · {', '.join(active)}")
             if pending_selection:

@@ -29,6 +29,9 @@
     [data-safe-area] [data-stick="look"]{left:auto;right:24px}
     [data-safe-area] [data-button]{right:24px}
     [data-active]{background:#39436faa;border-color:currentColor}
+    /* HUD styles are global, so reset what they set for this element. */
+    #version {all:initial; position:fixed; left:calc(var(--rgine-safe-left) + 8px); bottom:calc(var(--rgine-safe-bottom) + 6px);
+      font:11px/1.2 ui-monospace,monospace; color:#fff; opacity:.7; text-shadow:0 0 2px #000,0 1px 2px #000; pointer-events:none}
     #status {position:absolute; inset:44% 10% auto; text-align:center}
   </style>
 </head>
