@@ -8,6 +8,29 @@ import zlib
 from project import ProjectCase, ROOT
 
 
+def png_rows(data):
+    """Width, height and the bytes of each row of an eight-bit RGBA image."""
+    width, height = struct.unpack_from(">II", data, 16)
+    offset, compressed = 8, bytearray()
+    while offset < len(data):
+        length = struct.unpack_from(">I", data, offset)[0]
+        if data[offset + 4:offset + 8] == b"IDAT":
+            compressed.extend(data[offset + 8:offset + 8 + length])
+        offset += length + 12
+    lines, stride, rows = zlib.decompress(compressed), width * 4 + 1, []
+    above = bytes(width * 4)
+    for y in range(height):
+        kind, row = lines[y * stride], bytearray(lines[y * stride + 1:(y + 1) * stride])
+        for x in range(len(row) if kind else 0):
+            left, corner = (row[x - 4], above[x - 4]) if x >= 4 else (0, 0)
+            up = above[x]
+            nearest = min((left, up, corner), key=lambda value: abs(left + up - corner - value))
+            row[x] = (row[x] + (left, up, (left + up) // 2, nearest)[kind - 1]) % 256
+        rows.append(bytes(row))
+        above = row
+    return width, height, rows
+
+
 class Workloads(ProjectCase):
     def test_m1_4_native_capture_hud(self):
         self.manifest += '\n[assets.ui-stage]\npath = "hud.html"\n'
@@ -109,6 +132,24 @@ greeting = "Ready"
         self.invoke("capture", "--output", literal)
         self.assertEqual(hashlib.sha256(localized.read_bytes()).digest(),
                          hashlib.sha256(literal.read_bytes()).digest())
+
+    def test_m2_37_capture_lays_out_menus(self):
+        self.manifest += '\n[assets.ui-stage]\npath = "hud.html"\n'
+        self.scene["required"] = ["ui-stage"]
+        self.write()
+        # The button has no position or size of its own.
+        (self.root / "hud.html").write_text(
+            '<style>main{display:grid;place-items:center;background:#0000ff}'
+            'section{display:flex;width:50vw}button{flex:1;height:50vh;border:0;background:#ff0000}'
+            '</style><section><button></button></section>', encoding="utf8")
+        output = self.root / ".rgine/captures/menu.png"
+        self.invoke("capture", "--output", output)
+        width, height, rows = png_rows(output.read_bytes())
+        # Pixels along the middle row change from blue to red and back.
+        row = rows[height // 2]
+        red = [x for x in range(width) if row[x * 4:x * 4 + 3] == bytes((255, 0, 0))]
+        self.assertEqual((red[0], len(red)), (width // 4, width // 2))
+        self.assertEqual(rows[height // 8][:4], bytes((0, 0, 255, 255)))
 
     def test_m1_4_pixel_capture_hud(self):
         self.manifest += ('\n[assets.ui-stage]\npath = "hud.html"\n'

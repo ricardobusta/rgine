@@ -1,4 +1,5 @@
 //! The bundled font, and which text the engine can draw with it alone.
+use anyhow::Result;
 use fontdue::{Font, FontSettings};
 use std::sync::OnceLock;
 
@@ -6,20 +7,55 @@ use std::sync::OnceLock;
 const PORTABLE_SCALE: f32 = 2.;
 const PORTABLE_TEXTURE: u32 = 2048;
 
+/// The font every player contains.
+pub fn bundled() -> Result<&'static Font> {
+    static FONT: OnceLock<Result<Font, &'static str>> = OnceLock::new();
+    let font = FONT.get_or_init(|| {
+        let bytes = include_bytes!("../../../assets/fonts/NotoSans-Regular.ttf") as &[u8];
+        Font::from_bytes(bytes, FontSettings::default())
+    });
+    font.as_ref()
+        .map_err(|error| anyhow::anyhow!("invalid bundled HUD font: {error}"))
+}
+
+/// The bundled font that draws a character. Arrows, shapes and interface
+/// symbols come from a second one.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn face(character: char) -> Result<&'static Font> {
+    static SYMBOLS: OnceLock<Result<Font, &'static str>> = OnceLock::new();
+    let text = bundled()?;
+    if text.lookup_glyph_index(character) != 0 {
+        return Ok(text);
+    }
+    let symbols = SYMBOLS.get_or_init(|| {
+        let bytes = include_bytes!("../../../assets/fonts/NotoSansSymbols-Subset.ttf") as &[u8];
+        Font::from_bytes(bytes, FontSettings::default())
+    });
+    let symbols = symbols
+        .as_ref()
+        .map_err(|error| anyhow::anyhow!("invalid bundled symbol font: {error}"))?;
+    let known = symbols.lookup_glyph_index(character) != 0;
+    Ok(if known { symbols } else { text })
+}
+
+/// Height above and below the baseline at a font size. The bundled font asks
+/// for taller lines than the interface fonts that browsers use, so this keeps
+/// its centre and takes their height. Whole pixels, as in browsers.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn extents(size: f32) -> [f32; 2] {
+    [(size * 0.988).round(), (size * 0.212).round()]
+}
+
+/// Width of a zero, which is one CSS `ch`.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn zero_width(size: f32) -> f32 {
+    bundled().map_or(size / 2., |font| font.metrics('0', size).advance_width)
+}
+
 /// Whether one unshaped line of text fits the bundled font and glyph texture
 /// at every browser display scale. `size` is the authored font size.
 pub(crate) fn supports_simple_text(text: &str, size: f32) -> bool {
-    static FONT: OnceLock<Option<Font>> = OnceLock::new();
-    let Some(font) = FONT
-        .get_or_init(|| {
-            Font::from_bytes(
-                include_bytes!("../../../assets/fonts/NotoSans-Regular.ttf") as &[u8],
-                FontSettings::default(),
-            )
-            .ok()
-        })
-        .as_ref()
-    else {
+    let Ok(font) = bundled() else {
         return false;
     };
     let size = size * PORTABLE_SCALE;

@@ -50,6 +50,8 @@ pub mod shaders;
 mod shadow;
 mod sky_image;
 mod sprites;
+#[cfg(not(target_arch = "wasm32"))]
+mod ui_flow;
 mod ui_image;
 mod ui_overlay;
 mod ui_text;

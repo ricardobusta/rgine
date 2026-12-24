@@ -438,6 +438,17 @@ fn update(s,e) {
                             r"wayland|alsa|coreaudio|raw-window-handle|rgine-render|.*-sys$)")
         self.assertEqual(sorted(filter(system.match, names)), [])
 
+    def test_m2_37_unsupported_css_warns(self):
+        self.manifest += '\n[assets.ui-stage]\npath = "hud.html"\n'
+        self.scene["required"] = ["ui-stage"]
+        self.write()
+        hud = self.root / "hud.html"
+        hud.write_text("<style>p{display:flex;gap:4px;float:left}</style><p>Ready</p>", encoding="utf8")
+        self.assertEqual(self.invoke("validate")["warnings"],
+                         ["hud.html: native players ignore float:left"])
+        hud.write_text("<style>p{display:flex;gap:4px}</style><p>Ready</p>", encoding="utf8")
+        self.assertEqual(self.invoke("validate")["warnings"], [])
+
     def test_m2_31_reference_cycles_name_the_line(self):
         self.script = """fn update(s,e) {
     let node = #{};

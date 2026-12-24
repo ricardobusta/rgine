@@ -132,11 +132,11 @@ direct text for positioned nodes and safe-area containers. The first text face
 is bundled Noto Sans, with a retained glyph-mask pass; wrapping, nested text,
 font fallback, shaping and bidirectional layout remain open. An installed iOS Simulator probe
 samples the resulting GPU regions and injects a button tap through the normal
-pointer queue; its declared action reaches the script. Media queries, complex
-selectors, flow and flex layout,
-image drawing, richer controls and physical touch confirmation are
-still needed. Keep unsupported layout explicit until the same authored HUD can
-be seen and activated on both native and browser hosts.
+pointer queue; its declared action reaches the script. HUDs that need flow,
+flex, grid or richer styling use the separate
+[document layout](architecture.md#native-document-layout) on native hosts, so
+the browser keeps its own layout and the web player does not grow. Richer
+controls and physical touch confirmation are still needed.
 
 The browser export should present the engine viewport through its canvas and
 draw UI through the engine's shared layout and compositor. HTML and CSS are

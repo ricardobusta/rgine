@@ -798,7 +798,8 @@ Views replay and pixel-only shader package acceptance case passed. The
 `native-macos` acceptance lane also passed all seven cases after
 `tools/build-macos` rebuilt the player for the current project schema; a first
 run against a stale player had rejected the new memory budget field. The
-native Pocket Arcade HUD layout gap remains under M2.1. Windows and mobile
+native Pocket Arcade HUD layout gap was open at that commit and is closed by
+[document layout](#native-document-layout). Windows and mobile
 view runs remain open.
 
 Chrome WebGPU opened Pocket Arcade from gallery key 7 and Two Views from key 8.
@@ -808,11 +809,17 @@ Chrome captures at 1280 × 720 show the same Two Views world layout and sampled
 colors; minor moving details differ because the browser had advanced ticks.
 The Pocket Arcade world art is present on Metal, but its native HUD renders
 the CSS grid text at the upper left instead of the browser's centered stage
-menu, and the full-screen overlay darkens the background differently. This is
-part of the still-open native HUD work in M2.1. These temporary captures stay
-under the project's ignored `.rgine/visual` directory.
+menu, and the full-screen overlay darkens the background differently.
+[Document layout](#native-document-layout) closes this gap. These temporary
+captures stay under the project's ignored `.rgine/visual` directory.
 
 `rgine profile --render` now draws a pixel-perfect scene at its logical resolution. Earlier versions drew it at 1280 × 720, so their GPU times are not comparable.
+
+## Native document layout
+
+The 14 sample HUDs were drawn by the native renderer and by Chrome at 1280 × 720, 390 × 844 at 2× density and 844 × 390, over black and with the bundled Noto Sans in both. No sample uses unsupported CSS. Boxes agree within 5 pixels except in two menus. Labels in Japanese are narrower natively, because the bundled fonts lack those characters. The gallery menu at 2× is 9 pixels shorter in total, because Chrome rounds the height of small text up. The remaining differences come from kerning.
+
+On 2026-12-24 the captures of all sample and fixture scenes were also inspected on Linux with the lavapipe software adapter. Pocket Arcade now shows its centred stage grid. In the exported Linux player, clicks opened Pocket Arcade from the gallery menu and then Cargo Cove, the back button returned, and a narrow window switched to the portrait layout. macOS, Windows and mobile have not been run.
 
 ## Object outlines
 

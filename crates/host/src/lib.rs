@@ -15,6 +15,10 @@ pub mod native_host;
 pub mod platform;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod player;
-mod ui_font;
+#[cfg(not(target_arch = "wasm32"))]
+mod ui_css;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod ui_flow;
+pub mod ui_font;
 pub mod ui_html;
 pub mod ui_layout;

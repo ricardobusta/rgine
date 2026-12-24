@@ -431,7 +431,7 @@ impl NativeHost {
         hud.layout_localized(
             display.viewport,
             display.hud_scale,
-            game.frame.hud_values(),
+            game.hud_values(),
             game.project.manifest.localization.as_ref(),
             Some(&game.frame.locale),
             self.controls.mapper(),

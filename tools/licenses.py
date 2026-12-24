@@ -57,9 +57,10 @@ def inventory(platform=None, features=""):
                   for p in packages.values() if p["name"] == "serde")
     mit = (ROOT / "LICENSE").read_text()
     notices = [mit]
-    notices.append("Noto Sans Regular — SIL Open Font License 1.1\n"
+    notices.append("Noto Sans Regular and Noto Sans Symbols — SIL Open Font License 1.1\n"
                    "Copyright 2022 The Noto Project Authors\n"
-                   "https://github.com/notofonts/notofonts.github.io")
+                   "https://github.com/notofonts/notofonts.github.io\n"
+                   "https://github.com/notofonts/symbols")
     notices.append((ROOT / "assets/fonts/OFL.txt").read_text(encoding="utf8"))
     rhai = ROOT / "vendor/rhai"
     notices.append("Rhai 1.27.0 (MIT OR Apache-2.0)")
@@ -80,13 +81,16 @@ def inventory(platform=None, features=""):
         # These projects declare MIT in their registry manifests, but omit the
         # license file from the archives.
         repository = (p["repository"] or "").split("github.com/")[-1]
-        legacy_mit = repository.startswith("SSheldon/") or repository == "madsmtm/objc2"
+        holders = f"Copyright (c) {', '.join(p['authors']) or 'the objc2 authors'}"
+        if repository == "DioxusLabs/taffy":
+            holders = "Copyright (c) 2018 Visly Inc.\nCopyright (c) 2026 Taffy Authors"
+        legacy_mit = (repository.startswith("SSheldon/")
+                      or repository in ("madsmtm/objc2", "DioxusLabs/taffy"))
         if not files and policy != "CC0-1.0" and not (legacy_mit and policy == "MIT"):
             raise SystemExit(f"Missing notice text for {name} {version}")
         notices.append(f"{name} {version} — {policy}\nhttps://crates.io/crates/{name}/{version}")
         if not files and legacy_mit:
-            notices.append(mit.replace("Copyright (c) 2026 Rgine contributors",
-                                       f"Copyright (c) {', '.join(p['authors']) or 'the objc2 authors'}"))
+            notices.append(mit.replace("Copyright (c) 2026 Rgine contributors", holders))
         notices.extend(f.read_text(encoding="utf8") for f in files)
         if name == "gilrs":
             notices.append("SDL_GameControllerDB — Zlib\nhttps://github.com/mdqinc/SDL_GameControllerDB")

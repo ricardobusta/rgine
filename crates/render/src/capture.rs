@@ -36,7 +36,7 @@ pub fn capture(game: &Session) -> Result<Capture> {
         dimension: wgpu::TextureDimension::D2,
         format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
+        view_formats: &[format.remove_srgb_suffix()],
     });
     let stride = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
     let buffer = render.device.create_buffer(&wgpu::BufferDescriptor {
@@ -56,20 +56,22 @@ pub fn capture(game: &Session) -> Result<Capture> {
         let hud = HudDocument::parse(bytes, &game.project.manifest.actions)?.layout_localized(
             surface,
             1.,
-            game.frame.hud_values(),
+            game.hud_values(),
             game.project.manifest.localization.as_ref(),
             Some(&game.frame.locale),
             Some(&InputMapper::new(&game.project.manifest, None)?),
         )?;
-        UiOverlay::new(&render.device, format)?.draw(
-            &render.device,
-            &render.queue,
-            &mut encoder,
-            &view,
-            &hud,
-            [width, height],
-            Some(game),
-        )?;
+        UiOverlay::new(&render.device, format)?
+            .with_plain_views()
+            .draw(
+                &render.device,
+                &render.queue,
+                &mut encoder,
+                &view,
+                &hud,
+                [width, height],
+                Some(game),
+            )?;
     }
     encoder.copy_texture_to_buffer(
         target.as_image_copy(),

@@ -806,6 +806,8 @@ impl Player {
                 [width, height],
                 Some(&self.game),
             )?;
+        } else {
+            self.ui.release();
         }
         if let (Some(timer), Some(index)) = (&mut self.timer, slot) {
             timer.submit(index, &self.renderer, encoder);
@@ -813,7 +815,9 @@ impl Player {
             self.renderer.queue.submit([encoder.finish()]);
         }
         self.renderer.frame_submitted();
-        self.game.assets.track_gpu(self.renderer.gpu_work());
+        self.game
+            .assets
+            .track_gpu(self.ui.report(self.renderer.gpu_work()));
         image.present();
         Ok(())
     }

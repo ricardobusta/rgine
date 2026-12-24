@@ -24,6 +24,7 @@ pub(crate) struct ImageOverlay {
     texture_format: wgpu::TextureFormat,
     owner: (String, String),
     images: BTreeMap<(String, bool), wgpu::BindGroup>,
+    pub(crate) image_bytes: u64,
 }
 
 impl ImageOverlay {
@@ -83,7 +84,14 @@ impl ImageOverlay {
             },
             owner: Default::default(),
             images: BTreeMap::new(),
+            image_bytes: 0,
         }
+    }
+
+    /// Free the images of a HUD that no longer shows.
+    pub(crate) fn release(&mut self) {
+        self.images.clear();
+        self.image_bytes = 0;
     }
 
     pub(crate) fn draw(
@@ -99,7 +107,7 @@ impl ImageOverlay {
             && (self.owner.0 != game.project.revision || self.owner.1 != game.frame.scene)
         {
             self.owner = (game.project.revision.clone(), game.frame.scene.clone());
-            self.images.clear();
+            self.release();
         }
         let [width, height] = extent.map(|axis| axis as f32);
         let (mut vertices, mut keys) = (Vec::new(), Vec::new());
@@ -166,40 +174,15 @@ impl ImageOverlay {
     }
 
     fn load(
-        &self,
+        &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         game: &Session,
         id: &str,
         pixelated: bool,
     ) -> Result<wgpu::BindGroup> {
-        let image = game.assets.image(id).with_context(|| {
-            format!("HUD image {id} is not a loaded PNG asset. List it in the scene's required")
-        })?;
-        let max = device.limits().max_texture_dimension_2d;
-        ensure!(
-            image.width <= max && image.height <= max,
-            "HUD image {id} exceeds the GPU texture limit"
-        );
-        let texture = device.create_texture_with_data(
-            queue,
-            &wgpu::TextureDescriptor {
-                label: Some("HUD image"),
-                size: wgpu::Extent3d {
-                    width: image.width,
-                    height: image.height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: self.texture_format,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            &image.rgba,
-        );
+        let texture = texture((device, queue), game, id, self.texture_format)?;
+        self.image_bytes += bytes(&texture);
         Ok(device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("HUD image"),
             layout: &self.pipeline.get_bind_group_layout(0),
@@ -219,6 +202,48 @@ impl ImageOverlay {
             ],
         }))
     }
+}
+
+/// A project image on the GPU, with its first texel at the top left.
+/// Size of a texture with one level.
+pub(crate) fn bytes(texture: &wgpu::Texture) -> u64 {
+    let texel = texture.format().block_copy_size(None).unwrap_or(0);
+    u64::from(texture.width()) * u64::from(texture.height()) * u64::from(texel)
+}
+
+pub(crate) fn texture(
+    (device, queue): (&wgpu::Device, &wgpu::Queue),
+    game: &Session,
+    id: &str,
+    format: wgpu::TextureFormat,
+) -> Result<wgpu::Texture> {
+    let image = game.assets.image(id).with_context(|| {
+        format!("HUD image {id} is not a loaded PNG asset. List it in the scene's required")
+    })?;
+    let max = device.limits().max_texture_dimension_2d;
+    ensure!(
+        image.width <= max && image.height <= max,
+        "HUD image {id} exceeds the GPU texture limit"
+    );
+    Ok(device.create_texture_with_data(
+        queue,
+        &wgpu::TextureDescriptor {
+            label: Some("HUD image"),
+            size: wgpu::Extent3d {
+                width: image.width,
+                height: image.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        },
+        wgpu::util::TextureDataOrder::LayerMajor,
+        &image.rgba,
+    ))
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

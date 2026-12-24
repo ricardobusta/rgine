@@ -56,7 +56,15 @@ impl DesktopSurface {
             .ok_or_else(|| anyhow::anyhow!("no compatible native surface format"))?;
         config.present_mode = wgpu::PresentMode::Fifo;
         let renderer = pollster::block_on(Renderer::new(&adapter, config.format, false))?;
-        let ui = UiOverlay::new(&renderer.device, config.format)?;
+        let mut ui = UiOverlay::new(&renderer.device, config.format)?;
+        let plain = config.format.remove_srgb_suffix();
+        let flags = adapter.get_downlevel_capabilities().flags;
+        if flags.contains(wgpu::DownlevelFlags::SURFACE_VIEW_FORMATS) {
+            if plain != config.format {
+                config.view_formats.push(plain);
+            }
+            ui = ui.with_plain_views();
+        }
         surface.configure(&renderer.device, &config);
         let info = adapter.get_info();
         Ok(Self {
@@ -164,7 +172,7 @@ impl DesktopSurface {
                 dimension: wgpu::TextureDimension::D2,
                 format: self.config.format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
+                view_formats: &[self.config.format.remove_srgb_suffix()],
             });
         let stride = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer = self.renderer.device.create_buffer(&wgpu::BufferDescriptor {
@@ -251,6 +259,8 @@ impl DesktopSurface {
                 size,
                 Some(game),
             )?;
+        } else {
+            self.ui.release();
         }
         Ok(commands)
     }
@@ -286,7 +296,7 @@ impl Graphics for DesktopSurface {
     }
 
     fn gpu_work(&mut self) -> rgine_runtime::GpuWork {
-        self.renderer.gpu_work()
+        self.ui.report(self.renderer.gpu_work())
     }
 
     fn draw_hud(&mut self, hud: &HudLayout) -> Result<()> {

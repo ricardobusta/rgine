@@ -3,7 +3,7 @@ use crate::ui_layout::HudLayout;
 use crate::ui_text::TextOverlay;
 use anyhow::Result;
 use bytemuck::{Pod, Zeroable};
-use rgine_runtime::Session;
+use rgine_runtime::{GpuWork, Session};
 use wgpu::util::DeviceExt;
 
 #[repr(C)]
@@ -18,6 +18,16 @@ pub(crate) struct UiOverlay {
     srgb_attachment: bool,
     images: ImageOverlay,
     text: TextOverlay,
+    reported_bytes: u64,
+    #[cfg(not(target_arch = "wasm32"))]
+    flow: Flow,
+}
+
+/// Draws HUDs with document layout. It is made for the first one.
+#[cfg(not(target_arch = "wasm32"))]
+struct Flow {
+    format: wgpu::TextureFormat,
+    overlay: Option<crate::ui_flow::FlowOverlay>,
 }
 
 impl UiOverlay {
@@ -63,10 +73,54 @@ impl UiOverlay {
             srgb_attachment: format.is_srgb(),
             images: ImageOverlay::new(device, format),
             text: TextOverlay::new(device, format)?,
+            reported_bytes: 0,
+            #[cfg(not(target_arch = "wasm32"))]
+            flow: Flow {
+                format,
+                overlay: None,
+            },
         })
     }
 
-    /// Boxes are painted first, then images, then text. Without a game only
+    /// Mix translucent colours as browsers do, on targets that also allow
+    /// views without the sRGB conversion.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn with_plain_views(mut self) -> Self {
+        self.flow.format = self.flow.format.remove_srgb_suffix();
+        self
+    }
+
+    /// Free what the HUD of an earlier scene used.
+    #[cfg_attr(
+        not(target_arch = "wasm32"),
+        allow(dead_code, reason = "only players keep a HUD between frames")
+    )]
+    pub(crate) fn release(&mut self) {
+        self.images.release();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(overlay) = &mut self.flow.overlay {
+            overlay.release();
+        }
+    }
+
+    /// Add HUD images, and the glyphs and gradients of document layout, to the
+    /// renderer's report.
+    #[cfg_attr(
+        not(target_arch = "wasm32"),
+        allow(dead_code, reason = "only players keep a HUD between frames")
+    )]
+    pub(crate) fn report(&mut self, mut work: GpuWork) -> GpuWork {
+        let bytes = self.images.image_bytes;
+        #[cfg(not(target_arch = "wasm32"))]
+        let bytes = bytes + self.flow.overlay.as_ref().map_or(0, |o| o.gpu_bytes());
+        work.live_bytes += bytes;
+        work.retired_bytes += self.reported_bytes.saturating_sub(bytes);
+        self.reported_bytes = bytes;
+        work
+    }
+
+    /// A HUD with document layout comes first, in its own order. Then boxes are
+    /// painted, then images, then text. Without a game only
     /// layouts that use no project assets can be drawn, as in the error window.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw(
@@ -83,6 +137,29 @@ impl UiOverlay {
         let [width, height] = extent.map(|axis| axis as f32);
         if width == 0. || height == 0. {
             return Ok(());
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if !layout.paint.is_empty() {
+            let format = self.flow.format;
+            let overlay = self
+                .flow
+                .overlay
+                .get_or_insert_with(|| crate::ui_flow::FlowOverlay::new(device, format));
+            let plain = view.texture().create_view(&wgpu::TextureViewDescriptor {
+                format: Some(format),
+                usage: Some(wgpu::TextureUsages::RENDER_ATTACHMENT),
+                ..Default::default()
+            });
+            overlay.draw(
+                (device, queue),
+                encoder,
+                &plain,
+                &layout.paint,
+                extent,
+                game,
+            )?;
+        } else if let Some(overlay) = &mut self.flow.overlay {
+            overlay.release();
         }
         for node in &layout.nodes {
             let Some(mut color) = node.background else {

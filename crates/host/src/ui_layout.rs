@@ -175,6 +175,36 @@ pub struct PlacedHudNode {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HudLayout {
     pub nodes: Vec<PlacedHudNode>,
+    /// What a HUD with document layout draws, below the nodes. Its own nodes
+    /// only receive input.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub paint: std::sync::Arc<Vec<crate::ui_flow::Paint>>,
+}
+
+impl PlacedHudNode {
+    /// A rectangle that draws nothing.
+    pub fn empty(id: String, rect: HudRect) -> Self {
+        Self {
+            id,
+            rect,
+            action: None,
+            capture: false,
+            press: false,
+            background: None,
+            color: None,
+            font_size: None,
+            text_centered: false,
+            text: None,
+            runs: Vec::new(),
+            font: None,
+            shadow: None,
+            color_end: None,
+            wrap: false,
+            image: None,
+            pixelated: false,
+            opacity: 1.,
+        }
+    }
 }
 
 impl HudLayout {
@@ -294,7 +324,7 @@ struct Placement<'a> {
     output: &'a mut Vec<PlacedHudNode>,
 }
 
-fn state_truthy(value: Option<&Value>) -> bool {
+pub(crate) fn state_truthy(value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) | Some(Value::Bool(false)) => false,
         Some(Value::Number(number)) => number.as_f64().is_some_and(|value| value != 0.),
@@ -303,7 +333,7 @@ fn state_truthy(value: Option<&Value>) -> bool {
     }
 }
 
-fn bound_text(value: Option<&Value>) -> String {
+pub(crate) fn bound_text(value: Option<&Value>) -> String {
     fn stringify(value: &Value) -> String {
         match value {
             Value::Null => String::new(),
@@ -330,7 +360,7 @@ fn bound_shift(value: Option<&Value>) -> [f32; 2] {
 }
 
 /// Read a list of `{text, color}` parts as one text with coloured runs.
-fn bound_runs(value: Option<&Value>) -> Option<(String, Runs)> {
+pub(crate) fn bound_runs(value: Option<&Value>) -> Option<(String, Runs)> {
     let parts = value?.as_array()?;
     let (mut text, mut runs, mut left) = (String::new(), Vec::new(), 1024);
     for part in parts {
@@ -481,15 +511,6 @@ pub fn layout_hud(nodes: &[HudNode], viewport: Viewport) -> Result<HudLayout> {
 
 pub fn layout_hud_scaled(nodes: &[HudNode], viewport: Viewport, scale: f32) -> Result<HudLayout> {
     layout_hud_inner(nodes, viewport, scale, None, None, None)
-}
-
-pub fn layout_hud_state(
-    nodes: &[HudNode],
-    viewport: Viewport,
-    scale: f32,
-    state: &Value,
-) -> Result<HudLayout> {
-    layout_hud_inner(nodes, viewport, scale, Some(state.into()), None, None)
 }
 
 pub fn layout_hud_localized(

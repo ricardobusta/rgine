@@ -206,6 +206,19 @@ impl Services {
         }
     }
 
+    pub(crate) fn last_callback(&self) -> Option<String> {
+        let callback = self.diagnostics.last_callback.as_ref()?;
+        let name = |value: Value| value.as_str().unwrap_or_default().to_owned();
+        let reason = callback.reason.map(|reason| format!(": {reason}"));
+        Some(format!(
+            "{}: {} ({}{})",
+            name(json!(callback.capability)),
+            name(json!(callback.status)),
+            callback.outcome,
+            reason.unwrap_or_default()
+        ))
+    }
+
     pub(crate) fn report(&self, config: &ServiceConfig) -> Value {
         json!({
             "rewardedAds": self.pending.as_ref().filter(|p| p.capability == Capability::RewardedAds),

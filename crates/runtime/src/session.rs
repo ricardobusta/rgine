@@ -86,7 +86,7 @@ pub enum PointerPhase {
     Cancel,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(PartialEq, Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Viewport {
     pub width: u32,
@@ -657,6 +657,14 @@ impl Session {
         }
         self.frame = frame;
         Ok(())
+    }
+
+    /// The frame's HUD values with what only the session knows.
+    pub fn hud_values(&self) -> HudValues<'_> {
+        HudValues {
+            session: Some(self),
+            ..self.frame.hud_values()
+        }
     }
 
     pub fn snapshot(&self) -> Value {
@@ -1613,6 +1621,7 @@ pub fn view_direction(yaw: f32, pitch: f32) -> Vec3 {
 pub struct HudValues<'a> {
     view: Option<&'a Value>,
     state: &'a Value,
+    session: Option<&'a Session>,
 }
 
 impl<'a> HudValues<'a> {
@@ -1621,11 +1630,26 @@ impl<'a> HudValues<'a> {
             .and_then(|view| view.get(key))
             .or_else(|| self.state.get(key))
     }
+
+    /// Text of the latest presentation cue.
+    pub fn cue(self) -> Option<&'a str> {
+        let presentation = self.session?.simulation.presentation.as_ref()?;
+        presentation.latest().map(|cue| cue.text.as_str())
+    }
+
+    /// The last callback of a platform service, in words.
+    pub fn callback(self) -> Option<String> {
+        self.session?.services.last_callback()
+    }
 }
 
 impl<'a> From<&'a Value> for HudValues<'a> {
     fn from(state: &'a Value) -> Self {
-        Self { view: None, state }
+        Self {
+            view: None,
+            state,
+            session: None,
+        }
     }
 }
 
@@ -1634,6 +1658,7 @@ impl Snapshot {
         HudValues {
             view: self.view_state.as_ref(),
             state: &self.state,
+            session: None,
         }
     }
 

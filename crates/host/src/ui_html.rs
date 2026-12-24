@@ -3,8 +3,8 @@
 //! Direct text is retained for the native compositor.
 
 use crate::ui_layout::{
-    HudLayout, HudNode, HudStyle, Length, Reference, Shadow, layout_hud, layout_hud_localized,
-    layout_hud_scaled, layout_hud_state,
+    HudLayout, HudNode, HudStyle, Length, Reference, Shadow, layout_hud_localized,
+    layout_hud_scaled,
 };
 use anyhow::{Context, Result, ensure};
 use rgine_runtime::{
@@ -72,6 +72,9 @@ pub struct HudDocument {
     children: Vec<HudMarkupNode>,
     nodes: Vec<HudNode>,
     styles: Vec<CssRule>,
+    /// Set for documents that need more than positioned boxes.
+    #[cfg(not(target_arch = "wasm32"))]
+    flow: Option<crate::ui_flow::Flow>,
 }
 
 impl HudDocument {
@@ -90,11 +93,27 @@ impl HudDocument {
         check_resources(&children)?;
         let styles = collect_styles(&children)?;
         let nodes = layout_nodes(&children, &styles);
-        Ok(Self {
+        #[allow(unused_mut)]
+        let mut document = Self {
             children,
             nodes,
             styles,
-        })
+            #[cfg(not(target_arch = "wasm32"))]
+            flow: None,
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        if !document.canvas_ready() {
+            document.flow = Some(crate::ui_flow::Flow::new(&document.children)?);
+        }
+        Ok(document)
+    }
+
+    /// Selectors and CSS values that native players ignore.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn unsupported_css(&self) -> Vec<String> {
+        self.flow
+            .as_ref()
+            .map_or_else(Vec::new, crate::ui_flow::Flow::problems)
     }
 
     /// State keys the document reads, with the attribute that names each one.
@@ -139,15 +158,19 @@ impl HudDocument {
 
     /// Resolve the compiled box styles into physical HUD rectangles.
     pub fn layout(&self, viewport: Viewport) -> Result<HudLayout> {
-        layout_hud(&self.nodes, viewport)
+        self.layout_scaled(viewport, 1.)
     }
 
     pub fn layout_scaled(&self, viewport: Viewport, scale: f32) -> Result<HudLayout> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(flow) = &self.flow {
+            return flow.layout(viewport, scale, &Default::default());
+        }
         layout_hud_scaled(&self.nodes, viewport, scale)
     }
 
     pub fn layout_state(&self, viewport: Viewport, scale: f32, state: &Value) -> Result<HudLayout> {
-        layout_hud_state(&self.nodes, viewport, scale, state)
+        self.layout_localized(viewport, scale, state, None, None, None)
     }
 
     pub fn layout_localized<'a>(
@@ -159,6 +182,16 @@ impl HudDocument {
         selected: Option<&str>,
         inputs: Option<&InputMapper>,
     ) -> Result<HudLayout> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(flow) = &self.flow {
+            let source = crate::ui_flow::Source {
+                state: Some(state.into()),
+                localization,
+                selected,
+                inputs,
+            };
+            return flow.layout(viewport, scale, &source);
+        }
         layout_hud_localized(
             &self.nodes,
             viewport,
@@ -727,7 +760,7 @@ struct CssRule {
     declarations: Arc<Vec<(String, String)>>,
 }
 
-fn strip_css_comments(source: &str) -> String {
+pub(crate) fn strip_css_comments(source: &str) -> String {
     let mut output = String::with_capacity(source.len());
     let mut cursor = 0;
     while let Some(start) = source[cursor..].find("/*") {
@@ -980,6 +1013,25 @@ pub fn check_project(project: &Project) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// CSS that browsers apply and native players ignore.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn css_warnings(project: &Project) -> Result<Vec<String>> {
+    let mut warnings = Vec::new();
+    for scene in project.scenes.keys() {
+        let Some(asset) = project.manifest.assets.get(&format!("ui-{scene}")) else {
+            continue;
+        };
+        let bytes = project.sources.get(&asset.path).context("missing HUD")?;
+        let problems = HudDocument::parse(bytes, &project.manifest.actions)?.unsupported_css();
+        let warn = |problem| format!("{}: native players ignore {problem}", asset.path);
+        warnings.extend(problems.into_iter().map(warn));
+    }
+    // Scenes can share a HUD.
+    warnings.sort();
+    warnings.dedup();
+    Ok(warnings)
 }
 
 fn collect_styles(markup: &[HudMarkupNode]) -> Result<Vec<CssRule>> {
@@ -1244,7 +1296,7 @@ mod tests {
 
     #[test]
     fn stylesheet_selectors_cascade_before_inline_styles() {
-        let source = b"<style>/* note */ button.accent{background:#00ff00;color:#ffffff;font-size:20px}button{background:#ff0000}.accent{background:#0000ff}@media(max-width:400px){button{background:#ffffff}}</style><button class='accent' style='position:absolute;left:4px;top:5px;width:20px;height:10px'>A</button><button class='accent' style='position:absolute;left:30px;top:5px;width:20px;height:10px;background:#112233'>B</button>";
+        let source = b"<style>/* note */ button.accent{background:#00ff00;color:#ffffff;font-size:20px}button{background:#ff0000}.accent{background:#0000ff}</style><button class='accent' style='position:absolute;left:4px;top:5px;width:20px;height:10px'>A</button><button class='accent' style='position:absolute;left:30px;top:5px;width:20px;height:10px;background:#112233'>B</button>";
         let document = HudDocument::parse(source, &[]).unwrap();
         let layout = document
             .layout(Viewport {
@@ -1490,7 +1542,7 @@ mod tests {
     #[test]
     fn parses_safe_area_and_preserves_markup_for_compositing() {
         let actions = vec!["begin".to_owned()];
-        let source = b"<style>.bleed{background:#123}</style><div class='bleed' style='inset:0'></div><section data-safe-area><button data-action='begin' style='right:24px;bottom:24px;width:80px;height:48px'>Begin</button></section>";
+        let source = b"<style>.bleed{background:#123}</style><div class='bleed' style='position:absolute;inset:0'></div><section data-safe-area><button data-action='begin' style='position:absolute;right:24px;bottom:24px;width:80px;height:48px'>Begin</button></section>";
         let document = HudDocument::parse(source, &actions).unwrap();
         assert_eq!(document.element_count(), 4);
         assert!(
