@@ -8,7 +8,7 @@ import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
 
 const site = process.argv[2] ?? "target/pages/site";
 const mount = "/rgine/";
-const types = {".html":"text/html", ".js":"text/javascript", ".wasm":"application/wasm", ".json":"application/json"};
+const types = {".html":"text/html", ".css":"text/css", ".js":"text/javascript", ".wasm":"application/wasm", ".json":"application/json"};
 const server = createServer(async (request, response) => {
     let path = normalize(new URL(request.url, "http://localhost").pathname);
     if (!path.startsWith(mount)) return response.writeHead(404).end();
@@ -34,17 +34,23 @@ try {
             if (!response.ok() && !response.url().endsWith("/favicon.ico")) errors.push(response.url());
         });
         await page.goto(base + mount);
-        for (const width of [1100, 390]) {
-            await page.setViewportSize({width, height:700});
-            for (const image of await page.locator("img").all()) {
-                await image.scrollIntoViewIfNeeded();
-                await image.evaluate(node => node.decode());
+        const links = await page.locator("nav a").evaluateAll(all => all.map(link => link.href));
+        const pages = [page.url(), ...links.filter(link => link.startsWith(base))];
+        assert.equal(pages.length, 4, "home page and its sub-pages");
+        for (const [index, url] of pages.entries()) {
+            await page.goto(url);
+            for (const width of [1100, 768, 390, 320]) {
+                await page.setViewportSize({width, height:700});
+                for (const image of await page.locator("img").all()) await image.evaluate(node => node.decode());
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${url} scrolls sideways at ${width}`);
+                if (!index) {
+                    const button = await page.locator(".play").boundingBox();
+                    assert(button.y + button.height < 640, "play button is below the first screen");
+                }
+                if (process.argv[3]) await page.screenshot({path:join(process.argv[3], `page${index}-${width}.png`), fullPage:true});
             }
-            assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "home page scrolls sideways");
-            await page.evaluate(() => scrollTo(0, 0));
-            assert((await page.locator(".play").boundingBox()).y < 640, "play button is below the first screen");
-            if (process.argv[3]) await page.screenshot({path:join(process.argv[3], `home-${width}.png`), fullPage:true});
         }
+        await page.goto(base + mount);
         await page.setViewportSize({width:1100, height:700});
         await page.locator(".play").click();
         await page.waitForURL(`${base}${mount}play/`);

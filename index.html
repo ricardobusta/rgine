@@ -3,123 +3,55 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Rgine</title>
-  <meta name="description" content="A Rust game engine for 2D and 3D games, built to be used by AI agents and the people who direct them.">
+  <title>Rgine, a game engine for 2D and 3D</title>
+  <meta name="description" content="Rgine is a Rust game engine for 2D and 3D games, with tools that people and AI agents share.">
   <meta property="og:title" content="Rgine">
-  <meta property="og:description" content="A Rust game engine for 2D and 3D games, built to be used by AI agents and the people who direct them.">
+  <meta property="og:description" content="Rgine is a Rust game engine for 2D and 3D games, with tools that people and AI agents share.">
   <meta property="og:image" content="https://busta.dev/rgine/site/sunwake.jpg">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 28 16 16 30 4 16z' fill='%23e8894a'/%3E%3C/svg%3E">
-  <style>
-    :root {--ink:#211c3a; --soft:#5f5a75; --line:#e2dfea; --page:#fff; --link:#a33a58; --sun:#ffe1a0; color-scheme:light}
-    * {box-sizing:border-box}
-    body {margin:0; background:var(--page); color:var(--ink); font:17px/1.6 system-ui,sans-serif}
-    a {color:var(--link); text-underline-offset:3px}
-    a:focus-visible {outline:3px solid #e8894a; outline-offset:3px; border-radius:4px}
-    h1, h2, h3, p, dl, dd {margin:0}
-    h2 {font-size:clamp(26px,3.4vw,36px); line-height:1.2; letter-spacing:-.02em; text-wrap:balance}
-    h3 {font-size:18px; line-height:1.35}
-    code {font:.88em/1.7 ui-monospace,Menlo,Consolas,monospace}
-    .wrap {width:min(1080px,100% - 48px); margin-inline:auto}
-
-    .hero {position:relative; display:grid; align-items:center; min-height:min(82vh,760px); color:#fff; background:#211c3a; overflow:hidden}
-    .hero img {position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:62% 50%}
-    .hero::after {content:""; position:absolute; inset:0; background:linear-gradient(90deg,#1a1633f2 0,#1a1633c7 34%,#1a163300 68%)}
-    .hero .wrap {position:relative; z-index:1; padding-block:72px}
-    .hero h1 {font-size:clamp(60px,9vw,112px); line-height:1; letter-spacing:-.045em}
-    .hero p {max-width:25em; margin:20px 0 34px; font-size:clamp(18px,2vw,21px); line-height:1.5; color:#efeaf6}
-    .actions {display:flex; flex-wrap:wrap; align-items:center; gap:16px 28px}
-    .play {display:inline-flex; align-items:center; gap:14px; padding:16px 30px; border-radius:6px; background:var(--sun); color:#211c3a; font-size:19px; font-weight:700; text-decoration:none}
-    .play::before {content:""; border:solid transparent; border-width:9px 0 9px 15px; border-left-color:currentColor}
-    .play:hover {background:#fff}
-    .actions a:not(.play) {color:#fff}
-
-    section {padding-block:clamp(56px,8vw,96px)}
-    section + section {border-top:1px solid var(--line)}
-    .lead {max-width:38em; margin-top:14px; color:var(--soft)}
-    .features {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); gap:36px 48px; margin-top:44px}
-    .features p {margin-top:6px; color:var(--soft)}
-    .shots {display:grid; grid-template-columns:1fr 1fr; gap:24px; margin-top:44px}
-    figure {margin:0}
-    .shots img {display:block; width:100%; height:auto; border-radius:8px}
-    figcaption {margin-top:10px; color:var(--soft); font-size:15px}
-    .targets {margin-top:36px}
-    .targets div {display:grid; grid-template-columns:200px 1fr; gap:4px 32px; padding:14px 0; border-top:1px solid var(--line)}
-    dt {font-weight:650}
-    dd {color:var(--soft)}
-    pre {margin:28px 0 0; padding:20px 24px; border-radius:8px; background:#f5f3f8; overflow-x:auto}
-    .more {margin-top:22px}
-    footer {border-top:1px solid var(--line); padding-block:28px; color:var(--soft); font-size:15px}
-    @media (max-width:700px) {
-      .hero {min-height:0; align-items:end}
-      .hero img {position:relative; height:auto; aspect-ratio:4/3}
-      .hero::after {display:none}
-      .hero .wrap {padding-block:32px 44px}
-      .shots, .targets div {grid-template-columns:1fr}
-    }
-  </style>
+  <link rel="stylesheet" href="site/style.css">
 </head>
 <body>
   <header class="hero">
     <img src="site/sunwake.jpg" width="1920" height="1080" alt="Sunwake, a sample game: glowing prisms on stone pedestals in a temple at sunset">
-    <div class="wrap">
+    <nav class="wrap" aria-label="Main">
+      <a href="site/features.html">Features</a>
+      <a href="site/roadmap.html">Roadmap</a>
+      <a href="site/start.html">Get started</a>
+      <a href="https://github.com/ricardobusta/rgine">GitHub</a>
+    </nav>
+    <div class="wrap pitch">
       <h1>Rgine</h1>
-      <p>A Rust game engine for 2D and 3D games, built to be used by AI agents and the people who direct them.</p>
-      <div class="actions">
-        <a class="play" href="play/">Play the samples</a>
-        <a href="https://github.com/ricardobusta/rgine">Source on GitHub</a>
-      </div>
+      <p>Build 2D and 3D games with AI agents, for the web and desktop.</p>
+      <a class="play" href="play/">Play the samples</a>
     </div>
   </header>
   <main>
     <section>
       <div class="wrap">
-        <h2>What the engine does</h2>
-        <p class="lead">Rgine is in development, and its version stays at 0 until the planned features are complete. These already work.</p>
-        <div class="features">
-          <div><h3>Agents can do the whole job</h3><p>Through MCP or the command line, an agent inspects a project, plans and applies edits, runs tests, measures performance and exports a build.</p></div>
-          <div><h3>Edit while you play</h3><p>Save a scene, script or HUD and the running game updates with its state intact. A broken edit shows the error and keeps the last working version.</p></div>
-          <div><h3>Tests that replay the game</h3><p>The simulation runs in fixed steps from a seed, so a recorded session plays back the same way and works as a test.</p></div>
-          <div><h3>Pixel art and 3D together</h3><p>Each scene and camera picks a pixel-perfect or a full-resolution look, and one screen can show both.</p></div>
-          <div><h3>Graphics and animation</h3><p>Lights with sun shadows, tilemaps, particles, skeletal animation, outlines and your own material shaders in WGSL.</p></div>
-          <div><h3>Interfaces in HTML and CSS</h3><p>Menus and HUDs use familiar markup. Browser and native players draw them from the same files.</p></div>
-          <div><h3>Physics when you need it</h3><p>2D and 3D physics are optional modules. A game that leaves them out does not ship them.</p></div>
-          <div><h3>Input for every player</h3><p>Keyboard, mouse, touch and controllers, with remapping and separate controls for each local player.</p></div>
-          <div><h3>Bring existing work</h3><p>Import scenes from Godot, Unity and Unreal, and models from Blender and FBX. A report lists what did not carry over.</p></div>
+        <div class="items brief">
+          <div><h3>Built for agents</h3><p>Create, test and export a game through MCP or the command line.</p></div>
+          <div><h3>Live editing</h3><p>Change scenes, scripts and menus while the game runs.</p></div>
+          <div><h3>Pixel art to 3D</h3><p>Mix pixel-perfect and full-resolution views in one game.</p></div>
+          <div><h3>Fast Rust core</h3><p>Lean builds, memory budgets and no garbage collector.</p></div>
         </div>
+        <a class="more" href="site/features.html">See all features</a>
       </div>
     </section>
     <section>
       <div class="wrap">
-        <h2>Samples you can play now</h2>
-        <p class="lead">The gallery is one Rgine project that runs in the browser, with nothing to install.</p>
-        <div class="shots">
-          <figure><img src="site/verdant-reach.jpg" width="1200" height="675" loading="lazy" alt="A meadow path leading to a pond and a waterfall"><figcaption>Verdant Reach, a full-resolution 3D walk</figcaption></figure>
-          <figure><img src="site/gallery.jpg" width="1200" height="675" loading="lazy" alt="The gallery menu with covers for seven games and a row of nine retro games"><figcaption>The gallery, seven games and nine tiny retro ones</figcaption></figure>
-        </div>
-      </div>
-    </section>
-    <section>
-      <div class="wrap">
-        <h2>Where games run</h2>
-        <dl class="targets">
-          <div><dt>Web</dt><dd>WebGPU with a WebGL2 fallback, as a folder or a ZIP for itch.io</dd></div>
-          <div><dt>macOS, Windows, Linux</dt><dd>Native players on Metal and Vulkan</dd></div>
-          <div><dt>Android, iOS</dt><dd>Development builds for now. iOS runs in the simulator</dd></div>
-        </dl>
-      </div>
-    </section>
-    <section>
-      <div class="wrap">
-        <h2>Start a project</h2>
-        <p class="lead">From a checkout of the engine, build the tools once and open a live preview.</p>
-<pre><code>tools/cargo build --locked -p rgine
-tools/build-web
-target/debug/rgine new ../my-game --name "My Game"
-target/debug/rgine --project ../my-game preview</code></pre>
-        <p class="more"><a href="https://github.com/ricardobusta/rgine#readme">Read the documentation</a></p>
+        <h2>Made with Rgine</h2>
+        <ul class="covers">
+          <li><img src="site/covers/target-run.jpg" width="420" height="420" alt="">Target Run</li>
+          <li><img src="site/covers/lantern-isles.jpg" width="420" height="420" alt="">Lantern Isles</li>
+          <li><img src="site/covers/rush-hour.jpg" width="420" height="420" alt="">Rush Hour</li>
+          <li><img src="site/covers/verdant-walk.jpg" width="420" height="420" alt="">Verdant Reach</li>
+          <li><img src="site/covers/ember-depths.jpg" width="420" height="420" alt="">Ember Depths</li>
+          <li><img src="site/covers/jump.jpg" width="420" height="420" alt="">Cloudstep</li>
+        </ul>
       </div>
     </section>
   </main>
-  <footer><div class="wrap">Rgine is open source under the MIT license.</div></footer>
+  <footer><div class="wrap">Open source under the MIT license, for personal and commercial games.</div></footer>
 </body>
 </html>

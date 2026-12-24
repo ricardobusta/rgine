@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Get started · Rgine</title>
+  <meta name="description" content="Create a project and play it in a live preview.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 28 16 16 30 4 16z' fill='%23e8894a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <nav class="wrap" aria-label="Main">
+      <a class="brand" href="../">Rgine</a>
+      <a href="features.html">Features</a>
+      <a href="roadmap.html">Roadmap</a>
+      <a href="start.html" aria-current="page">Get started</a>
+      <a href="https://github.com/ricardobusta/rgine">GitHub</a>
+    </nav>
+  </header>
+  <main>
+    <div class="wrap title"><h1>Get started</h1><p>Create a project and play it in a live preview.</p></div>
+    <section>
+      <div class="wrap steps">
+        <div>
+          <h2>Get the engine</h2>
+<pre><code>git clone https://github.com/ricardobusta/rgine
+cd rgine</code></pre>
+        </div>
+        <div>
+          <h2>Build the tools</h2>
+          <p class="soft">You need Rust with the wasm32-unknown-unknown target, wasm-bindgen 0.2.130 and Python 3.</p>
+<pre><code>tools/cargo build --locked -p rgine
+tools/build-web</code></pre>
+        </div>
+        <div>
+          <h2>Create a game</h2>
+          <p class="soft">Open the address that the preview prints, then edit the files in <code>game/</code>.</p>
+<pre><code>target/debug/rgine new ../my-game --name "My Game"
+target/debug/rgine --project ../my-game preview</code></pre>
+        </div>
+        <div>
+          <h2>Learn more</h2>
+          <p class="soft">Read the <a href="https://github.com/ricardobusta/rgine#readme">documentation</a>, or how to <a href="https://github.com/ricardobusta/rgine/blob/main/docs/mcp.md">connect an agent through MCP</a>.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer><div class="wrap">Open source under the MIT license, for personal and commercial games.</div></footer>
+</body>
+</html>

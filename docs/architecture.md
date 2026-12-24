@@ -94,9 +94,11 @@ from a clean checkout, with the version label. The result goes to the ignored
 `target/pages/site`, so trial builds never grow the repository. Test it under the
 published subpath with `node tools/test-pages.mjs`.
 
-The root `index.html` is the engine's home page. It is an ordinary source file, its
-images are in `site/`, and its button opens `play/`. Pages serves it straight from
-`main`, so keep its claims in line with the checklist. The empty `.nojekyll` makes
+The root `index.html` is the engine's home page. Keep it short: details belong in
+the pages in `site/`, which also holds the shared style and images. These are
+ordinary source files that Pages serves straight from `main`. List a feature on
+`site/features.html` once it works, and planned work on `site/roadmap.html`, in
+line with the checklist. The empty `.nojekyll` makes
 Pages serve files as they are.
 
 With `--publish` the tool also replaces the versioned build in `play/`. Run it with `--publish`, commit
