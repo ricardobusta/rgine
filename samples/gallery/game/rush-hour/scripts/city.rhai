@@ -39,13 +39,12 @@ fn notify(text) { this.notice = text; this.noticeEnd = this.clock + 150; }
 fn drive(n, green) {
     let cars = this.roads[n];
     let next = this.sent[n];
-    let plan = this.level.arrivals[n];
     // A car enters when it is due and there is room behind the last one.
-    if next < plan.len() && this.since >= plan[next][0] {
-        let kind = plan[next][1];
+    if next < this.arrivals[n].len() && this.since >= this.arrivals[n][next][0] {
+        let kind = this.arrivals[n][next][1];
         let room = if cars.is_empty() { 99.0 } else { let last = cars[cars.len() - 1]; last.at + 66.0 - half(last.kind) - half(kind) - 1.6 };
         if room > 0.0 {
-            let pool = this.level.pool;
+            let pool = this.pool;
             let busy = this.busy;
             let slot = pool.index_of(|item| item.kind == kind && !(item.id in busy));
             if slot < 0 { slot = pool.index_of(|item| item.kind.starts_with("car") && !(item.id in busy)); }
@@ -170,7 +169,12 @@ fn update(s, event) {
         s = fresh(saves, record, event.data);
         s.turn = turn; s.zoom = zoom;
     }
-    if event.phase != "step" { s.level = event.data; }
+    // The long lists stay out of `level`, because every read of it makes a copy.
+    if event.phase != "step" {
+        s.level = event.data;
+        s.arrivals = s.level.remove("arrivals");
+        s.pool = s.level.remove("pool");
+    }
     let level = s.level;
     s.sound = ();
     let checkpoint = ();
@@ -202,7 +206,7 @@ fn update(s, event) {
     let lanes = lanes();
     let angle = (45.0 + s.turn).to_radians();
     s.hidden = #{};
-    for item in level.pool { s.hidden[item.id] = true; }
+    for item in s.pool { s.hidden[item.id] = true; }
     let bob = sin(s.clock.to_float() * 0.12) * 0.35;
     for n in 0..4 {
         let lane = lanes[n];
@@ -265,6 +269,9 @@ fn update(s, event) {
 fn restart() {
     let turn = this.turn;
     let zoom = this.zoom;
+    let arrivals = this.arrivals;
+    let pool = this.pool;
     this = fresh(this.saves, this.record, this.level);
+    this.arrivals = arrivals; this.pool = pool;
     this.turn = turn; this.zoom = zoom; this.ready = false; this.sound = "whistle";
 }
