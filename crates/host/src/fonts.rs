@@ -139,7 +139,7 @@ fn with_characters(font: &[u8], map: &[(char, u16)]) -> Option<Vec<u8>> {
         Some(u32::from_be_bytes(bytes) as usize)
     };
     let mut tables: Vec<([u8; 4], Vec<u8>)> = Vec::new();
-    for record in font.get(12..12 + count * 16)?.chunks_exact(16) {
+    for record in font.get(12..12 + count * 16)?.as_chunks::<16>().0 {
         let (start, length) = (word(record, 8)?, word(record, 12)?);
         let data = font.get(start..start.checked_add(length)?)?;
         tables.push((record[..4].try_into().ok()?, data.to_vec()));
