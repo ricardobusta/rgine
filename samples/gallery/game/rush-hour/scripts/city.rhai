@@ -27,7 +27,7 @@ fn thousands(n) {
 
 fn fresh(saves, record, level) {
     #{saves:saves, record:record, level:level, ready:true, paused:false, over:false, won:false,
-      turn:0.0, zoom:0.0, clock:0, since:0, roads:[[], [], [], []], sent:[0, 0, 0, 0], busy:[],
+      turn:0.0, zoom:0.0, drag:(), clock:0, since:0, roads:[[], [], [], []], sent:[0, 0, 0, 0], busy:[],
       open:0, want:0, walk:0, crossings:0, walked:0.0, waiting:20.0, mood:[0.0, 0.0, 0.0], complaints:0,
       moved:0, notice:"", noticeEnd:0, stars:0, newBest:false}
 }
@@ -70,7 +70,7 @@ fn drive(n, green) {
         if free < 0.05 { car.speed = 0.0; }
         let before = car.at;
         car.at += car.speed;
-        if before < 0.0 && car.at >= 0.0 { this.moved += seats(car.kind); if car.kind == "ambulance" { this.notify("The ambulance is through"); this.moved += 50; this.sound = "coin"; } }
+        if before < 0.0 && car.at >= 0.0 { this.moved += seats(car.kind); if car.kind == "ambulance" { this.notify("The ambulance is through"); this.moved += 50; this.sound = "coin-sound"; } }
         if line <= -0.6 && car.at - size < 10.0 { inside = true; }
         if line > -0.6 && car.speed < 0.03 {
             car.held += 1;
@@ -199,8 +199,21 @@ fn update(s, event) {
         s.step();
         if s.over && s.won { checkpoint = #{version:1, games:s.saves}; }
     }
-    s.turn = max(-60.0, min(60.0, s.turn + event.input.movement[0] * 0.8 - event.input.look[0]));
-    s.zoom = max(-1.0, min(1.0, s.zoom - event.input.movement[1] * 0.02 - event.input.look[1] * 0.01));
+    // A drag on the street turns the view and zooms.
+    let drag = [event.input.look[0], event.input.look[1]];
+    for p in event.input.pointers {
+        if p.phase == "down" { s.drag = #{id:p.id, x:p.x, y:p.y}; }
+        else if s.drag != () && s.drag.id == p.id {
+            if p.phase == "move" || p.phase == "up" {
+                drag[0] += (p.x - s.drag.x).to_float() * 0.25;
+                drag[1] -= (p.y - s.drag.y).to_float() * 0.25;
+                s.drag.x = p.x; s.drag.y = p.y;
+            }
+            if p.phase != "move" { s.drag = (); }
+        }
+    }
+    s.turn = max(-60.0, min(60.0, s.turn + event.input.movement[0] * 0.8 - drag[0]));
+    s.zoom = max(-1.0, min(1.0, s.zoom - event.input.movement[1] * 0.02 - drag[1] * 0.01));
 
     let poses = #{};
     let lanes = lanes();

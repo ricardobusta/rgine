@@ -3,10 +3,10 @@
   "steps": [
     {"input":{"actions":["6"]},"expect":{"/scene":"orchard"}},
     {"input":{"calendar":1000},"expect":{"/state/last":1000}},
-    {"input":{"lifecycle":"suspend","calendar":1010},"expect":{"/state/pending":10,"/state/status":"Progress saved for your return","/checkpoint/games/orchard/version":2}},
-    {"input":{"lifecycle":"resume","calendar":1050},"expect":{"/state/pending":50,"/state/last":1050,"/state/status":"Welcome back"}},
-    {"input":{"lifecycle":"suspend","calendar":1060}},
-    {"input":{"lifecycle":"resume","calendar":20000},"expect":{"/state/pending":3600,"/state/capacity":3600}},
-    {"input":{"actions":["claim"],"calendar":20000},"expect":{"/state/credits":7200,"/state/pending":0,"/state/claims":1}}
+    {"input":{"lifecycle":"suspend","calendar":1005},"expect":{"/state/plots/2":[0,1400],"/state/status":"Progress saved for your return","/checkpoint/games/orchard/version":3}},
+    {"input":{"lifecycle":"resume","calendar":1010},"expect":{"/state/plots/2":[0,1900],"/state/last":1010,"/state/status":"Welcome back"}},
+    {"input":{"lifecycle":"suspend","calendar":1012}},
+    {"input":{"lifecycle":"resume","calendar":900000},"expect":{"/state/plots/0":[0,3200],"/state/plots/2":[0,3200],"/state/status":"Welcome back! Your trees kept growing"}},
+    {"input":{"actions":["claim"],"calendar":900000},"expect":{"/state/basket":[9,0,0,0],"/state/claims":3}}
   ]
 }

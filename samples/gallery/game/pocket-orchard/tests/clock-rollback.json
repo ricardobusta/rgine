@@ -2,9 +2,9 @@
   "seed": 73,
   "steps": [
     {"input":{"actions":["6"]},"expect":{"/scene":"orchard"}},
-    {"input":{"calendar":5000},"expect":{"/state/last":5000}},
-    {"input":{"calendar":4970},"expect":{"/state/last":5000,"/state/pending":0}},
-    {"input":{"calendar":5012},"expect":{"/state/last":5012,"/state/pending":12}},
-    {"input":{"lifecycle":"resume","calendar":4000},"expect":{"/state/last":5012,"/state/pending":12}}
+    {"input":{"calendar":5000},"expect":{"/state/last":5000,"/state/plots/2":[0,900]}},
+    {"input":{"calendar":4970},"expect":{"/state/last":5000,"/state/plots/2":[0,900]}},
+    {"input":{"calendar":5012},"expect":{"/state/last":5012,"/state/plots/2":[0,2100]}},
+    {"input":{"lifecycle":"resume","calendar":4000},"expect":{"/state/last":5012,"/state/plots/2":[0,2100]}}
   ]
 }

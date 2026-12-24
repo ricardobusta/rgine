@@ -285,7 +285,7 @@ restored all nine clears after reload. That was before the arcade moved into
 the gallery. The quick lane verifies migration
 idempotence and rejects newer versions and invalid stage IDs.
 
-The [Pocket Orchard sample](../samples/gallery/game/pocket-orchard/README.md) runs five controlled-calendar replays for growth, capped offline accrual, fake provider results, clock rollback, and v1 save migration. Its browser test restores a legacy checkpoint, advances time without waiting, persists a claim across reload, checks the upgraded storage cap, and rejects cancelled, failed, unavailable, unsolicited, and duplicate rewards. The probe runs against exported WebGPU and WebGL2 builds and is included in CI. This verifies save and progression behavior; it does not measure an instanced rendering workload or sustained physical-device performance.
+The [Pocket Orchard sample](../samples/gallery/game/pocket-orchard/README.md) runs six controlled-calendar replays for growth and orders, a full game up to the fair, capped offline growth, fake provider results, clock rollback, and v1 save migration. Its browser test restores a legacy checkpoint, advances time without waiting, picks a tree with a mouse click, persists a sale across reload, checks that a tree holds three fruits after a long absence, and rejects cancelled, failed, unavailable, unsolicited, and duplicate rewards. The probe runs against exported WebGPU and WebGL2 builds and is included in CI. This verifies save and progression behavior; it does not measure sustained physical-device performance.
 
 The [Target Run sample](../samples/gallery/game/target-run/README.md) has four
 headless scenarios. The five-wave [round](../samples/gallery/game/target-run/tests/round.json)

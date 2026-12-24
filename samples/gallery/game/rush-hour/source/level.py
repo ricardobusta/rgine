@@ -68,8 +68,9 @@ def main():
     add("walk-on", "city-walk")
     add("alert-people", "city-alert")
     base["entities"] = entities
+    base["free_mouse"] = True
     base["script"] = "game/rush-hour/scripts/city.rhai"
-    base["required"] = ["horn", "siren", "whistle", "coin", "oops", "awaken"]
+    base["required"] = ["horn", "siren", "whistle", "coin-sound", "oops", "awaken"]
     for number, shift in enumerate(SHIFTS):
         scene = json.loads(json.dumps(base))
         light = LIGHT[shift["scene"]]

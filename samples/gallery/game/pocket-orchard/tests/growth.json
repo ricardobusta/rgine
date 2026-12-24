@@ -1,13 +1,26 @@
 {
   "seed": 73,
   "steps": [
-    {"input":{"actions":["6"]},"expect":{"/scene":"orchard"}},
-    {"input":{"calendar":1000},"expect":{"/state/rate":2,"/state/capacity":3600}},
-    {"input":{"calendar":1010},"expect":{"/state/pending":10}},
-    {"input":{"actions":["claim"],"calendar":1010},"expect":{"/state/credits":20,"/state/claims":1,"/checkpoint/games/orchard/version":2}},
-    {"input":{"actions":["claim"],"calendar":1010},"expect":{"/state/credits":20,"/state/claims":1}},
-    {"input":{"calendar":1015},"expect":{"/state/pending":5}},
-    {"input":{"actions":["claim"],"calendar":1015},"expect":{"/state/credits":30,"/state/pending":0}},
-    {"input":{"actions":["upgrade"],"calendar":1015},"expect":{"/state/credits":5,"/state/level":1,"/state/rate":3,"/state/capacity":7200}}
+    {"input":{"actions":["6"]},"expect":{"/scene":"orchard","/state/credits":0,"/state/plots/0":[0,2500]}},
+    {"input":{"calendar":1000},"expect":{"/state/last":1000,"/state/plots/0":[0,2500]}},
+    {"input":{"calendar":1010},"expect":{"/state/plots/0":[0,3200],"/state/plots/1":[0,2700],"/state/plots/3":[-2,0]}},
+    {"input":{"actions":["claim"],"calendar":1010},"expect":{"/state/basket":[6,0,0,0],"/state/claims":3,"/state/plots/0":[0,800],"/checkpoint/games/orchard/version":3}},
+    {"input":{"actions":["claim"],"calendar":1010},"expect":{"/state/basket":[6,0,0,0],"/state/status":"Nothing is ripe yet"}},
+    {"input":{"actions":["start"],"calendar":1010},"expect":{"/state/water":4,"/state/plots/0":[0,1160]}},
+    {"input":{"actions":["bees"],"calendar":1010},"expect":{"/state/hives":0,"/state/status":"You need 40 coins"}},
+    {"input":{"calendar":1010},"ticks":420,"expect":{"/state/order0":true,"/state/order0Ready":true,"/state/order1Ready":true,"/state/order2Ready":true}},
+    {"input":{"actions":["sell_1"],"calendar":1010},"expect":{"/state/credits":10,"/state/done":1,"/state/basket":[4,0,0,0],"/state/order0":false}},
+    {"input":{"actions":["sell_3"],"calendar":1010},"expect":{"/state/credits":10,"/state/done":1,"/state/status":"Not enough fruit yet"}},
+    {"input":{"actions":["sell_2"],"calendar":1010},"expect":{"/state/credits":23,"/state/done":2,"/state/basket":[1,0,0,0],"/checkpoint/games/orchard/credits":23}},
+    {"input":{"movement":[-1,0],"calendar":1010},"expect":{"/state/cursor":1}},
+    {"input":{"movement":[0,0],"calendar":1010}},
+    {"input":{"movement":[0,1],"calendar":1010},"expect":{"/state/cursor":4}},
+    {"input":{"movement":[0,0],"calendar":1010}},
+    {"input":{"movement":[1,0],"calendar":1010},"expect":{"/state/cursor":3}},
+    {"input":{"actions":["start"],"movement":[0,0],"calendar":1010},"expect":{"/state/wild":true,"/state/clearCost":15}},
+    {"input":{"actions":["upgrade"],"calendar":1010},"expect":{"/state/credits":8,"/state/sowing":true,"/state/plots/3":[-1,0]}},
+    {"input":{"actions":["2"],"calendar":1010},"expect":{"/state/credits":8,"/state/plots/3":[-1,0]}},
+    {"input":{"actions":["1"],"calendar":1010},"expect":{"/state/credits":3,"/state/plots/3":[0,0],"/state/sowing":false}},
+    {"input":{"actions":["Escape"],"calendar":1012},"expect":{"/scene":"menu","/checkpoint/games/orchard/plots/3":[0,200]}}
   ]
 }

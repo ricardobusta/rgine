@@ -27,7 +27,7 @@ Open [Pocket Arcade](samples/gallery/game/pocket-arcade/README.md) for nine tiny
 
 Play [Sunwake](samples/gallery/game/sunwake/README.md) to try a complete first-person puzzle game with light beams, checkpoints, sound and a deterministic replay. The [sample report](samples/gallery/game/sunwake/report.md) includes export sizes, image checks and CPU timings.
 
-Try [Pocket Orchard](samples/gallery/game/pocket-orchard/README.md) for accelerated progression, capped offline accrual, versioned save migration, and deterministic fake service outcomes. Its browser probe checks persistence and reward handling on WebGPU and WebGL2.
+Try [Pocket Orchard](samples/gallery/game/pocket-orchard/README.md) to grow fruit and fill orders on a small island. It also covers capped offline growth, versioned save migration, and deterministic fake service outcomes. Its browser probe checks persistence and reward handling on WebGPU and WebGL2.
 
 Try [Target Run](samples/gallery/game/target-run/README.md) for a shooting stall with moving monsters, wooden obstacles, a combo and a saved best score.
 

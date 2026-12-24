@@ -65,3 +65,5 @@ if __name__ == "__main__":
     save("horn", .5, lambda t: sum(math.copysign(.3, math.sin(math.tau * hz * t)) for hz in (349, 440)) * (.2 if .16 < t < .24 else 1), .2)
     save("whistle", .3, lambda t: math.sin(math.tau * 2300 * t + 5 * math.sin(math.tau * 38 * t)) * math.exp(-t * 5), .14)
     save("siren", 1.2, lambda t: math.sin(math.tau * (760 if t % .6 < .3 else 570) * t) * .8, .16)
+    save("water", .5, lambda t: rng.uniform(-1, 1) * .5 * math.exp(-t * 5) + math.sin(math.tau * (520 + 240 * math.sin(t * 60)) * t) * .35 * math.exp(-t * 7), .2)
+    save("caw", .42, lambda t: (math.copysign(.5, math.sin(math.tau * (620 - 240 * t) * t)) + rng.uniform(-.4, .4)) * (0 if .18 < t < .23 else 1) * math.exp(-t * 3), .16)

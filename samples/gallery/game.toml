@@ -3,7 +3,7 @@ name = "Rgine Gallery"
 description = "Six games and nine small Retro games in one project. Choose a cover in the menu. Escape returns to it."
 entry = "menu"
 save_id = "rgine.gallery"
-actions = ["1", "2", "3", "4", "5", "6", "7", "retro_1", "retro_2", "retro_3", "retro_4", "retro_5", "retro_6", "retro_7", "retro_8", "retro_9", "settings", "Escape", "start", "restart", "interact", "jump", "p", "claim", "upgrade", "service_request", "review_request", "next", "shift_1", "shift_2", "shift_3"]
+actions = ["1", "2", "3", "4", "5", "6", "7", "retro_1", "retro_2", "retro_3", "retro_4", "retro_5", "retro_6", "retro_7", "retro_8", "retro_9", "settings", "Escape", "start", "restart", "interact", "jump", "p", "claim", "upgrade", "service_request", "review_request", "next", "shift_1", "shift_2", "shift_3", "sell_1", "sell_2", "sell_3", "dig", "bees", "gift", "close"]
 
 [services]
 review_prompts = "fake"
@@ -103,6 +103,7 @@ blocked = "game/target-run/tests/blocked.json"
 pause_retry = "game/target-run/tests/pause-retry.json"
 save_restore = "game/target-run/tests/save-restore.json"
 growth = "game/pocket-orchard/tests/growth.json"
+fair = "game/pocket-orchard/tests/fair.json"
 offline = "game/pocket-orchard/tests/offline.json"
 provider = "game/pocket-orchard/tests/provider.json"
 clock_rollback = "game/pocket-orchard/tests/clock-rollback.json"
@@ -270,6 +271,95 @@ range-tree-b = { path = "game/target-run/assets/models/range-tree-b.rgm" }
 range-undergrowth = { path = "game/target-run/assets/models/range-undergrowth.rgm" }
 # pocket-orchard
 ui-orchard = { path = "game/pocket-orchard/ui/orchard.html" }
+crow-0 = { path = "game/pocket-orchard/assets/models/crow-0.rgm" }
+crow-1 = { path = "game/pocket-orchard/assets/models/crow-1.rgm" }
+crow-2 = { path = "game/pocket-orchard/assets/models/crow-2.rgm" }
+crow-3 = { path = "game/pocket-orchard/assets/models/crow-3.rgm" }
+crow-4 = { path = "game/pocket-orchard/assets/models/crow-4.rgm" }
+guest-bear-0 = { path = "game/pocket-orchard/assets/models/guest-bear-0.rgm" }
+guest-bear-1 = { path = "game/pocket-orchard/assets/models/guest-bear-1.rgm" }
+guest-bear-2 = { path = "game/pocket-orchard/assets/models/guest-bear-2.rgm" }
+guest-bear-3 = { path = "game/pocket-orchard/assets/models/guest-bear-3.rgm" }
+guest-bear-4 = { path = "game/pocket-orchard/assets/models/guest-bear-4.rgm" }
+guest-bear-5 = { path = "game/pocket-orchard/assets/models/guest-bear-5.rgm" }
+guest-cat-0 = { path = "game/pocket-orchard/assets/models/guest-cat-0.rgm" }
+guest-cat-1 = { path = "game/pocket-orchard/assets/models/guest-cat-1.rgm" }
+guest-cat-2 = { path = "game/pocket-orchard/assets/models/guest-cat-2.rgm" }
+guest-cat-3 = { path = "game/pocket-orchard/assets/models/guest-cat-3.rgm" }
+guest-cat-4 = { path = "game/pocket-orchard/assets/models/guest-cat-4.rgm" }
+guest-cat-5 = { path = "game/pocket-orchard/assets/models/guest-cat-5.rgm" }
+guest-fox-0 = { path = "game/pocket-orchard/assets/models/guest-fox-0.rgm" }
+guest-fox-1 = { path = "game/pocket-orchard/assets/models/guest-fox-1.rgm" }
+guest-fox-2 = { path = "game/pocket-orchard/assets/models/guest-fox-2.rgm" }
+guest-fox-3 = { path = "game/pocket-orchard/assets/models/guest-fox-3.rgm" }
+guest-fox-4 = { path = "game/pocket-orchard/assets/models/guest-fox-4.rgm" }
+guest-fox-5 = { path = "game/pocket-orchard/assets/models/guest-fox-5.rgm" }
+guest-mouse-0 = { path = "game/pocket-orchard/assets/models/guest-mouse-0.rgm" }
+guest-mouse-1 = { path = "game/pocket-orchard/assets/models/guest-mouse-1.rgm" }
+guest-mouse-2 = { path = "game/pocket-orchard/assets/models/guest-mouse-2.rgm" }
+guest-mouse-3 = { path = "game/pocket-orchard/assets/models/guest-mouse-3.rgm" }
+guest-mouse-4 = { path = "game/pocket-orchard/assets/models/guest-mouse-4.rgm" }
+guest-mouse-5 = { path = "game/pocket-orchard/assets/models/guest-mouse-5.rgm" }
+guest-pig-0 = { path = "game/pocket-orchard/assets/models/guest-pig-0.rgm" }
+guest-pig-1 = { path = "game/pocket-orchard/assets/models/guest-pig-1.rgm" }
+guest-pig-2 = { path = "game/pocket-orchard/assets/models/guest-pig-2.rgm" }
+guest-pig-3 = { path = "game/pocket-orchard/assets/models/guest-pig-3.rgm" }
+guest-pig-4 = { path = "game/pocket-orchard/assets/models/guest-pig-4.rgm" }
+guest-pig-5 = { path = "game/pocket-orchard/assets/models/guest-pig-5.rgm" }
+guest-rabbit-0 = { path = "game/pocket-orchard/assets/models/guest-rabbit-0.rgm" }
+guest-rabbit-1 = { path = "game/pocket-orchard/assets/models/guest-rabbit-1.rgm" }
+guest-rabbit-2 = { path = "game/pocket-orchard/assets/models/guest-rabbit-2.rgm" }
+guest-rabbit-3 = { path = "game/pocket-orchard/assets/models/guest-rabbit-3.rgm" }
+guest-rabbit-4 = { path = "game/pocket-orchard/assets/models/guest-rabbit-4.rgm" }
+guest-rabbit-5 = { path = "game/pocket-orchard/assets/models/guest-rabbit-5.rgm" }
+orchard-apple-0 = { path = "game/pocket-orchard/assets/models/orchard-apple-0.rgm" }
+orchard-apple-1 = { path = "game/pocket-orchard/assets/models/orchard-apple-1.rgm" }
+orchard-apple-2 = { path = "game/pocket-orchard/assets/models/orchard-apple-2.rgm" }
+orchard-apple-3 = { path = "game/pocket-orchard/assets/models/orchard-apple-3.rgm" }
+orchard-apple-4 = { path = "game/pocket-orchard/assets/models/orchard-apple-4.rgm" }
+orchard-apple-5 = { path = "game/pocket-orchard/assets/models/orchard-apple-5.rgm" }
+orchard-balloon = { path = "game/pocket-orchard/assets/models/orchard-balloon.rgm" }
+orchard-bee = { path = "game/pocket-orchard/assets/models/orchard-bee.rgm" }
+orchard-can = { path = "game/pocket-orchard/assets/models/orchard-can.rgm" }
+orchard-cherry-0 = { path = "game/pocket-orchard/assets/models/orchard-cherry-0.rgm" }
+orchard-cherry-1 = { path = "game/pocket-orchard/assets/models/orchard-cherry-1.rgm" }
+orchard-cherry-2 = { path = "game/pocket-orchard/assets/models/orchard-cherry-2.rgm" }
+orchard-cherry-3 = { path = "game/pocket-orchard/assets/models/orchard-cherry-3.rgm" }
+orchard-cherry-4 = { path = "game/pocket-orchard/assets/models/orchard-cherry-4.rgm" }
+orchard-cherry-5 = { path = "game/pocket-orchard/assets/models/orchard-cherry-5.rgm" }
+orchard-clouds = { path = "game/pocket-orchard/assets/models/orchard-clouds.rgm" }
+orchard-drops = { path = "game/pocket-orchard/assets/models/orchard-drops.rgm" }
+orchard-fair = { path = "game/pocket-orchard/assets/models/orchard-fair.rgm" }
+orchard-flags = { path = "game/pocket-orchard/assets/models/orchard-flags.rgm" }
+orchard-fly-apple = { path = "game/pocket-orchard/assets/models/orchard-fly-apple.rgm" }
+orchard-fly-cherry = { path = "game/pocket-orchard/assets/models/orchard-fly-cherry.rgm" }
+orchard-fly-coin = { path = "game/pocket-orchard/assets/models/orchard-fly-coin.rgm" }
+orchard-fly-orange = { path = "game/pocket-orchard/assets/models/orchard-fly-orange.rgm" }
+orchard-fly-pear = { path = "game/pocket-orchard/assets/models/orchard-fly-pear.rgm" }
+orchard-hive = { path = "game/pocket-orchard/assets/models/orchard-hive.rgm" }
+orchard-house = { path = "game/pocket-orchard/assets/models/orchard-house.rgm" }
+orchard-island = { path = "game/pocket-orchard/assets/models/orchard-island.rgm" }
+orchard-orange-0 = { path = "game/pocket-orchard/assets/models/orchard-orange-0.rgm" }
+orchard-orange-1 = { path = "game/pocket-orchard/assets/models/orchard-orange-1.rgm" }
+orchard-orange-2 = { path = "game/pocket-orchard/assets/models/orchard-orange-2.rgm" }
+orchard-orange-3 = { path = "game/pocket-orchard/assets/models/orchard-orange-3.rgm" }
+orchard-orange-4 = { path = "game/pocket-orchard/assets/models/orchard-orange-4.rgm" }
+orchard-orange-5 = { path = "game/pocket-orchard/assets/models/orchard-orange-5.rgm" }
+orchard-pear-0 = { path = "game/pocket-orchard/assets/models/orchard-pear-0.rgm" }
+orchard-pear-1 = { path = "game/pocket-orchard/assets/models/orchard-pear-1.rgm" }
+orchard-pear-2 = { path = "game/pocket-orchard/assets/models/orchard-pear-2.rgm" }
+orchard-pear-3 = { path = "game/pocket-orchard/assets/models/orchard-pear-3.rgm" }
+orchard-pear-4 = { path = "game/pocket-orchard/assets/models/orchard-pear-4.rgm" }
+orchard-pear-5 = { path = "game/pocket-orchard/assets/models/orchard-pear-5.rgm" }
+orchard-ring = { path = "game/pocket-orchard/assets/models/orchard-ring.rgm" }
+orchard-soil = { path = "game/pocket-orchard/assets/models/orchard-soil.rgm" }
+orchard-wild = { path = "game/pocket-orchard/assets/models/orchard-wild.rgm" }
+fruit-apple = { path = "game/pocket-orchard/assets/textures/fruit-apple.png" }
+fruit-cherry = { path = "game/pocket-orchard/assets/textures/fruit-cherry.png" }
+fruit-coin = { path = "game/pocket-orchard/assets/textures/fruit-coin.png" }
+fruit-orange = { path = "game/pocket-orchard/assets/textures/fruit-orange.png" }
+fruit-pear = { path = "game/pocket-orchard/assets/textures/fruit-pear.png" }
+fruit-water = { path = "game/pocket-orchard/assets/textures/fruit-water.png" }
 # verdant-walk
 cascade = { path = "game/verdant-walk/assets/models/cascade.rgm" }
 falls = { path = "game/verdant-walk/assets/audio/falls.wav" }
@@ -301,6 +391,8 @@ zap = { path = "game/shared/assets/audio/zap.wav" }
 horn = { path = "game/shared/assets/audio/horn.wav" }
 siren = { path = "game/shared/assets/audio/siren.wav" }
 whistle = { path = "game/shared/assets/audio/whistle.wav" }
+water-sound = { path = "game/shared/assets/audio/water.wav" }
+caw = { path = "game/shared/assets/audio/caw.wav" }
 boom = { path = "game/shared/assets/audio/boom.wav" }
 door = { path = "game/shared/assets/audio/door.wav" }
 turn = { path = "game/shared/assets/audio/turn.wav" }

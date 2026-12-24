@@ -27,7 +27,7 @@ stays after a restart.
 | 3 | [Lantern Isles](game/lantern-isles/README.md), a 3D platformer with a pixel-perfect map | `isles` | `finish` |
 | 4 | [Rush Hour](game/rush-hour/README.md), run the lights of a crossing with up to 4,232 people | `city`, `city-noon`, `city-evening` | `traffic`, `evening`, `gridlock` |
 | 5 | [Verdant Reach](game/verdant-walk/README.md), the graphics benchmark | `meadow` | `walk` |
-| 6 | [Pocket Orchard](game/pocket-orchard/README.md), offline progress and fake services | `orchard` | `growth`, `offline`, `provider`, `clock_rollback`, `save_migration` |
+| 6 | [Pocket Orchard](game/pocket-orchard/README.md), a small island with trees to tend, offline growth and fake services | `orchard` | `growth`, `fair`, `offline`, `provider`, `clock_rollback`, `save_migration` |
 | 7 | [Ember Depths](game/ember-depths/README.md), a fast shooter with three keys, three guns and enemies that fight back | `depths` | `escape`, `fallen` |
 | Retro | [Pocket Arcade](game/pocket-arcade/README.md), nine tiny games on a pixel grid | one per game | `arcade_migration` and one per game |
 
@@ -62,7 +62,7 @@ game/
 
 This is the [layout for several small games](../../docs/architecture.md#recommended-project-layout).
 
-The meshes in Ember Depths, Lantern Isles, Rush Hour, Target Run and the new parts
+The meshes in Ember Depths, Lantern Isles, Pocket Orchard, Rush Hour, Target Run and the new parts
 of Sunwake come from each game's `source/placeholders.py` and the shared
 [mesh builder](game/shared/source/shapes.py). Most covers are captures of the games.
 
