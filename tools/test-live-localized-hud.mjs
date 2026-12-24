@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {once} from "node:events";
-import {readFile, writeFile} from "node:fs/promises";
+import {readFile, rename, writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {createInterface} from "node:readline";
 import {chromium} from "../.toolchain/node_modules/playwright-core/index.mjs";
@@ -22,17 +22,23 @@ const catalog = (...locales) => base + '\n[localization]\ndefault = "en"\nfallba
     locale("en", "ltr", "Ready") + locales.join("");
 const long = "Long message ".repeat(30).trim();
 
+// The preview polls the files, so it must never read one that is half written.
+const save = async (path, source) => {
+    await writeFile(path + ".tmp", source);
+    await rename(path + ".tmp", path);
+};
+
 let server, browser;
 try {
-    await writeFile(manifest, catalog(locale("fr", "ltr", "Pret")));
+    await save(manifest, catalog(locale("fr", "ltr", "Pret")));
     server = spawn("target/debug/rgine", ["--project", root, "preview"],
         {stdio:["ignore", "pipe", "inherit"]});
     const first = await createInterface({input:server.stdout})[Symbol.asyncIterator]().next();
     assert(!first.done, "preview host failed to start");
     browser = await chromium.launch({channel:"chrome", headless:true});
     for (const backend of ["default", "webgl2"]) {
-        await writeFile(hud, markup);
-        await writeFile(manifest, catalog(locale("fr", "ltr", "Pret")));
+        await save(hud, markup);
+        await save(manifest, catalog(locale("fr", "ltr", "Pret")));
         const page = await browser.newPage({viewport:{width:400,height:800},deviceScaleFactor:2});
         const errors = [];
         page.on("pageerror", error => errors.push(String(error)));
@@ -42,7 +48,7 @@ try {
             const edit = async (path, source) => {
                 const applied = page.waitForResponse(async response =>
                     response.url().includes("/changes?") && response.status() === 200);
-                await writeFile(path, source);
+                await save(path, source);
                 const {revision, error} = await (await applied).json();
                 assert.equal(error, undefined);
                 await page.waitForResponse(response =>
