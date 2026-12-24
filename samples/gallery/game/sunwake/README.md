@@ -17,7 +17,7 @@ Choose **Sunwake** in the menu, then select **Begin crossing** or press Enter. U
 | Place | Goal |
 | --- | --- |
 | Hall | Turn four mirrors to carry the light to the crystal beside the door. A fifth one leads nowhere |
-| Court | Six mirrors share one beam. Bring it to the ring, the core and the lens, and take each part when its cage opens. The way to the lens is free only after you take the core |
+| Court | Seven mirrors share one beam in an open garden above the clouds. Brass lines in the floor show its lanes. Bring it to the ring, the core and the lens, and take each part when its cage opens. The stand of the ring sinks into the floor when you take the ring, which clears the way to the lens |
 | Altar | Join the three parts. The sun rises |
 
 ## How it works
@@ -32,7 +32,7 @@ Read `rgine://project/guide` or run `rgine --project samples/gallery guide`. Sta
 
 ## Reproduce
 
-The checked-in meshes and chimes are ready to use. Run `python3 samples/gallery/game/sunwake/source/generate.py` to regenerate the court, its sky and the PCM WAV files using the standard library. `source/placeholders.py` writes the meshes of the hall, the mirrors and the artifact. Use an unused output path for each export.
+The checked-in meshes and chimes are ready to use. Run `python3 samples/gallery/game/sunwake/source/generate.py` to regenerate the terrace, its sky and the PCM WAV files using the standard library. `source/placeholders.py` writes the meshes of the hall, the mirrors and the artifact. `source/court.py` writes the mesh and the scene of the court from one list of mirrors, parts and lanes. Use an unused output path for each export.
 
 ```sh
 target/release/rgine --project samples/gallery test --scenario crossing

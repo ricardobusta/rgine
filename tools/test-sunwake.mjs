@@ -96,7 +96,7 @@ try {
             await open();
             await press("Enter");
             assert.equal(await text("[data-bind=count]"), "3");
-            await move("d", 19); await move("w", 172); await move("a", 19);
+            await move("d", 22); await move("w", 320); await move("a", 22);
             assert.equal(await text(".prompt"), "Join the three parts");
             await press("e");
             await step(156);

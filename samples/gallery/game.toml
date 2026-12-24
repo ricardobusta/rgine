@@ -151,6 +151,9 @@ artifact-whole = { path = "game/sunwake/assets/models/artifact-whole.rgm" }
 hall = { path = "game/sunwake/assets/models/hall.rgm" }
 hall-door-left = { path = "game/sunwake/assets/models/hall-door-left.rgm" }
 hall-door-right = { path = "game/sunwake/assets/models/hall-door-right.rgm" }
+court-ground = { path = "game/sunwake/assets/models/court.rgm" }
+horizon = { path = "game/sunwake/assets/models/horizon.rgm" }
+part-stand = { path = "game/sunwake/assets/models/part-stand.rgm" }
 light-beam = { path = "game/sunwake/assets/models/light-beam.rgm" }
 light-mirror = { path = "game/sunwake/assets/models/light-mirror.rgm" }
 light-source = { path = "game/sunwake/assets/models/light-source.rgm" }

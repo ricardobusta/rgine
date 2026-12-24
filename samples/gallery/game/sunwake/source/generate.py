@@ -78,6 +78,8 @@ for _ in range(180):
     x=rng.uniform(-34,34)
     w=rng.uniform(.25,2.1)
     tri((x-w,-1.98,z),(x+w,-1.98,z),(x,-1.98,z+.1),"ffc194" if abs(x+.17*z)<2 else "a4668a")
+# The larger court uses the view without the terrace.
+(assets / "models/horizon.rgm").write_bytes(b"RGM1" + mesh)
 # Broad flagstones, inlaid rails and gold seam down the causeway.
 rock=("766286","433957","302b4b")
 brass=("ffe2a1","d79356","9c5551")

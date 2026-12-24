@@ -11,7 +11,8 @@ fn heading(x, z) {
 }
 
 // Follow the light. Returns its segments as [x, z, yaw] and the target it reaches.
-fn trace(level, turns, gone) {
+// A taken part leaves the way free once its stand is in the floor.
+fn trace(level, turns, sunk) {
     let at = level.source.at;
     let way = level.source.way;
     let path = [];
@@ -20,9 +21,9 @@ fn trace(level, turns, gone) {
         at = [at[0] + way[0].to_float() * 2.0, at[1] + way[1].to_float() * 2.0];
         if at[0].abs() > level.limit[0] || at[1].abs() > level.limit[1] { break; }
         for t in 0..level.targets.len() {
-            if level.targets[t].at == at && !gone[t] { return #{path:path, reached:t}; }
+            if level.targets[t].at == at && !(sunk && "sinks" in level.targets[t]) { return #{path:path, reached:t}; }
         }
-        let blocked = false;
+        let blocked = "walls" in level && at in level.walls;
         for m in 0..level.mirrors.len() {
             if level.mirrors[m].at != at { continue; }
             let n = normal(turns[m]);
@@ -49,7 +50,7 @@ fn update(s, event) {
     if event.phase == "enter" {
         let saves = if "saves" in s { s.saves } else { #{} };
         s = #{saves:saves, hall:false, taken:[false, false, false], freed:[false, false, false], turns:[], turning:[],
-              hidden:#{}, count:0, opened:0, joining:0, since:0, notice:"", noticeEnd:0, prompt:"", solved:false};
+              hidden:#{}, count:0, opened:0, joining:0, since:0, sunk:0, notice:"", noticeEnd:0, prompt:"", solved:false};
         let saved = saves.get("sunwake");
         if saved != () && saved.version == 2 && !saved.complete { s.hall = saved.hall; s.taken = saved.parts; }
         for mirror in event.data.mirrors { s.turns.push(mirror.turn); s.turning.push(0); }
@@ -83,7 +84,7 @@ fn update(s, event) {
             if use_item && s.freed[index] {
                 s.taken[index] = true; s.count += 1; s.since = 0;
                 active[target.id] = false;
-                s.notice = "You have the " + name; s.noticeEnd = clock + 110; s.prompt = "";
+                s.notice = if "sinks" in level.targets[index] { "The stand sinks. Light can pass here now" } else { "You have the " + name }; s.noticeEnd = clock + 110; s.prompt = "";
                 sound = "chime";
                 s.saves.sunwake = record(s, false);
                 checkpoint = #{version:1, games:s.saves};
@@ -92,6 +93,12 @@ fn update(s, event) {
             s.prompt = if s.count == 3 { "Join the three parts" } else { (3 - s.count) + " parts are missing" };
             if use_item && s.count == 3 { s.joining = 1; s.prompt = ""; sound = "chime"; }
         }
+    }
+
+    if court && s.taken[0] && s.sunk < 40 && (run || event.phase == "enter") {
+        // A saved crossing starts with the stand already down.
+        s.sunk = if event.phase == "enter" { 40 } else { s.sunk + 1 };
+        if s.sunk == 40 { s.since = 0; active["part-base-0"] = false; }
     }
 
     // Turn the mirrors, then let the light run along its path.
@@ -108,7 +115,7 @@ fn update(s, event) {
         poses["mirror-" + i] = [at[0], 0.0, at[1], s.turns[i].to_float() * 90.0 + done.to_float() * 7.5];
     }
     if still {
-        if s.since == 0 { s.light = trace(level, s.turns, s.taken); }
+        if s.since == 0 { s.light = trace(level, s.turns, s.sunk == 40); }
         if run { s.since += 1; }
     }
     let shown = if still { min(s.light.path.len(), s.since / 2) } else { 0 };
@@ -140,6 +147,8 @@ fn update(s, event) {
             let t = clock.to_float();
             s.hidden["seal-" + i] = s.freed[i];
             s.hidden["shape-" + i] = s.taken[i] && s.joining == 0 || s.joining > 80;
+            let down = if "sinks" in level.targets[i] { s.sunk.to_float() * 0.0185 } else { 0.0 };
+            poses["stand-" + i] = [at[0], -down, at[1], 0.0];
             poses["shape-" + i] = [at[0], level.targets[i].y + if s.freed[i] { sin(t * 0.05) * 0.08 } else { 0.0 }, at[1], if s.freed[i] { t * 1.5 % 360.0 } else { 0.0 }];
             if s.joining > 0 {
                 // The parts circle the altar and close in.
@@ -157,7 +166,6 @@ fn update(s, event) {
                 return #{state:#{saves:s.saves}, scene:"sunrise", checkpoint:#{version:1, games:s.saves}};
             }
         }
-        s.hidden["lit-2"] = !s.freed[2]; s.hidden["unlit-2"] = s.freed[2];
     } else {
         if run && s.solved && s.opened < 90 { s.opened += 1; }
         if s.opened == 90 { active.door = false; }
