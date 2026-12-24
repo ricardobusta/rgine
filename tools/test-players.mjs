@@ -21,7 +21,8 @@ async function play(backend) {
         window.press = (index, button, down) => {
             pads[index].buttons[button] = {pressed:down, value:Number(down)};
         };
-        navigator.getGamepads = () => pads;
+        window.reads = 0;
+        navigator.getGamepads = () => { window.reads += 1; return pads; };
     });
     const open = async (query = "") => {
         await page.goto(`${base}/?backend=${backend}${query}`);
@@ -45,17 +46,21 @@ async function play(backend) {
 
     assert.equal(await value("devices"), "connected, connected", "both players have keys");
     assert.deepEqual([await prompt(1), await prompt(2)], ["F", "M"]);
-    await page.evaluate(() => { connect(0); connect(1); });
-    await page.waitForTimeout(80);
+    // A stick only counts after the player has seen it at rest.
+    await page.evaluate(() => { connect(0); connect(1); window.reads = 0; });
+    await page.waitForFunction(() => window.reads > 0);
 
-    // Each stick moves its own box.
+    // Each stick moves its own box. A software renderer may take a while to show it.
+    const moved = (index, limit) => page.waitForFunction(([index, limit]) =>
+        Number(document.querySelector('[data-bind="boxes"]').textContent.split(",")[index]) > limit,
+    [index, limit], {timeout:5000});
     await push(0, 1, 0, 0, 0);
-    await page.waitForTimeout(250);
+    await moved(0, -1.4);
     let [x1, y1, x2, y2] = await boxes();
     assert(x1 > -1.4 && y1 === 1 && x2 === 1.5 && y2 === 1, `${[x1, y1, x2, y2]}`);
     await push(0, 0, 0, 0, 0);
     await push(1, 0, -1, 0, 0);
-    await page.waitForTimeout(250);
+    await moved(3, 1.1);
     const [stay, , , up] = await boxes();
     assert(up > 1.1 && stay >= x1, `${await value("boxes")}`);
     await push(1, 0, 0, 0, 0);
