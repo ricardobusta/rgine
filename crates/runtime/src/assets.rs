@@ -558,6 +558,32 @@ impl Residency {
     }
 
     /// Settle leases after a scene change, once the new scene holds its assets.
+    pub(crate) fn select_lod(
+        &mut self,
+        project: &Project,
+        scene: &Scene,
+        levels: &BTreeMap<usize, usize>,
+    ) -> Result<()> {
+        let mut roots = Vec::new();
+        for (&index, &level) in levels {
+            let (mesh, frames) = scene.entities[index].components.mesh_family(level);
+            roots.push(mesh.to_owned());
+            roots.extend(frames.iter().cloned());
+        }
+        roots.sort_unstable();
+        roots.dedup();
+        if roots.is_empty() {
+            self.release("lod");
+        } else if self
+            .leases
+            .get("lod")
+            .is_none_or(|lease| lease.roots != roots)
+        {
+            self.acquire(project, "lod", &roots)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn change_scene(&mut self) {
         self.release("stream");
         let mut ended = Vec::new();
@@ -703,6 +729,7 @@ impl Residency {
         project: &Project,
         scene: &Scene,
         change: &Changes,
+        levels: &BTreeMap<usize, usize>,
     ) -> Result<Self> {
         let mut next = self.stage();
         if next.has_sound() {
@@ -733,7 +760,7 @@ impl Residency {
         next.keep_preloads(scene);
         next.skipped.clear();
         for (owner, lease) in &self.leases {
-            if owner == "scene" || !next.leases.contains_key(owner) {
+            if owner == "scene" || owner == "lod" || !next.leases.contains_key(owner) {
                 continue;
             }
             // Do not load changed content again for an asset that may go anyway.
@@ -742,6 +769,11 @@ impl Residency {
                 continue;
             }
             next.lease(project, owner, &lease.roots, lease.until)?;
+        }
+        let had_lod = next.leases.remove("lod").is_some();
+        next.select_lod(project, scene, levels)?;
+        if had_lod {
+            next.release_unused();
         }
         next.apply_script(project, scene, change)?;
         Ok(next.commit())

@@ -377,6 +377,13 @@ pub struct Scene {
     pub fog: Option<[f32; 2]>,
     #[serde(default)]
     pub required: Vec<String>,
+    /// Lease only the selected mesh family for distance LOD on movable entities.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stream_distance_lod: bool,
+    #[serde(skip)]
+    pub(crate) streamed_lod_entities: Vec<usize>,
+    #[serde(skip)]
+    lod_assets: Vec<String>,
     #[serde(default)]
     pub streamed: Vec<String>,
     /// Assets that a likely next scene needs. They load while this scene plays
@@ -598,6 +605,27 @@ pub struct Components {
 }
 
 impl Components {
+    pub(crate) fn streams_lod(&self, enabled: bool) -> bool {
+        enabled
+            && self
+                .lod
+                .first()
+                .is_some_and(|level| level.distance.is_some())
+    }
+
+    /// The selected mesh family, including all of its animation frames.
+    pub fn mesh_family(&self, level: usize) -> (&str, &[String]) {
+        if level == 0 {
+            (
+                self.asset.as_deref().expect("validated movable mesh"),
+                &self.frames,
+            )
+        } else {
+            let alternative = &self.lod[level - 1];
+            (&alternative.asset, &alternative.frames)
+        }
+    }
+
     /// Whether the entity draws solid geometry that can carry an outline.
     pub fn can_highlight(&self) -> bool {
         let boxed = self.bounds.is_some() && self.color.is_some();
@@ -1073,6 +1101,7 @@ fn resolve_entities(scene: &mut Scene, prefabs: &BTreeMap<String, Components>) -
             );
         }
         if let Some(asset) = &components.asset
+            && !components.streams_lod(scene.stream_distance_lod)
             && !scene.required.contains(asset)
         {
             scene.required.push(asset.clone());
@@ -1602,7 +1631,7 @@ impl Project {
             if !scene.modules.is_empty() {
                 scene.entity_ids = scene.entities.iter().map(|e| e.id.clone()).collect();
             }
-            for entity in &scene.entities {
+            for (index, entity) in scene.entities.iter().enumerate() {
                 let Components {
                     asset, frames, lod, ..
                 } = &entity.components;
@@ -1619,7 +1648,12 @@ impl Project {
                     .with_context(|| format!("{path}: {} needs an asset", entity.id))?;
                 let meshes = check_meshes(&manifest, asset, frames, lod)
                     .with_context(|| format!("{path}: {}", entity.id))?;
-                require(&mut scene.required, meshes);
+                if entity.components.streams_lod(scene.stream_distance_lod) {
+                    scene.streamed_lod_entities.push(index);
+                    require(&mut scene.lod_assets, meshes);
+                } else {
+                    require(&mut scene.required, meshes);
+                }
             }
             for (id, crowd) in &mut scene.crowds {
                 ensure!(valid_id(id), "{path}: invalid crowd ID {id:?}");
@@ -2185,7 +2219,7 @@ impl Project {
         let mut used = BTreeSet::new();
         for scene in self.scenes.values() {
             let assets = scene.required.iter().chain(&scene.streamed);
-            for asset in assets.chain(&scene.preload) {
+            for asset in assets.chain(&scene.preload).chain(&scene.lod_assets) {
                 used.extend(dependencies(&manifest.assets, asset)?);
             }
         }

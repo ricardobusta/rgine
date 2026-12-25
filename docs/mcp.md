@@ -55,6 +55,11 @@ configuration or pass null to remove it. Use `preview_snapshot` or
 `test_run` to inspect `particlePool` and `particleFirst`. `profile_run`
 reports sampled occupancy and overflow after the warmup.
 
+For [distance LOD](architecture.md#mesh-level-of-detail), inspect
+`stream_distance_lod` in the scene schema. Use `preview_snapshot` to read
+the current mesh lease in `assets.owners.lod` and its contribution to
+`assets.residentBytes`.
+
 For [clip blending](architecture.md#clip-selection-and-blending), inspect
 `scene.skeletons` and the `clipPlay` schema. Read the selected clip, tick and
 blend weight of each entity in `animations` of a preview or test snapshot.

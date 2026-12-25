@@ -306,6 +306,44 @@ greeting = "Ready"
         self.assertEqual(report["presentationPool"], {"capacity":1,"active":0,"highWater":1,"overflows":2})
         self.assertEqual(report["cpuUpdateUs"]["samples"], 4)
 
+    def test_m3_2_streams_distance_lod(self):
+        self.manifest = "asset_budget_bytes = 480\ngpu_budget_bytes = 472\n" + self.manifest
+        self.manifest += '\n[assets.detail]\npath = "detail.rgm"\n[assets.coarse]\npath = "coarse.rgm"\n'
+        self.scene["stream_distance_lod"] = True
+        self.scene["entities"] = [dict(id="actor", movable=True, position=[0, 0, -5],
+            components=dict(asset="detail", lod=[dict(distance=25, asset="coarse")]))]
+        self.script = """fn update(s,e) {
+            let far = if "begin" in e.input.actions { true }
+                else if "retry" in e.input.actions { false } else { s.get("far") == true };
+            let z = if far { 50.0 } else { 0.0 };
+            #{state:#{far:far}, camera:[0.0,0.0,z,0.0,0.0]}
+        }"""
+        triangle = struct.pack("<18f", -1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0)
+        (self.root / "detail.rgm").write_bytes(b"RGM1" + triangle * 4)
+        (self.root / "coarse.rgm").write_bytes(b"RGM1" + triangle)
+        self.steps = [
+            dict(expect={"/assets/live":1, "/assets/residentBytes":384,
+                         "/assets/owners/lod":["detail"]}),
+            dict(input={"actions":["begin"]}, expect={"/assets/live":1, "/assets/residentBytes":96,
+                         "/assets/owners/lod":["coarse"]}),
+            dict(input={"actions":["retry"]}, expect={"/assets/live":1, "/assets/residentBytes":384,
+                         "/assets/owners/lod":["detail"]}),
+        ]
+        self.replay()
+        cooked = self.invoke("test", "--scenario", "probe", "--target", "web")
+        self.assertEqual(cooked["assertions"], 9)
+
+    def test_m3_2_streams_distance_lod_in_browser(self):
+        self.copy_project("fixtures/lod")
+        path = self.root / "stage.json"
+        scene = json.loads(path.read_text())
+        scene["stream_distance_lod"] = True
+        path.write_text(json.dumps(scene))
+        output = self.root.parent / "web"
+        self.invoke("export", "--development", "--output", output)
+        subprocess.run(["node", "tools/test-lod.mjs", output, "--stream-distance-lod"],
+                       cwd=ROOT, check=True, timeout=90)
+
     def test_m3_2_distance_lod_reduces_drawn_geometry(self):
         self.copy_project("fixtures/instance-grid")
         path = self.root / "scenes/field.json"

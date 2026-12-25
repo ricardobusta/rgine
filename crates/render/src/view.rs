@@ -145,7 +145,9 @@ impl View {
     /// Start over with the actors of rebuilt scene geometry.
     /// `crowded` is the number of figures in the crowds of the scene.
     pub fn reset(&mut self, renderer: &Renderer, crowded: usize) {
-        self.levels = vec![0; renderer.actor_plans.len()];
+        // Existing views retain their screen-space hysteresis when a distance
+        // LOD swap rebuilds buffers without changing the scene's actor order.
+        self.levels.resize(renderer.actor_plans.len(), 0);
         let actors = renderer.actor_plans.len() + crowded;
         self.instances = vec![0..0; renderer.actors.len()];
         self.selected = Vec::with_capacity(actors);

@@ -207,6 +207,9 @@ pub struct Snapshot {
     pub poses: std::collections::BTreeMap<String, [f64; 4]>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub frames: BTreeMap<String, u32>,
+    /// The distance LOD chosen for each streaming actor in the committed frame.
+    #[serde(skip)]
+    pub lod_levels: BTreeMap<usize, usize>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub crowds: BTreeMap<String, crate::CrowdControl>,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
@@ -397,6 +400,7 @@ impl Session {
             sprite_camera: None,
             poses: Default::default(),
             frames: BTreeMap::new(),
+            lod_levels: BTreeMap::new(),
             crowds: BTreeMap::new(),
             inactive_entities: BTreeSet::new(),
             #[cfg(feature = "scene-inspector")]
@@ -593,7 +597,7 @@ impl Session {
         controls.resize(&candidate.manifest);
         let old_scene = &self.project.scenes[&frame.scene];
         let mut animation = self.simulation.animation.reloaded(old_scene, scene);
-        let update = dispatch(
+        let mut update = dispatch(
             &candidate,
             &frame,
             "reload",
@@ -636,10 +640,14 @@ impl Session {
             &update.tiles,
             update.tilemap_offset,
         )?;
+        frame.camera = update.camera;
+        frame.cameras = std::mem::take(&mut update.cameras);
+        frame.poses = std::mem::take(&mut update.poses);
+        frame.select_lod(scene);
         let assets = loop {
-            let result = self
-                .assets
-                .reload(&self.project, &candidate, scene, &update);
+            let result =
+                self.assets
+                    .reload(&self.project, &candidate, scene, &update, &frame.lod_levels);
             if !result
                 .as_ref()
                 .is_err_and(|error| self.assets.evict_for(error))
@@ -648,7 +656,7 @@ impl Session {
             }
         };
         validate_skin_meshes(scene, &assets)?;
-        crate::memory::admit_scene(&candidate, scene, &assets)?;
+        crate::memory::admit_scene(&candidate, scene, &assets, &frame)?;
         animation.play(scene, &update.animations);
         let replacement_presentation = if scene.presentation_capacity
             != self.project.scenes[&frame.scene].presentation_capacity
@@ -665,11 +673,8 @@ impl Session {
         frame.module_digest = update.modules.digest;
         frame.sprites = update.sprites;
         frame.sprite_camera = update.sprite_camera;
-        frame.poses = update.poses;
         frame.frames = update.frames;
         frame.crowds = update.crowds;
-        frame.camera = update.camera;
-        frame.cameras = update.cameras;
         frame.highlight = update.highlight;
         frame.apply_activity(scene, update.active);
         frame.sound = None;
@@ -1191,6 +1196,14 @@ impl Session {
             next.checkpoint = update.checkpoint;
             next.keep_script_save(&self.project.manifest);
             next.apply_activity(scene, update.active);
+            if !left_scene && !scene.streamed_lod_entities.is_empty() {
+                next.select_lod(scene);
+                if next.lod_levels != self.frame.lod_levels {
+                    let assets = staged.get_or_insert_with(|| self.assets.stage());
+                    assets.select_lod(&self.project, scene, &next.lod_levels)?;
+                    crate::memory::admit_scene(&self.project, scene, assets, &next)?;
+                }
+            }
             if let Some(cue) = cue {
                 let assets = staged.as_ref().unwrap_or(&self.assets);
                 let payload = assets.payload(&cue.asset);
@@ -1371,7 +1384,6 @@ fn activate(
     }
     assets.acquire(project, "scene", &scene.required)?;
     validate_skin_meshes(scene, assets)?;
-    crate::memory::admit_scene(project, scene, assets)?;
     assets.change_scene();
     assets.apply_script(project, scene, &change)?;
     let (clip, playback) = sound_event(project, frame, "enter", change.sound);
@@ -1390,6 +1402,9 @@ fn activate(
     frame.cameras = change.cameras;
     frame.highlight = change.highlight;
     frame.apply_activity(scene, change.active);
+    frame.select_lod(scene);
+    assets.select_lod(project, scene, &frame.lod_levels)?;
+    crate::memory::admit_scene(project, scene, assets, frame)?;
     frame.sound = clip;
     frame.sound_playback = playback;
     if change.checkpoint.is_some() {
@@ -1852,6 +1867,25 @@ impl Snapshot {
         }
         if changed {
             self.target = pick(scene, self);
+        }
+    }
+
+    /// Select the same LOD family for every view using the main camera eye.
+    fn select_lod(&mut self, scene: &Scene) {
+        self.lod_levels.clear();
+        if scene.streamed_lod_entities.is_empty() {
+            return;
+        }
+        let (eye, _) = self.camera_view(scene.main_view());
+        for &index in &scene.streamed_lod_entities {
+            let entity = &scene.entities[index];
+            let (position, _) = self.actor_pose(entity);
+            let distance_sq = Vec3::from_array(position).distance_squared(eye);
+            let level = entity.components.lod.partition_point(|level| {
+                let distance = level.distance.expect("validated distance rule");
+                distance_sq >= distance * distance
+            });
+            self.lod_levels.insert(index, level);
         }
     }
 

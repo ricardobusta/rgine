@@ -107,6 +107,10 @@ impl Manifest {
 /// levels, geometry, instances and material parameters. Sprite vertices, render
 /// targets and driver memory come on top.
 pub fn scene_gpu_bytes(scene: &Scene, assets: &Residency) -> u64 {
+    scene_gpu_bytes_for(scene, assets, None)
+}
+
+fn scene_gpu_bytes_for(scene: &Scene, assets: &Residency, frame: Option<&crate::Snapshot>) -> u64 {
     let pixels = |id: &Option<String>| id.as_deref().and_then(|id| assets.image(id));
     let mut bytes = scene
         .sprite_sheets()
@@ -129,10 +133,11 @@ pub fn scene_gpu_bytes(scene: &Scene, assets: &Residency) -> u64 {
     let surface = |pbr: Option<Pbr>| {
         pbr.map(|pbr| [pbr.roughness, pbr.metallic, pbr.relief].map(f32::to_bits))
     };
-    let levels = |lod: &[MeshLod]| -> Vec<_> {
-        let meshes = lod.iter().flat_map(|l| l.frames.iter().chain([&l.asset]));
-        meshes.cloned().collect()
-    };
+    fn level_meshes(lod: &[MeshLod]) -> impl Iterator<Item = &str> {
+        lod.iter().flat_map(|level| {
+            std::iter::once(level.asset.as_str()).chain(level.frames.iter().map(String::as_str))
+        })
+    }
     for (index, entity) in scene.entities.iter().enumerate() {
         let parts = &entity.components;
         if parts.custom_material.is_some() {
@@ -147,26 +152,36 @@ pub fn scene_gpu_bytes(scene: &Scene, assets: &Residency) -> u64 {
             continue;
         }
         movable += 1;
-        let levels = levels(&parts.lod);
-        let meshes = parts.asset.iter().chain(&parts.frames).chain(&levels);
-        for id in meshes {
-            let skin = entity.skin.as_ref().map(|_| index);
-            if shared.insert((id.clone(), parts.material as u8, surface(parts.pbr), skin)) {
+        let skin = entity.skin.as_ref().map(|_| index);
+        let mut count = |id| {
+            if shared.insert((id, parts.material as u8, surface(parts.pbr), skin)) {
                 geometry += vertices(id);
             }
+        };
+        if let Some(&level) = frame.and_then(|frame| frame.lod_levels.get(&index)) {
+            let (mesh, frames) = parts.mesh_family(level);
+            std::iter::once(mesh)
+                .chain(frames.iter().map(String::as_str))
+                .for_each(&mut count);
+        } else {
+            parts
+                .asset
+                .iter()
+                .chain(&parts.frames)
+                .map(String::as_str)
+                .chain(level_meshes(&parts.lod))
+                .for_each(&mut count);
         }
     }
     for crowd in scene.crowds.values() {
         movable += u64::from(crowd.count);
         for member in &crowd.members {
-            let levels = levels(&member.lod);
-            for id in [&member.asset]
-                .into_iter()
-                .chain(&member.frames)
-                .chain(&levels)
+            for id in std::iter::once(member.asset.as_str())
+                .chain(member.frames.iter().map(String::as_str))
+                .chain(level_meshes(&member.lod))
             {
                 let plain = crate::Material::default() as u8;
-                if shared.insert((id.clone(), plain, surface(member.pbr), None)) {
+                if shared.insert((id, plain, surface(member.pbr), None)) {
                     geometry += vertices(id);
                 }
             }
@@ -181,9 +196,14 @@ pub fn scene_gpu_bytes(scene: &Scene, assets: &Residency) -> u64 {
 }
 
 /// Check what a scene needs besides its CPU payloads before it activates.
-pub(crate) fn admit_scene(project: &Project, scene: &Scene, assets: &Residency) -> Result<()> {
+pub(crate) fn admit_scene(
+    project: &Project,
+    scene: &Scene,
+    assets: &Residency,
+    frame: &crate::Snapshot,
+) -> Result<()> {
     let limits = project.manifest.memory_limits(CookTarget::current());
-    let gpu = scene_gpu_bytes(scene, assets);
+    let gpu = scene_gpu_bytes_for(scene, assets, Some(frame));
     ensure!(
         gpu <= limits.gpu,
         "GPU budget exceeded: scene {} needs {gpu} bytes, limit {}",

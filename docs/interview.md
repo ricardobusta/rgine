@@ -249,3 +249,8 @@ which is now implemented. A later change needs a new decision from the owner.
 | What should a module failure do? | (a) Roll back returned errors and end the session after a panic. (b) End the session after any failure. (c) Try to continue after a panic where unwinding works. | (a) Roll back returned errors and invalid commands, and let play continue. After a panic or a web trap, end the session and keep its last checkpoint. | Avoids claiming recovery that a Wasm target cannot guarantee; run error and panic fixtures on native and web. |
 | Which permissions belong in v1? | (a) Deterministic observations and typed requests only. (b) Also storage through an engine interface. (c) Also network and SDK access. | (a) Only deterministic observations and typed state, checkpoint and presentation requests. Defer direct storage, network and SDK access. | Limits the public API and supports offline replay; verify a missing capability fails at build time. Native Rust still requires trusted source review. |
 | What budgets and order should apply? | (a) One declared order per scene, with limits set from measurements. (b) One order for the whole project. (c) Order derived from declared dependencies. | (a) One declared module order per scene, with fixed state size and command limits and per-target CPU budgets for profiling, chosen from measurements. | Makes state transitions repeatable and controls cost; profile the fixture and a representative game workload before setting release thresholds. |
+
+**Distance LOD residency.** Use an opt-in scene flag for distance LOD on
+movable actors. All views share the selected distance level of the main
+camera. Keep screen-space and crowd residency unchanged until the pilot
+provides a workload to evaluate their loading policy.

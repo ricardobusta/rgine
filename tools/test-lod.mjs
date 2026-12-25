@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {hostBuild, launchChrome} from "./browser-host.mjs";
 
 const {base, server} = await hostBuild(process.argv[2]);
+const streamed = process.argv[3] === "--stream-distance-lod";
 let browser;
 try {
     browser = await launchChrome();
@@ -14,21 +15,33 @@ try {
             body:'<!doctype html><canvas width="480" height="320"></canvas>'
         }));
         await page.goto(base + "/probe.html");
-        const actual = await page.evaluate(async gl => {
+        const actual = await page.evaluate(async ({gl, streamed}) => {
             const {default:init, Player} = await import("./rgine_render.js");
-            const {prepare} = await import("./stream.js");
+            const {prepare, transfer} = await import("./stream.js");
             await init();
             const pack = await (await fetch("./project.json")).json();
+            if (streamed && pack.stream.bootstrap.some(path => path.endsWith(".rgm"))) {
+                throw Error("An unselected LOD mesh is in the bootstrap transfer");
+            }
             const canvas = document.querySelector("canvas");
             const game = await prepare(pack, pack.stream.bootstrap, () => {},
                 (files, index, decoded) => Player.start(canvas, files, 44, gl, index, false, decoded));
-            window.renderFrame = step => {
-                if (step) game.step("{}");
+            window.renderFrame = async step => {
+                if (step) {
+                    try {
+                        game.step("{}");
+                    } catch (error) {
+                        if (!streamed || !error.assetPaths?.length) throw error;
+                        if (!await transfer(game, pack, "{}", error, () => {}, new AbortController())) {
+                            throw Error("LOD transfer did not commit");
+                        }
+                    }
+                }
                 game.draw(canvas.width, canvas.height);
                 return JSON.parse(game.render_stats());
             };
             return game.backend();
-        }, backend === "Gl");
+        }, {gl: backend === "Gl", streamed});
         assert.equal(actual, backend);
         const canvas = page.locator("canvas");
         async function colors() {
@@ -52,7 +65,13 @@ try {
             assert.equal(stats.triangles, triangles);
             assert.equal(stats.meshDrawCalls, draws);
             assert.equal(stats.meshInstances, 2);
-            assert.equal(stats.gpuAssets.geometryBytes, 9 * 36, "variants share resident geometry");
+            const residentVertices = streamed ? [6,9,3,6][frame] : 9;
+            assert.equal(stats.gpuAssets.geometryBytes, residentVertices * 36,
+                "resident geometry includes each available mesh once");
+            if (streamed) {
+                assert.equal(stats.transferBytes, 0);
+                assert.equal(stats.memory.cpu.bytes, residentVertices * 32);
+            }
             assert.equal(stats.gpuAssets.poseBytes, 3 * 20, "one pose per actor plus the identity");
             const {red,green} = await colors();
             assert.equal(red > 10, frame !== 2, JSON.stringify({frame,red,green}));

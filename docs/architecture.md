@@ -1848,14 +1848,29 @@ assets in `components.lod`. Use one rule for the whole list.
 
 Both rules reuse the selected mesh in the main, shadow and reflection passes.
 
-All variants join the scene's required assets and stay resident until the
-scene releases them. Actors using the same mesh and material share resident
-geometry and draw calls regardless of which level selected that mesh. The
-renderer keeps one transform per actor and uploads changed transform ranges.
-Mesh switching leaves collision, scripts and target IDs unchanged. This
-selection uses the main camera and switches discretely. Projected-error
-selection, per-quality thresholds, transition blending, skinned alternatives
-and on-demand residency remain open.
+By default, all variants join the scene's required assets and stay resident
+until the scene releases them. Set `"stream_distance_lod": true` in scene
+JSON to load distance LOD on demand for unskinned movable entities. The main
+camera selects one mesh family per actor for every view. A family includes the
+mesh and its animation frames. Screen-space LOD and crowd variants keep their
+existing behavior.
+
+The selected families and their dependencies share the `lod` lease in the
+preview and replay asset reports. On entry, reload or a tick that crosses a
+threshold, the runtime admits the new family under the CPU and GPU budgets.
+The tick waits for missing assets through the player's existing transfer path.
+Failure preserves the previous selection and frame. Replacing the lease releases
+an unselected family unless a separate owner still needs it. Leave its IDs out
+of the scene's explicit `required` list to defer them. All referenced families
+ship in the cooked package. Budget for both the old and new CPU payloads during
+a switch.
+
+Actors using the same mesh and material share resident geometry and draw calls.
+The renderer rebuilds the geometry buffers when a streamed selection changes
+and retires the previous buffers after GPU work completes. Mesh switching
+leaves collision and target IDs unchanged. Projected-error selection,
+per-quality thresholds, transition blending, skinned alternatives and
+on-demand screen-space and crowd LOD remain open.
 
 ### Mesh frames
 

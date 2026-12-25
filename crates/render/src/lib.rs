@@ -425,6 +425,7 @@ struct Renderer {
     revision: String,
     srgb_attachment: bool,
     hidden: Vec<String>,
+    lod_levels: std::collections::BTreeMap<usize, usize>,
     timestamps: Option<wgpu::QuerySet>,
 }
 
@@ -580,6 +581,7 @@ impl Renderer {
             revision: String::new(),
             srgb_attachment: format.is_srgb(),
             hidden: vec![],
+            lod_levels: Default::default(),
             timestamps: None,
         })
     }
@@ -814,12 +816,20 @@ impl Renderer {
                 .as_deref()
                 .expect("validated mesh ID");
             let components = &entity.components;
-            let meshes = ActorMeshes::new(
-                base_asset,
-                &components.frames,
-                &components.lod,
-                &mut |asset| mesh_batch(asset, components, skin_entity),
-            );
+            let mut batch = |asset: &str| mesh_batch(asset, components, skin_entity);
+            let meshes = if let Some(&level) = frame.lod_levels.get(&index) {
+                let (asset, frames) = components.mesh_family(level);
+                let mut meshes = ActorMeshes::new(asset, frames, &[], &mut batch);
+                let detailed_count = components.frames.len() + 1;
+                if meshes.base.len() < detailed_count {
+                    meshes.base = (0..detailed_count)
+                        .map(|frame| meshes.base[frame * meshes.base.len() / detailed_count])
+                        .collect();
+                }
+                meshes
+            } else {
+                ActorMeshes::new(base_asset, &components.frames, &components.lod, &mut batch)
+            };
             let screen_bounds = entity
                 .components
                 .lod
@@ -902,6 +912,7 @@ impl Renderer {
         self.scene = scene.id.clone();
         self.revision.clone_from(&game.project.revision);
         self.hidden = hidden.to_vec();
+        self.lod_levels.clone_from(&frame.lod_levels);
         Ok(())
     }
 
@@ -928,7 +939,10 @@ impl Renderer {
             })
             .map(|e| e.id.clone())
             .collect();
-        if scene.id != self.scene || self.hidden != hidden || self.revision != game.project.revision
+        if scene.id != self.scene
+            || self.hidden != hidden
+            || self.revision != game.project.revision
+            || self.lod_levels != frame.lod_levels
         {
             self.rebuild(game, &hidden)?;
         }
