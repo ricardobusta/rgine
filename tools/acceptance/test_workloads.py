@@ -343,6 +343,20 @@ greeting = "Ready"
         self.invoke("export", "--development", "--output", output)
         subprocess.run(["node", "tools/test-lod.mjs", output, "--stream-distance-lod"],
                        cwd=ROOT, check=True, timeout=90)
+        manifest = self.root / "game.toml"
+        manifest.write_text("asset_budget_bytes = 250\n" +
+            manifest.read_text().replace('actions = []', 'actions = ["stay"]'))
+        script = self.root / "stage.rhai"
+        source = script.read_text()
+        old_camera = "let z = [0.0, 8.0, 24.0][e.tick % 3];"
+        self.assertIn(old_camera, source)
+        script.write_text(source.replace(old_camera,
+            'let z = if "stay" in e.input.actions { 0.0 } else { [0.0, 8.0, 24.0][e.tick % 3] };'))
+        rejected = self.root.parent / "web-budget"
+        self.invoke("export", "--development", "--output", rejected)
+        subprocess.run(["node", "tools/test-lod.mjs", rejected,
+                        "--stream-distance-lod", "--reject-budget"],
+                       cwd=ROOT, check=True, timeout=90)
 
     def test_m3_2_distance_lod_reduces_drawn_geometry(self):
         self.copy_project("fixtures/instance-grid")

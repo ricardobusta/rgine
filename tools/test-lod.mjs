@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import {hostBuild, launchChrome} from "./browser-host.mjs";
 
 const {base, server} = await hostBuild(process.argv[2]);
-const streamed = process.argv[3] === "--stream-distance-lod";
+const streamed = process.argv.includes("--stream-distance-lod");
+const rejectBudget = process.argv.includes("--reject-budget");
 let browser;
 try {
     browser = await launchChrome();
@@ -26,12 +27,52 @@ try {
             const canvas = document.querySelector("canvas");
             const game = await prepare(pack, pack.stream.bootstrap, () => {},
                 (files, index, decoded) => Player.start(canvas, files, 44, gl, index, false, decoded));
+            window.rejectSwitch = async () => {
+                game.draw(canvas.width, canvas.height);
+                const before = JSON.parse(game.render_stats());
+                const committed = game.snapshot();
+                let request;
+                try { game.step("{}"); } catch (error) { request = error; }
+                if (!request?.assetPaths?.length) throw Error("LOD did not request the missing mesh");
+                let rejected;
+                try {
+                    await transfer(game, pack, "{}", request, () => {}, new AbortController());
+                } catch (error) { rejected = error; }
+                if (!rejected?.code || !/budget/i.test(String(rejected))) {
+                    throw Error("LOD budget rejection was silent: " + rejected);
+                }
+                game.draw(canvas.width, canvas.height);
+                const waiting = JSON.parse(game.render_stats());
+                if (game.snapshot() !== committed || waiting.triangles !== before.triangles ||
+                    waiting.meshInstances !== before.meshInstances ||
+                    waiting.gpuAssets.geometryBytes !== before.gpuAssets.geometryBytes) {
+                    throw Error("LOD budget rejection changed the committed frame");
+                }
+                game.step(JSON.stringify({actions:["stay"]}));
+                game.draw(canvas.width, canvas.height);
+                const resumed = JSON.parse(game.render_stats());
+                if (resumed.triangles !== before.triangles ||
+                    JSON.parse(game.snapshot()).tick !== JSON.parse(committed).tick + 1) {
+                    throw Error("Game did not continue after the LOD budget rejection");
+                }
+                return {error:String(rejected), before:before.triangles, resumed:resumed.triangles};
+            };
             window.renderFrame = async step => {
                 if (step) {
                     try {
                         game.step("{}");
                     } catch (error) {
                         if (!streamed || !error.assetPaths?.length) throw error;
+                        const committed = game.snapshot();
+                        const previous = JSON.parse(game.render_stats());
+                        game.draw(canvas.width, canvas.height);
+                        const waiting = JSON.parse(game.render_stats());
+                        if (game.snapshot() !== committed ||
+                            waiting.triangles !== previous.triangles ||
+                            waiting.meshInstances !== previous.meshInstances ||
+                            waiting.gpuAssets.geometryBytes !== previous.gpuAssets.geometryBytes) {
+                            throw Error("LOD request changed the last committed frame");
+                        }
                         if (!await transfer(game, pack, "{}", error, () => {}, new AbortController())) {
                             throw Error("LOD transfer did not commit");
                         }
@@ -44,6 +85,15 @@ try {
         }, {gl: backend === "Gl", streamed});
         assert.equal(actual, backend);
         const canvas = page.locator("canvas");
+        if (rejectBudget) {
+            const result = await page.evaluate(() => window.rejectSwitch());
+            assert.match(result.error, /budget/i);
+            assert.equal(result.before, result.resumed);
+            assert.deepEqual(errors, []);
+            await page.close();
+            console.log(backend, "LOD budget rejection kept its frame and play resumed");
+            continue;
+        }
         async function colors() {
             const png = await canvas.screenshot();
             return page.evaluate(async bytes => {
