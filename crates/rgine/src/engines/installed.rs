@@ -5,10 +5,10 @@ use std::{
     collections::BTreeSet,
     fs::{self, File},
     path::{Path, PathBuf},
-    time::SystemTime,
+    time::{Duration, Instant, SystemTime},
 };
 
-use super::{Game, commit, is_engine, version};
+use super::{Game, builds_exceed, commit, is_engine, version};
 use crate::{
     toolchain::{local_engine_path, project_pin, source_checkout_default},
     workspace::atomic_write,
@@ -17,6 +17,10 @@ use crate::{
 const FORMAT: u32 = 1;
 /// A project is active when its folder exists and Rgine ran in it in this many days.
 const ACTIVE_DAYS: i64 = 90;
+/// Old build files of one engine that are worth a warning.
+const BUILD_LIMIT: u64 = 20_000_000_000;
+/// The daily measurement delays one command by no more than this.
+const BUILD_CHECK: Duration = Duration::from_secs(3);
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,6 +41,9 @@ pub struct Engine {
     usage: String,
     #[serde(default)]
     used_by: Vec<PathBuf>,
+    /// Last day that old build files were measured.
+    #[serde(default)]
+    builds_checked: Option<String>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -78,6 +85,7 @@ impl Installed {
                 commit: None,
                 usage: String::new(),
                 used_by: Vec::new(),
+                builds_checked: None,
             });
         }
     }
@@ -185,6 +193,37 @@ pub fn remember(project: &Path) {
         Ok(_) => {}
         Err(error) => eprintln!("Rgine could not update its installed engines file: {error:#}"),
     }
+    match check_builds(&file, &engine, BUILD_LIMIT) {
+        Ok(true) => eprintln!(
+            "Old build files in {} use more than {} GB. `rgine engines clean` shows how much \
+             it can free, and --apply deletes them.",
+            engine.display(),
+            BUILD_LIMIT / 1_000_000_000
+        ),
+        Ok(false) => {}
+        Err(error) => eprintln!("Rgine could not measure its old build files: {error:#}"),
+    }
+}
+
+/// Measure once a day. Returns true when the build files pass the limit.
+pub fn check_builds(file: &Path, engine: &Path, limit: u64) -> Result<bool> {
+    let engine = engine.canonicalize()?;
+    let today = Some(today());
+    let known = read(file)?;
+    let row = known.engines.iter().find(|row| row.path == engine);
+    if row.is_none_or(|row| row.builds_checked == today) {
+        return Ok(false);
+    }
+    let exceeded = builds_exceed(&engine, limit, Instant::now() + BUILD_CHECK);
+    update(file, |installed| {
+        for row in &mut installed.engines {
+            if row.path == engine {
+                row.builds_checked.clone_from(&today);
+            }
+        }
+        Ok(())
+    })?;
+    Ok(exceeded)
 }
 
 /// Returns the engines without an active project when this project changed its engine.

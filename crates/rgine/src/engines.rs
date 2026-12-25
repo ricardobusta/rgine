@@ -9,6 +9,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     fs::{self, File, TryLockError},
     path::{Path, PathBuf},
+    time::Instant,
 };
 
 use crate::toolchain::{git_text, local_engine_path, project_pin, source_checkout_default};
@@ -544,6 +545,37 @@ fn usage(engine: &Path) -> Usage {
     }
 }
 
+/// Stops at the limit or the deadline, so a very large folder does not take long.
+fn builds_exceed(engine: &Path, limit: u64, deadline: Instant) -> bool {
+    let target = engine.join("target");
+    let mut found = Vec::new();
+    if !target.is_symlink() {
+        profiles(&target, CARGO_DEPTH, false, &mut found);
+    }
+    let mut pending = found
+        .iter()
+        .flat_map(|profile| intermediate(profile))
+        .collect::<Vec<_>>();
+    let mut seen = HashSet::new();
+    let mut bytes = 0;
+    while let Some(folder) = pending.pop() {
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            match entry.metadata() {
+                Ok(metadata) if metadata.is_dir() => pending.push(entry.path()),
+                Ok(metadata) => bytes += file_space(&metadata, &mut seen),
+                Err(_) => {}
+            }
+        }
+        if bytes > limit {
+            return true;
+        }
+        if Instant::now() > deadline {
+            return false;
+        }
+    }
+    false
+}
+
 /// Disk space of a folder. Each hard-linked file counts once.
 fn measure(folder: &Path, skipped: &HashSet<PathBuf>, seen: &mut HashSet<(u64, u64)>) -> u64 {
     let mut bytes = 0;
@@ -909,6 +941,22 @@ mod tests {
                 .unwrap()
                 .contains("/old\"")
         );
+    }
+
+    #[test]
+    fn large_old_builds_are_reported_once_a_day_and_kept() {
+        let fixture = fixture();
+        build(&fixture.main);
+        fixture.run(Request::List).unwrap();
+        let check = |limit| installed::check_builds(&fixture.file(), &fixture.main, limit).unwrap();
+        assert!(check(100_000));
+        assert!(!check(100_000));
+        let next_day = fs::read_to_string(fixture.file())
+            .unwrap()
+            .replace(&installed::today(), "2020-01-31");
+        fs::write(fixture.file(), next_day).unwrap();
+        assert!(!check(10_000_000));
+        assert!(fixture.main.join("target/debug/deps/rgine-1").exists());
     }
 
     #[test]

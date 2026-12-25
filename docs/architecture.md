@@ -107,7 +107,9 @@ pinned commit or inside its folder. The `use` of each engine in the file is:
 | `none` | No known project uses it |
 
 When a project changes its engine version, the command names the engines left without
-an active project. Rgine never removes one on its own.
+an active project. Once a day, the first command in a project also measures the old
+build files of the running engine for up to three seconds, and warns above 20 GB.
+Rgine never removes engines or builds on its own.
 
 | Command | Result |
 | --- | --- |
