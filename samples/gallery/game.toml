@@ -5,6 +5,11 @@ entry = "menu"
 save_id = "rgine.gallery"
 actions = ["1", "2", "3", "4", "5", "6", "7", "retro_1", "retro_2", "retro_3", "retro_4", "retro_5", "retro_6", "retro_7", "retro_8", "retro_9", "level_prev", "level_next", "touch_jump", "settings", "Escape", "start", "restart", "interact", "jump", "p", "claim", "upgrade", "service_request", "review_request", "next", "shift_1", "shift_2", "shift_3", "sell_1", "sell_2", "sell_3", "dig", "bees", "gift", "close"]
 
+[loading]
+indicator = "bar"
+color = "#ffd27a"
+background = "#141830"
+
 [services]
 review_prompts = "fake"
 rewarded_ads = "fake"

@@ -28,7 +28,7 @@ WEB = {
     "fixtures/players": ["players"],
     "fixtures/signal-vault": ["signal-vault"],
     "samples/gallery": ["sunwake", "target-run", "save-recovery",
-                        "orchard", "verdant", "decode", "arcade", "stream"],
+                        "orchard", "verdant", "decode", "arcade", "stream", "loading"],
 }
 
 
