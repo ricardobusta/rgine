@@ -4,7 +4,7 @@ import math
 import struct
 
 game = Path(__file__).resolve().parents[2]
-# Two Views uses these meshes too.
+# Two Views uses these two meshes.
 shared = {"garden", "fox"}
 mesh = bytearray(b"RGM1")
 
@@ -79,73 +79,13 @@ save("fox")
 
 peak(0,.01,0,.39,.001,"354855",12)
 save("shade")
-for i in range(16):
-    for a,b,c in [(0,1,2),(1,2,3)]:
-        tri(*[edge(i+j//2,.0,.18,.0,1.22+j%2*.11,16) for j in (a,b,c)],"fff79b")
-save("pulse")
-box(0,.1,0,.93,.66,.79,"a13eca")
-box(0,.76,0,.65,.13,.56,"d45dff")
-for side in (-1,1):
-    box(.2*side,.36,.39,.11,.2,.04,"fff9b1")
-    box(.29*side,0,.16,.3,.22,.52,"672875")
-    peak(.3*side,.8,0,.13,.29,"ff9765")
-save("slime")
+
 box(0,.19,0,.1,.63,.12,"ffc52d")
 box(.09,.23,0,.24,.12,.11,"ffdf55")
 for side in (-1,1):
     box(.17*side,.77,0,.12,.35,.12,"ffdc38")
     box(0,.9+.16*side,0,.36,.1,.12,"fff881")
 save("key")
-
-# Stepping stones
-for i,(x,z) in enumerate([(-1.5,3),(-1.5,0),(1.5,0),(1.5,-3)]):
-    y = .6*i
-    box(x,y-1.4,z,1.62,.53,1.62,"694566")
-    box(x,y-.92,z,2.26,.83,2.26,"aa5c59")
-    box(x,y-.33,z,2.4,.33,2.4,"7ed553")
-    box(x,y-.04,z,2.07,.05,2.07,"afe660")
-    for side in (-1,1):
-        box(x+side*.94,y,z+.99,.12,.1,.14,"ffeb84")
-    if i==3:
-        box(x+.77,y,z-.74,.07,1.86,.07,"4e3857")
-        box(x+.39,y+1.3,z-.74,.76,.54,.07,"ff3949")
-        box(x+.39,y+1.49,z-.74,.21,.18,.08,"fff2bb")
-for x,z in [(-5,2),(5,-1),(-4,-6),(2,-10),(8,-9),(-9,-4)]:
-    peak(x,-8,z,2.8,8.4,"6290c8")
-    peak(x,-2,z,.8,2.45,"f2fcff")
-for x,z in [(-4,-3),(5,4),(0,-8),(-8,1),(9,-4)]:
-    box(x,-2,z,4,.42,1.32,"d7ebff")
-    box(x,-1.7,z,2,.56,1,"fffdfa")
-save("isles")
-
-# Sunset checkpoint sprint
-box(0,-.4,-20,90,.32,110,"6aba7a")
-box(0,-.08,-20,8,.08,70,"474863")
-for i in range(-5,28):
-    box(0,0,-2*i,.1,.014,1,"fff2c9")
-    for side in (-1,1):
-        box(4*side,0,-2*i,.43,.06,2,["ef4e42","fff2cb"][i%2])
-        if i%2==0:
-            pine((5.7+i%3)*side,-.08,-2*i,1.25+i%3*.3)
-for i in range(-5,6):
-    peak(i*8,-.1,-52,10,10+i%3*3,"926398")
-for x,z,col in [(-2,-10,"ffbb24"),(2,-20,"26e0dd"),(0,-30,"ff6483")]:
-    arch(x,0,z,1.55,col)
-    for i in range(-3,4):
-        box(x+i*.41,.02,z,.4,.01,.44,col if i%2 else "fffade")
-save("course")
-box(0,.11,0,1,.27,1.73,"e22b44")
-box(0,.38,-.03,.83,.3,.84,"203650")
-box(0,.66,.03,.89,.08,.76,"ff5345")
-box(0,.19,.88,1.04,.13,.12,"2b203b")
-box(0,.53,.82,1.34,.09,.19,"ffbe38")
-for side in (-1,1):
-    for z in (-.5,.5):
-        box(.53*side,0,z,.22,.41,.43,"211931")
-    box(.39*side,.31,.86,.17,.13,.07,"ffdf54")
-    box(.38*side,.35,.81,.08,.21,.09,"a91a40")
-    box(.24*side,.556,-.19,.085,.2,1.34,"fff8c4")
-save("car")
 
 # Walled grove
 box(0,-.6,0,30,.48,30,"286566")

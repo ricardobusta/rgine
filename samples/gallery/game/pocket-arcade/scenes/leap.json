@@ -1,61 +1,265 @@
 {
-  "version": 1,
-  "id": "leap",
-  "script": "game/pocket-arcade/scripts/three.rhai",
-  "view_style": {"kind":"pixel", "width":256, "height":224, "lock":"expand"},
-  "data": {
-    "mode": "leap",
-    "title": "Sky Steps",
-    "goal": "Jump up to the flag",
-    "help": "Jump"
+ "version": 1,
+ "id": "leap",
+ "script": "game/pocket-arcade/scripts/steps.rhai",
+ "view_style": {
+  "kind": "pixel",
+  "width": 256,
+  "height": 224,
+  "lock": "expand"
+ },
+ "required": ["ui-leap", "pop", "clear", "hop", "boing", "oops", "coin-sound", "light-sound", "splat", "wood"],
+ "fixed_camera": true,
+ "min_horizontal_fov": 64,
+ "ambient": [0.72, 0.88, 0.95],
+ "sky": [[0.12, 0.4, 0.82], [0.72, 0.88, 0.95]],
+ "fog": [30, 110],
+ "lighting": {
+  "ambient": [0.5, 0.54, 0.66],
+  "sunlight": [0.62, 0.58, 0.48],
+  "direction": [0.5, 0.8, 0.6]
+ },
+ "data": {
+  "mode": "leap",
+  "title": "Sky Steps",
+  "goal": "Climb to the door",
+  "help": "Move \u2022 Jump, hold for higher",
+  "levels": [
+   {
+    "name": "Garden Spire"
+   },
+   {
+    "name": "Copper Clock"
+   },
+   {
+    "name": "Star Needle"
+   }
+  ],
+  "scenes": ["leap", "leap-2", "leap-3"],
+  "index": 0,
+  "tower": {
+   "name": "Garden Spire",
+   "pads": [[0.0, 0.0, 2.2, 0, 0.0], [4.79, 1.15, 1.29, 0, 0.0], [8.53, 2.25, 1.29, 0, 0.0], [12.28, 3.33, 1.27, 0, 0.0], [15.82, 4.28, 1.3, 0, 0.0], [19.54, 5.48, 1.25, 3, 0.0], [23.62, 9.01, 1.23, 0, 0.0], [27.09, 9.76, 1.23, 0, 0.0], [30.62, 11.08, 1.24, 0, 0.0], [34.33, 12.2, 1.21, 0, 0.0], [38.18, 12.97, 1.3, 0, 0.0], [42.42, 13.99, 1.7, 4, 0.0], [47.19, 14.9, 1.15, 1, 1.06], [51.55, 15.65, 1.26, 0, 0.0], [55.15, 16.58, 1.28, 0, 0.0], [58.77, 17.29, 1.15, 0, 0.0], [62.27, 18.77, 1.21, 0, 0.0], [66.07, 19.63, 1.19, 0, 0.0], [70.07, 20.59, 1.28, 0, 0.0], [73.9, 21.4, 1.09, 3, 0.0], [77.87, 25.25, 1.29, 0, 0.0], [81.67, 26.74, 1.17, 0, 0.0], [85.83, 27.77, 1.7, 4, 0.0], [89.99, 28.64, 1.19, 0, 0.0], [93.35, 30.14, 1.13, 3, 0.0], [97.27, 33.62, 1.18, 0, 0.0], [101.22, 34.53, 1.23, 0, 0.0], [104.69, 35.54, 1.04, 0, 0.0], [108.31, 36.43, 1.11, 0, 0.0], [112.01, 37.23, 1.09, 0, 0.0], [116.14, 38.63, 1.15, 1, 1.4], [120.7, 39.51, 1.19, 0, 0.0], [124.63, 40.36, 1.15, 2, 0.0], [128.69, 41.81, 1.7, 5, 0.0]],
+   "gems": [[56.96, 18.68], [101.22, 35.53], [95.31, 32.24], [104.69, 36.54], [75.885, 23.5], [66.07, 20.63], [91.67, 30.74], [85.83, 28.77], [32.475, 13.18], [34.33, 13.2], [118.42, 40.73], [12.28, 4.33]],
+   "birds": [[89.99, 29.39, 2.4, 0.013], [120.7, 40.26, 2.4, 0.013]]
+  }
+ },
+ "entities": [
+  {
+   "id": "spire",
+   "position": [0, 0, 0],
+   "components": {
+    "asset": "spire-0"
+   }
   },
-  "required": [
-    "ui-leap",
-    "pop",
-    "clear"
-  ],
-  "fixed_camera": true,
-  "min_horizontal_fov": 64,
-  "ambient": [
-    0.28,
-    0.68,
-    1
-  ],
-  "entities": [
-    {
-      "id": "isles",
-      "position": [
-        0,
-        0,
-        0
-      ],
-      "components": {
-        "asset": "isles"
-      }
-    },
-    {
-      "id": "hero",
-      "movable": true,
-      "position": [
-        0,
-        0,
-        0
-      ],
-      "components": {
-        "asset": "fox"
-      }
-    },
-    {
-      "id": "shade",
-      "movable": true,
-      "position": [
-        0,
-        0,
-        0
-      ],
-      "components": {
-        "asset": "shade"
-      }
-    }
-  ]
+  {
+   "id": "hero",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "kit-stand",
+    "frames": ["kit-run-0", "kit-run-1", "kit-run-2", "kit-run-3", "kit-jump", "kit-fall"]
+   }
+  },
+  {
+   "id": "shade",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "shade"
+   }
+  },
+  {
+   "id": "flag-11",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-flag-0",
+    "frames": ["step-flag-1"]
+   }
+  },
+  {
+   "id": "pad-12",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-move"
+   }
+  },
+  {
+   "id": "flag-22",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-flag-0",
+    "frames": ["step-flag-1"]
+   }
+  },
+  {
+   "id": "pad-30",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-move"
+   }
+  },
+  {
+   "id": "pad-32",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-crumble"
+   }
+  },
+  {
+   "id": "gem-0",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-1",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-2",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-3",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-4",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-5",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-6",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-7",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-8",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-9",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-10",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-11",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "bird-0",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-bird-0",
+    "frames": ["step-bird-1"]
+   }
+  },
+  {
+   "id": "bird-1",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-bird-0",
+    "frames": ["step-bird-1"]
+   }
+  },
+  {
+   "id": "dust-0",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "dust-0",
+    "frames": ["dust-1", "dust-2"]
+   }
+  },
+  {
+   "id": "dust-1",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "dust-0",
+    "frames": ["dust-1", "dust-2"]
+   }
+  },
+  {
+   "id": "dust-2",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "dust-0",
+    "frames": ["dust-1", "dust-2"]
+   }
+  },
+  {
+   "id": "dust-3",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "dust-0",
+    "frames": ["dust-1", "dust-2"]
+   }
+  }
+ ]
 }

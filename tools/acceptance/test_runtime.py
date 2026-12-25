@@ -82,7 +82,7 @@ fn update(s,e) {
 
     def test_m2_12_cpu_particles(self):
         self.manifest += '\n[assets.tiles]\npath = "tiles.png"\n'
-        (self.root / "tiles.png").write_bytes((ROOT / "samples/gallery/game/pocket-arcade/assets/textures/atlas.png").read_bytes())
+        (self.root / "tiles.png").write_bytes((ROOT / "samples/gallery/game/pocket-arcade/assets/textures/jump.png").read_bytes())
         self.scene["atlas"] = "tiles"
         self.scene["particles"] = dict(capacity=5, emitters={
             "puff": dict(sprite=[0, 0, 1, 1], size=[8, 2], lifetime=[3, 3],
@@ -141,7 +141,7 @@ fn update(s,e) {
 
     def test_m2_5_performance_budgets(self):
         self.manifest += '\n[assets.tiles]\npath = "tiles.png"\n'
-        (self.root / "tiles.png").write_bytes((ROOT / "samples/gallery/game/pocket-arcade/assets/textures/atlas.png").read_bytes())
+        (self.root / "tiles.png").write_bytes((ROOT / "samples/gallery/game/pocket-arcade/assets/textures/jump.png").read_bytes())
         self.scene.update(atlas="tiles", particles=dict(capacity=8, emitters={
             "drip": dict(sprite=[0, 0, 1, 1], size=[8, 8], lifetime=[4, 4],
                          continuous=dict(position=[6, 8], count=1, interval_ticks=1))}))
@@ -229,7 +229,7 @@ fn update(s,e) {
         import json
 
         self.manifest += '\n[assets.tiles]\npath = "tiles.png"\n'
-        (self.root / "tiles.png").write_bytes((ROOT / "samples/gallery/game/pocket-arcade/assets/textures/atlas.png").read_bytes())
+        (self.root / "tiles.png").write_bytes((ROOT / "samples/gallery/game/pocket-arcade/assets/textures/jump.png").read_bytes())
         self.scene["atlas"] = "tiles"
         self.scene["tilemap"] = dict(tile_size=[1, 1], cell_size=[24, 24], chunk_size=1,
             layers=[dict(id="ground", lit=True, chunks=[dict(at=[0, 0], tiles=[1])])])
@@ -288,7 +288,7 @@ fn update(s,e) {
 
     def test_m2_12_layered_tilemap(self):
         self.manifest += '\n[assets.tiles]\npath = "tiles.png"\n'
-        (self.root / "tiles.png").write_bytes((ROOT / "samples/gallery/game/pocket-arcade/assets/textures/atlas.png").read_bytes())
+        (self.root / "tiles.png").write_bytes((ROOT / "samples/gallery/game/pocket-arcade/assets/textures/jump.png").read_bytes())
         self.scene["atlas"] = "tiles"
         self.scene["tilemap"] = dict(tile_size=[1, 1], cell_size=[24, 24], chunk_size=2,
             layers=[

@@ -29,7 +29,7 @@ stays after a restart.
 | 5 | [Verdant Reach](game/verdant-walk/README.md), the graphics benchmark | `meadow` | `walk` |
 | 6 | [Pocket Orchard](game/pocket-orchard/README.md), a small island with trees to tend, offline growth and fake services | `orchard` | `growth`, `fair`, `offline`, `provider`, `clock_rollback`, `save_migration` |
 | 7 | [Ember Depths](game/ember-depths/README.md), a fast shooter with three keys, three guns and enemies that fight back | `depths` | `escape`, `fallen` |
-| Retro | [Pocket Arcade](game/pocket-arcade/README.md), nine tiny games on a pixel grid | one per game | `arcade_migration` and one per game |
+| Retro | [Pocket Arcade](game/pocket-arcade/README.md), nine small games with levels on a pixel grid | one per game, or one per level in Prism Rush, Sky Steps and Grove Quest | `arcade_migration` and one per game |
 
 The `tour` replay moves through the menu and opens several games in turn. It
 checks that the menu returns to the same live assets after each visit and that

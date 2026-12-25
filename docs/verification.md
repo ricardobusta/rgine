@@ -282,7 +282,10 @@ The [Pocket Arcade browser test](../tools/test-arcade.mjs) passed in Chrome on
 macOS on both WebGPU and WebGL2. It upgraded a seeded v1 checkpoint before
 gameplay, preserved the record while clearing and retrying stages, and
 restored all nine clears after reload. That was before the arcade moved into
-the gallery. The quick lane verifies migration
+the gallery. The games now have levels. In Chrome on Linux the test plays the
+whole of Cloudstep and the first tower of Sky Steps, visits the other seven games
+and restores the progress after reload, on WebGPU and WebGL2. The pixel grid
+was compared on WebGL2 only there. The nine replays clear every level natively. The quick lane verifies migration
 idempotence and rejects newer versions and invalid stage IDs.
 
 The [Pocket Orchard sample](../samples/gallery/game/pocket-orchard/README.md) runs six controlled-calendar replays for growth and orders, a full game up to the fair, capped offline growth, fake provider results, clock rollback, and v1 save migration. Its browser test restores a legacy checkpoint, advances time without waiting, picks a tree with a mouse click, persists a sale across reload, checks that a tree holds three fruits after a long absence, and rejects cancelled, failed, unavailable, unsolicited, and duplicate rewards. The probe runs against exported WebGPU and WebGL2 builds and is included in CI. This verifies save and progression behavior; it does not measure sustained physical-device performance.

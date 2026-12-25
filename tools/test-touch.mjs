@@ -13,7 +13,7 @@ const games = {
     "rush-hour": {key:"4", start:'[data-action="start"]', reach:['.light[data-action="1"]', '.light[data-action="3"]', '.side [data-action="p"]'], look:true},
     "ember-depths": {key:"7", reach:[".fire", '.side [data-action="p"]'], stick:true, look:true},
     "verdant-reach": {key:"5", reach:['[data-action="Escape"]'], stick:true, look:true},
-    "prism-rush": {key:"retro_3", reach:['[data-button="press"]', '[data-action="Escape"]'], stick:true, look:true},
+    "prism-rush": {key:"retro_3", reach:['[data-action="touch_jump"]', '[data-action="Escape"]'], stick:true, look:true},
 };
 const captures = "samples/gallery/.rgine/captures/touch";
 await mkdir(captures, {recursive:true});

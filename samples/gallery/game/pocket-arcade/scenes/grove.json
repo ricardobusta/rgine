@@ -1,85 +1,641 @@
 {
-  "version": 1,
-  "id": "grove",
-  "script": "game/pocket-arcade/scripts/three.rhai",
-  "view_style": {"kind":"pixel", "width":256, "height":224, "lock":"expand"},
-  "data": {
-    "mode": "grove",
-    "title": "Grove Quest",
-    "goal": "Pulse twice near the slime",
-    "help": "Pulse"
-  },
-  "required": [
-    "ui-grove",
-    "pop",
-    "clear"
+ "version": 1,
+ "id": "grove",
+ "script": "game/pocket-arcade/scripts/grove.rhai",
+ "view_style": {
+  "kind": "pixel",
+  "width": 256,
+  "height": 224,
+  "lock": "expand"
+ },
+ "required": ["ui-grove", "pop", "clear", "hop", "splat", "oops", "coin-sound", "light-sound", "door", "shot", "boom", "awaken"],
+ "fixed_camera": true,
+ "min_horizontal_fov": 58,
+ "ambient": [0.62, 0.8, 0.66],
+ "sky": [[0.3, 0.56, 0.72], [0.62, 0.8, 0.66]],
+ "fog": [22, 60],
+ "lighting": {
+  "ambient": [0.5, 0.56, 0.62],
+  "sunlight": [0.62, 0.56, 0.42],
+  "direction": [-0.45, 0.8, 0.5]
+ },
+ "data": {
+  "mode": "grove",
+  "title": "Grove Quest",
+  "goal": "Find the key",
+  "help": "Move \u2022 Strike",
+  "levels": [
+   {
+    "name": "Mushroom Grove"
+   },
+   {
+    "name": "Sunken Ruins"
+   },
+   {
+    "name": "Slime Keep"
+   }
   ],
-  "fixed_camera": true,
-  "min_horizontal_fov": 64,
-  "ambient": [
-    0.08,
-    0.19,
-    0.23
-  ],
-  "entities": [
+  "scenes": ["grove", "grove-2", "grove-3"],
+  "index": 0,
+  "land": {
+   "name": "Mushroom Grove",
+   "wide": 28,
+   "deep": 16,
+   "rows": [268435455, 267418687, 165689359, 148901895, 146800647, 216014607, 250625951, 242778015, 259997191, 259996675, 252182531, 238039047, 207625231, 207626047, 217063423, 268435455],
+   "high": [268435455, 267418687, 165689359, 148901895, 146800647, 216014607, 250625951, 242778015, 259997191, 259996675, 252182531, 238039047, 207625231, 207626047, 217063423, 268435455],
+   "start": [9.0, 19.0],
+   "exit": [49.0, 25.0],
+   "foes": [
     {
-      "id": "garden",
-      "position": [
-        0,
-        0,
-        0
-      ],
-      "components": {
-        "asset": "garden"
-      }
+     "kind": "slime",
+     "at": [13.0, 5.0],
+     "key": 0
     },
     {
-      "id": "hero",
-      "movable": true,
-      "position": [
-        0,
-        0,
-        0
-      ],
-      "components": {
-        "asset": "fox"
-      }
+     "kind": "slime",
+     "at": [33.0, 5.0],
+     "key": 0
     },
     {
-      "id": "slime",
-      "movable": true,
-      "position": [
-        0,
-        0,
-        0
-      ],
-      "components": {
-        "asset": "slime"
-      }
+     "kind": "slime",
+     "at": [11.0, 9.0],
+     "key": 0
     },
     {
-      "id": "pulse",
-      "movable": true,
-      "position": [
-        0,
-        0,
-        0
-      ],
-      "components": {
-        "asset": "pulse"
-      }
+     "kind": "slime",
+     "at": [21.0, 9.0],
+     "key": 0
     },
     {
-      "id": "key",
-      "movable": true,
-      "position": [
-        0,
-        0,
-        0
-      ],
-      "components": {
-        "asset": "key"
-      }
+     "kind": "slime",
+     "at": [27.0, 9.0],
+     "key": 0
+    },
+    {
+     "kind": "slime",
+     "at": [37.0, 9.0],
+     "key": 0
+    },
+    {
+     "kind": "slime",
+     "at": [43.0, 9.0],
+     "key": 0
+    },
+    {
+     "kind": "slime",
+     "at": [51.0, 9.0],
+     "key": 0
+    },
+    {
+     "kind": "slime",
+     "at": [33.0, 13.0],
+     "key": 0
+    },
+    {
+     "kind": "slime",
+     "at": [15.0, 19.0],
+     "key": 0
+    },
+    {
+     "kind": "slime",
+     "at": [31.0, 19.0],
+     "key": 0
+    },
+    {
+     "kind": "slime",
+     "at": [35.0, 25.0],
+     "key": 0
+    },
+    {
+     "kind": "slime",
+     "at": [41.0, 25.0],
+     "key": 0
+    },
+    {
+     "kind": "slime",
+     "at": [33.0, 27.0],
+     "key": 0
+    },
+    {
+     "kind": "thrower",
+     "at": [37.0, 5.0],
+     "key": 0
+    },
+    {
+     "kind": "thrower",
+     "at": [35.0, 29.0],
+     "key": 0
+    },
+    {
+     "kind": "guard",
+     "at": [39.0, 27.0],
+     "key": 1
     }
-  ]
+   ],
+   "gates": [
+    {
+     "cells": [[19, 10]],
+     "needs": [1],
+     "at": [39.0, 21.0],
+     "yaw": 0.0
+    }
+   ],
+   "chests": [[51.0, 7.0]],
+   "shrines": [[13.0, 21.0]],
+   "gems": [[15.0, 7.0], [33.0, 9.0], [31.0, 25.0]],
+   "hearts": [[13.0, 25.0]]
+  }
+ },
+ "entities": [
+  {
+   "id": "land",
+   "position": [0, 0, 0],
+   "components": {
+    "asset": "grove-0"
+   }
+  },
+  {
+   "id": "hero",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "kit-blade",
+    "frames": ["kit-blade-0", "kit-blade-1", "kit-slash-0", "kit-slash-1"]
+   }
+  },
+  {
+   "id": "arc",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-arc-0",
+    "frames": ["grove-arc-1", "grove-arc-2"]
+   }
+  },
+  {
+   "id": "shade-0",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "shade"
+   }
+  },
+  {
+   "id": "shade-1",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "shade"
+   }
+  },
+  {
+   "id": "shade-2",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "shade"
+   }
+  },
+  {
+   "id": "shade-3",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "shade"
+   }
+  },
+  {
+   "id": "shade-4",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "shade"
+   }
+  },
+  {
+   "id": "foe-0",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-slime-0",
+    "frames": ["grove-slime-1"]
+   }
+  },
+  {
+   "id": "foe-1",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-slime-0",
+    "frames": ["grove-slime-1"]
+   }
+  },
+  {
+   "id": "foe-2",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-slime-0",
+    "frames": ["grove-slime-1"]
+   }
+  },
+  {
+   "id": "foe-3",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-slime-0",
+    "frames": ["grove-slime-1"]
+   }
+  },
+  {
+   "id": "foe-4",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-slime-0",
+    "frames": ["grove-slime-1"]
+   }
+  },
+  {
+   "id": "foe-5",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-slime-0",
+    "frames": ["grove-slime-1"]
+   }
+  },
+  {
+   "id": "foe-6",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-slime-0",
+    "frames": ["grove-slime-1"]
+   }
+  },
+  {
+   "id": "foe-7",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-slime-0",
+    "frames": ["grove-slime-1"]
+   }
+  },
+  {
+   "id": "foe-8",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-slime-0",
+    "frames": ["grove-slime-1"]
+   }
+  },
+  {
+   "id": "foe-9",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-slime-0",
+    "frames": ["grove-slime-1"]
+   }
+  },
+  {
+   "id": "foe-10",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-slime-0",
+    "frames": ["grove-slime-1"]
+   }
+  },
+  {
+   "id": "foe-11",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-slime-0",
+    "frames": ["grove-slime-1"]
+   }
+  },
+  {
+   "id": "foe-12",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-slime-0",
+    "frames": ["grove-slime-1"]
+   }
+  },
+  {
+   "id": "foe-13",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-slime-0",
+    "frames": ["grove-slime-1"]
+   }
+  },
+  {
+   "id": "foe-14",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-thrower-0",
+    "frames": ["grove-thrower-1"]
+   }
+  },
+  {
+   "id": "foe-15",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-thrower-0",
+    "frames": ["grove-thrower-1"]
+   }
+  },
+  {
+   "id": "foe-16",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-guard-0",
+    "frames": ["grove-guard-1"]
+   }
+  },
+  {
+   "id": "gate-0-0",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-gate"
+   }
+  },
+  {
+   "id": "chest-0",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-chest-0",
+    "frames": ["grove-chest-1"]
+   }
+  },
+  {
+   "id": "shrine-0",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-shrine-0",
+    "frames": ["grove-shrine-1"]
+   }
+  },
+  {
+   "id": "gem-0",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-1",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-2",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "heart-0",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "temple-heart"
+   }
+  },
+  {
+   "id": "key",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "key"
+   }
+  },
+  {
+   "id": "seed-0",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "seed-1",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "seed-2",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "seed-3",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "seed-4",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "seed-5",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "seed-6",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "seed-7",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "seed-8",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "seed-9",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "dust-0",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "dust-0",
+    "frames": ["dust-1", "dust-2"]
+   }
+  },
+  {
+   "id": "dust-1",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "dust-0",
+    "frames": ["dust-1", "dust-2"]
+   }
+  },
+  {
+   "id": "dust-2",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "dust-0",
+    "frames": ["dust-1", "dust-2"]
+   }
+  },
+  {
+   "id": "dust-3",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "dust-0",
+    "frames": ["dust-1", "dust-2"]
+   }
+  },
+  {
+   "id": "dust-4",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "dust-0",
+    "frames": ["dust-1", "dust-2"]
+   }
+  },
+  {
+   "id": "dust-5",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "dust-0",
+    "frames": ["dust-1", "dust-2"]
+   }
+  },
+  {
+   "id": "drop-0",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-star"
+   }
+  },
+  {
+   "id": "drop-1",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-star"
+   }
+  },
+  {
+   "id": "drop-2",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-star"
+   }
+  },
+  {
+   "id": "drop-3",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-star"
+   }
+  },
+  {
+   "id": "drop-4",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-star"
+   }
+  },
+  {
+   "id": "drop-5",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-star"
+   }
+  },
+  {
+   "id": "drop-6",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "temple-heart"
+   }
+  },
+  {
+   "id": "drop-7",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "temple-heart"
+   }
+  },
+  {
+   "id": "glow",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "grove-glow"
+   }
+  }
+ ]
 }
