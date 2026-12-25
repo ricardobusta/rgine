@@ -74,9 +74,9 @@ impl<'a> Selection<'a> {
             .collect())
     }
 
-    /// Native desktop releases always ship compact scripts. Other builds ask for it.
+    /// Native releases always ship compact scripts. Other builds ask for it.
     fn compacts_scripts(&self) -> bool {
-        self.options.harden || (self.mode == BuildMode::Release && desktop(self.target).is_some())
+        self.options.harden || (self.mode == BuildMode::Release && !self.target.is_web())
     }
 
     pub fn suffix(&self) -> &'static str {
@@ -190,24 +190,15 @@ impl<'a> Selection<'a> {
         output: &Path,
         progress: &Progress,
     ) -> Result<Value> {
-        match self.target {
-            ExportTarget::Android => {
-                ensure!(
-                    self.mode == BuildMode::Development,
-                    "Android export supports development APKs"
-                );
-            }
-            ExportTarget::Ios => {
-                ensure!(
-                    self.mode == BuildMode::Development,
-                    "iOS export supports development builds for the iOS Simulator"
-                );
-                ensure!(
-                    cfg!(target_os = "macos"),
-                    "iOS Simulator packaging requires macOS with Xcode"
-                );
-            }
-            _ => {}
+        if self.target == ExportTarget::Ios {
+            ensure!(
+                self.mode == BuildMode::Development,
+                "iOS export supports development builds for the iOS Simulator"
+            );
+            ensure!(
+                cfg!(target_os = "macos"),
+                "iOS Simulator packaging requires macOS with Xcode"
+            );
         }
         let development = self.mode == BuildMode::Development;
         ensure!(
@@ -231,12 +222,14 @@ impl<'a> Selection<'a> {
         }
         if self.target == ExportTarget::Android {
             ensure!(
-                !(self.options.harden || self.options.encrypt_assets),
-                "hardening options currently require a web target"
+                !self.options.encrypt_assets,
+                "asset encryption currently requires a web target"
             );
             return AndroidBuild {
                 host,
                 output,
+                development,
+                harden: self.compacts_scripts(),
                 profile_name: self.name,
             }
             .run(workspace, project, engine, progress);
@@ -327,6 +320,7 @@ mod tests {
             ExportTarget::Macos,
             ExportTarget::Linux,
             ExportTarget::Windows,
+            ExportTarget::Android,
         ] {
             assert!(compacts(target, BuildMode::Release, false));
             assert!(!compacts(target, BuildMode::Development, false));

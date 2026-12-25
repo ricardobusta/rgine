@@ -41,6 +41,7 @@ native-macos m2_13_native_keyboard_bindings
 quick m2_14_terrain_foot_ik
 web m2_11_hardened_player_keeps_sources_private_and_runs
 native-android m2_1_android
+native-android m2_11_android_hardened_scripts
 native-ios m2_1_ios
 native-ios-sim m2_1_ios_installed_checkpoint
 quick m2_1_mobile_export_interfaces

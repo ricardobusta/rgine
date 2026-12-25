@@ -94,10 +94,6 @@ impl BuildProfile {
                 "build profile {name} version label requires a web target"
             );
             ensure!(
-                *target != ExportTarget::Android || !options.harden,
-                "build profile {name} cannot compact scripts for Android yet"
-            );
-            ensure!(
                 !options.inspector || (target.is_web() && self.mode == BuildMode::Development),
                 "build profile {name} inspector requires a web development build"
             );

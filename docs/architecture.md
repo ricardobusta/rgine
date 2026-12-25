@@ -183,12 +183,10 @@ to export one. The CLI stages the set under the project's ignored
 `.rgine/builds` and publishes it as a new directory after every target passes.
 The report contains the project revision and an artifact report for each target.
 
-Targets currently include `web-static`, `itch-html5-zip`, `macos`, `linux`
-and `windows`; an iOS Simulator development target is also available on Mac.
-`harden` compacts scripts for web, native desktop and iOS Simulator targets;
-native desktop release builds compact them by default. `encrypt_assets`
-applies only to web targets. Android script hardening remains unsupported, and
-validation rejects a profile that asks for it.
+Build profiles can select `web-static`, `itch-html5-zip`, `macos`, `linux`,
+`windows`, and `android`. The `ios` target supports Simulator development on
+macOS. `harden` compacts scripts on all targets. Native release builds compact
+them by default. `encrypt_assets` applies only to web targets.
 Texture and audio settings come from the project's platform cook table.
 Using `mode = "release"` requires the project's exact clean engine pin and
 matching runtime receipts. Packaged indexes record `buildProfileName` and
@@ -604,8 +602,12 @@ from the APK, advances fixed ticks, forwards wall-clock time and touch input,
 handles surface lifecycle events, plays WAV cues through the native mixer, and
 uses wgpu for rendering. Vulkan on device remains to be verified. The APK
 requires Android API 26 because the pinned
-native audio backend uses AAudio. Android release signing, AAB export, device
-playback, audio output and installed save validation remain open.
+native audio backend uses AAudio. A clean pinned Android host built with
+`tools/build-android` can also export an aligned, unsigned release APK with
+compact scripts. The package and report record `signature: "unsigned"`.
+Sign this APK with the project's own key before installation. Integrated
+release signing, AAB export, device playback, audio output and installed
+save validation remain open.
 
 On macOS with Xcode, run `tools/build-ios`, then use `rgine export --target ios
 --development`. The exporter checks that the Mach-O player was linked for iOS
@@ -1435,15 +1437,11 @@ Use `rgine export --harden` or set `harden: true` in the MCP
 `build_export` request to compact the packaged Rhai scripts. The exporter uses
 Rhai's tokenizer, validates the resulting project, and recalculates content
 hashes before publication. The option applies to static web folders, itch.io
-ZIPs and native desktop packages in development and release builds, plus iOS
-Simulator development packages. Native desktop release builds enable it by
-default; native development builds keep scripts readable unless explicitly
-hardened. A native desktop release has no option to keep scripts readable; use a
-development build for that. Android and iOS have no release export yet, and an
-Android package contains the authored scripts. Compaction covers Rhai only:
-game WGSL shaders and HUD documents ship as authored on every target.
-The artifact manifest and result report
-original and packaged script bytes. Native player builds strip public symbols
+ZIPs, native desktop and Android packages, and iOS Simulator development
+packages. Native release builds enable it by default. Native development
+builds keep scripts readable unless explicitly hardened. Game WGSL shaders
+and HUD documents ship as authored on every target. The artifact manifest
+and build report record original and packaged script bytes. Native player builds strip public symbols
 from the package while keeping a matching debug image outside it. Release
 archives retain the original scripts and line maps for `rgine explain-error`.
 Authored scripts and the ordinary cook cache retain their source text.

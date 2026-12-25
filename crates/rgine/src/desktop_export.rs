@@ -129,36 +129,7 @@ impl DesktopBuild<'_> {
             .unwrap_or(Path::new("."));
         let mut bundle =
             cook::run_with_progress(workspace, project, target.cook_target(), progress)?;
-        let protection = if harden {
-            let scripts: std::collections::BTreeSet<_> =
-                project.scenes.values().map(|scene| &scene.script).collect();
-            let mut before = 0;
-            let mut after = 0;
-            for (i, path) in scripts.iter().enumerate() {
-                progress.step("compact-scripts", i as u64, scripts.len() as u64)?;
-                let source = bundle
-                    .sources
-                    .get_mut(*path)
-                    .context("missing cooked script")?;
-                let compact = rgine_runtime::compact_script(std::str::from_utf8(source)?)
-                    .with_context(|| format!("compact {path}"))?;
-                before += source.len();
-                after += compact.len();
-                *source = compact.into_bytes().into();
-            }
-            let packaged = Project::read_cached(Some(project), |path| {
-                bundle
-                    .sources
-                    .get(path)
-                    .cloned()
-                    .context("missing packaged source")
-            })?;
-            bundle.stream = packaged.stream_plan()?;
-            Some(json!({"scripts":"rhai-compact","scriptCount":scripts.len(),
-                "originalScriptBytes":before,"packagedScriptBytes":after}))
-        } else {
-            None
-        };
+        let protection = bundle.compact_scripts(project, harden, progress)?;
         fs::create_dir_all(parent)?;
         let staging = tempfile::tempdir_in(parent)?;
         let (program, resources, plist) = target.layout(staging.path(), output);

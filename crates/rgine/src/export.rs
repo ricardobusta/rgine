@@ -160,39 +160,16 @@ impl WebBuild<'_> {
                 "select the browser player"
             }
         })?;
+        let mut bundle =
+            cook::run_with_progress(workspace, project, rgine_runtime::CookTarget::Web, progress)?;
+        let protection = bundle.compact_scripts(project, harden, progress)?;
         let cook::Bundle {
-            mut stream,
+            stream,
             manifest,
-            mut sources,
+            sources,
             report,
             mut sprite_textures,
-        } = cook::run_with_progress(workspace, project, rgine_runtime::CookTarget::Web, progress)?;
-        let protection = if harden {
-            let scripts: std::collections::BTreeSet<_> =
-                project.scenes.values().map(|scene| &scene.script).collect();
-            let mut before = 0;
-            let mut after = 0;
-            for (i, path) in scripts.iter().enumerate() {
-                progress.step("compact-scripts", i as u64, scripts.len() as u64)?;
-                let source = sources.get_mut(*path).context("missing cooked script")?;
-                let compact = rgine_runtime::compact_script(std::str::from_utf8(source)?)
-                    .with_context(|| format!("compact {path}"))?;
-                before += source.len();
-                after += compact.len();
-                *source = compact.into_bytes().into();
-            }
-            let packaged = rgine_runtime::Project::read_cached(Some(project), |path| {
-                sources
-                    .get(path)
-                    .cloned()
-                    .context("missing packaged source")
-            })?;
-            stream = packaged.stream_plan()?;
-            Some(json!({"scripts":"rhai-compact","scriptCount":scripts.len(),
-                "originalScriptBytes":before,"packagedScriptBytes":after}))
-        } else {
-            None
-        };
+        } = bundle;
         let parent = output
             .parent()
             .filter(|path| !path.as_os_str().is_empty())

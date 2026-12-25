@@ -61,6 +61,46 @@ pub struct Bundle {
     pub sprite_textures: BTreeMap<String, String>,
 }
 
+impl Bundle {
+    /// Compact staged copies and rebuild the stream metadata for the changed bytes.
+    pub(crate) fn compact_scripts(
+        &mut self,
+        project: &Project,
+        harden: bool,
+        progress: &Progress,
+    ) -> Result<Option<Value>> {
+        if !harden {
+            return Ok(None);
+        }
+        let scripts: BTreeSet<_> = project.scenes.values().map(|scene| &scene.script).collect();
+        let mut before = 0;
+        let mut after = 0;
+        for (i, path) in scripts.iter().enumerate() {
+            progress.step("compact-scripts", i as u64, scripts.len() as u64)?;
+            let source = self
+                .sources
+                .get_mut(*path)
+                .context("missing cooked script")?;
+            let compact = rgine_runtime::compact_script(std::str::from_utf8(source)?)
+                .with_context(|| format!("compact {path}"))?;
+            before += source.len();
+            after += compact.len();
+            *source = compact.into_bytes().into();
+        }
+        let packaged = Project::read_cached(Some(project), |path| {
+            self.sources
+                .get(path)
+                .cloned()
+                .context("missing packaged source")
+        })?;
+        self.stream = packaged.stream_plan()?;
+        Ok(Some(
+            json!({"scripts":"rhai-compact","scriptCount":scripts.len(),
+            "originalScriptBytes":before,"packagedScriptBytes":after}),
+        ))
+    }
+}
+
 pub fn parse_target(value: &str) -> Result<CookTarget, String> {
     serde_json::from_value(json!(value)).map_err(|err| err.to_string())
 }

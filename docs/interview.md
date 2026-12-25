@@ -117,8 +117,10 @@ development APK floor at API 26. An older Android floor would require another
 audio backend or a separate optional player. The player currently assumes
 Android's window-local content rectangle shares the surface coordinate system;
 confirm the resulting viewport insets after rotation and system-bar changes on
-hardware. Device graphics, audio, save paths, suspend/resume and signing with
-project credentials need validation.
+hardware. Android release export stages an aligned APK for external signing.
+It requires a clean pinned player receipt and saves compilation symbols outside
+the package. Device graphics, audio, save paths, suspend/resume and signing
+with project credentials need validation.
 
 **iOS safe-area geometry.** Convert the host's screen-positioned content
 rectangle to window-local coordinates and apply the shared bounded-rectangle

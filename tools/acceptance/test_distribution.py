@@ -341,7 +341,7 @@ harden = true
         self.write()
         self.invoke("validate", reject="options for an unselected target")
 
-        # Every target except Android can compact scripts. Only web can encrypt.
+        # Every target can compact scripts. Only web can encrypt.
         native = original.replace('["web-static", "itch-html5-zip"]', '["macos"]')
         self.manifest = native.replace("options.itch-html5-zip", "options.macos")
         self.write()
@@ -352,7 +352,7 @@ harden = true
         self.manifest = native.replace("options.itch-html5-zip", "options.android").replace(
             '["macos"]', '["android"]')
         self.write()
-        self.invoke("validate", reject="cannot compact scripts for Android")
+        self.invoke("validate")
 
     def test_m2_38_version_label(self):
         host = self.root.parent / "host"
@@ -1430,6 +1430,50 @@ targets = ["android"]
         self.invoke("export", "--development", "--target", "android", "--output", oversized,
                     reject="Android export size budget exceeded")
         self.assertFalse(oversized.exists())
+
+    def test_m2_11_android_hardened_scripts(self):
+        self.script = """fn update(state, event) {
+    // A distinct authored comment for the packaging probe.
+    if event.phase == "enter" { state.count = 0; }
+    if "begin" in event.input.actions { state.count += 1; }
+    #{state: state}
+}
+"""
+        self.steps = [
+            dict(input={"actions": ["begin"]}, expect={"/state/count": 1}),
+            dict(input={"actions": ["begin"]}, expect={"/state/count": 2}),
+        ]
+        authored = self.replay()["state"]
+
+        def package(name, *options):
+            output = self.root / ".rgine/builds" / name
+            report = self.invoke("export", "--development", "--target", "android",
+                                 "--output", output, *options)
+            with zipfile.ZipFile(output / report["entrypoint"]) as apk:
+                index = json.loads(apk.read("assets/rgine/project.json"))
+                script = apk.read("assets/rgine/" + index["files"]["stage.rhai"])
+                self.assertNotIn("probe.json", index["files"])
+            return report, index, script
+
+        plain, plain_index, plain_script = package("plain")
+        self.assertNotIn("protection", plain_index)
+        self.assertEqual(plain_script.decode(), self.script)
+        archive = self.root / ".rgine/symbols"
+        compact, index, packed_script = package("compact", "--harden", "--symbols", archive)
+        self.assertNotEqual(plain["buildId"], compact["buildId"])
+        self.assertEqual(index["protection"], compact["protection"])
+        self.assertEqual(index["protection"], dict(
+            scripts="rhai-compact", scriptCount=1, originalScriptBytes=len(plain_script),
+            packagedScriptBytes=len(packed_script)))
+        self.assertLess(len(packed_script), len(plain_script))
+        self.assertNotIn(b"A distinct authored comment", packed_script)
+        self.assertEqual((archive / compact["buildId"] / "scripts/stage.rhai").read_bytes(),
+                         plain_script)
+        path = self.root / "stage.rhai"
+        self.assertEqual(path.read_bytes(), plain_script)
+        path.write_bytes(packed_script)
+        self.assertEqual(self.invoke("test", "--scenario", "probe", "--target", "android")
+                         ["snapshot"]["state"], authored)
 
     def test_m2_1_mobile_export_interfaces(self):
         self.manifest += '''
