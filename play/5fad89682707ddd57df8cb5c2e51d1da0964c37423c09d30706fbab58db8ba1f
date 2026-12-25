@@ -1,0 +1,64 @@
+<style>
+main{font:600 15px system-ui;color:#4a2f1d}
+button{border:2px solid #b98a55;border-radius:12px;background:#fff6e0;color:#4a2f1d;font:700 14px system-ui;padding:8px 13px;cursor:pointer}
+button:hover{background:#ffe9b8}
+.box{border-radius:14px;background:#fff6e0f2;border:2px solid #b98a55}
+.top{position:absolute;top:max(12px,env(safe-area-inset-top));left:16px;right:16px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.side{display:flex;gap:8px;align-items:center}
+.purse{display:flex;align-items:center;gap:7px;padding:5px 13px;font:800 20px system-ui}
+.icon{width:26px;height:26px}
+.coin{width:18px;height:18px}
+.orders{position:absolute;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:10px}
+.slot{width:172px;height:104px}
+.card{position:relative;width:172px;height:104px;padding:8px 8px 7px;text-align:center;border-radius:14px}
+.text{font:700 13px/1.2 system-ui;color:#8a5a33}
+.wants{display:flex;justify-content:center;gap:12px;margin:7px 0 6px}
+.want{display:flex;align-items:center;gap:4px;font:800 16px system-ui}
+.spot{width:26px;height:26px}
+.pay{display:flex;justify-content:center;align-items:center;gap:5px;font:800 15px system-ui}
+.glow{position:absolute;inset:-5px;border:4px solid #5fbf5a;border-radius:17px}
+.note{position:absolute;left:50%;top:30%;transform:translateX(-50%);padding:9px 20px;border-radius:12px;background:#4a2f1dE6;color:#fff6e0;font:700 17px system-ui;white-space:nowrap}
+.bar{position:absolute;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:9px 14px}
+.have{display:flex;align-items:center;gap:4px;font:800 18px system-ui}
+.basket{display:flex;gap:14px;min-width:60px}
+.water{display:flex;gap:1px}
+.drop{width:20px;height:22px;border-radius:9px;background:#d9c7a433}
+.drop div{width:20px;height:22px}
+.tools{display:flex;gap:7px}
+.tools button{white-space:nowrap;display:flex;align-items:center;gap:5px}
+.active{color:#c9543f}
+.sheet{position:absolute;left:50%;bottom:92px;transform:translateX(-50%);padding:12px 16px 14px;text-align:center}
+.sheet h2{margin:0 0 9px;font:800 19px system-ui}
+.row{display:flex;justify-content:center;gap:9px}
+.seed{width:86px;padding:8px 4px;text-align:center}
+.seed .icon{width:34px;height:34px;margin:0 auto 3px}
+.name{text-align:center}
+.go{display:flex;align-items:center;gap:6px;background:#8fd36b;border-color:#4f8f3c}
+.go:hover{background:#a5e283}
+.panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(460px,88vw);padding:22px;text-align:center}
+.panel h2{margin:0 0 6px;font:800 28px/1.15 system-ui;color:#c9543f}
+.panel p{margin:6px 0}
+.panel .row{flex-wrap:wrap;margin:9px 0}
+.small{font-size:13px;min-height:18px}
+@media(max-width:900px){.side{flex-direction:column;align-items:flex-start}.right{align-items:flex-end}}
+@media(max-width:760px){.side{flex-direction:row;align-items:center}.orders{top:62px;left:8px;right:8px;transform:none;gap:6px;justify-content:center}.slot,.card{width:118px;height:98px}.card{padding:6px 4px}.text{font-size:12px}.wants{gap:6px;margin:6px 0 4px}.want{gap:2px;font-size:14px}.icon,.spot{width:22px;height:22px}.bar{gap:8px;flex-wrap:wrap;justify-content:center;width:min(360px,92vw);padding:8px}.note{top:auto;bottom:150px;font-size:14px;padding:8px 12px}.sheet{bottom:142px;width:min(370px,90vw);padding:10px}.seed{width:78px}}
+@media(max-height:480px){.slot,.card{height:62px}.card{padding:6px}.text{display:none}.wants{margin:2px 0 3px}.bar{padding:5px 10px;bottom:max(8px,env(safe-area-inset-bottom))}.note{font-size:14px;padding:6px 14px}.sheet{bottom:72px;padding:6px 12px 8px}.sheet h2{font-size:15px;margin-bottom:4px}.seed{padding:4px}.seed .icon{width:24px;height:24px;margin:0 auto}.panel{padding:12px}.panel h2{font-size:21px}.panel p{margin:3px 0}.panel .row{margin:5px 0}}
+</style>
+<div class="top"><div class="side"><button data-action="Escape" data-release>Menu</button><div class="box purse"><div class="coin" data-image="fruit-coin"></div><span data-bind="credits"></span></div></div><div class="side right"><div class="box purse">Fair <span data-bind="doneText"></span></div><button data-action="gift">Gift</button></div></div>
+<div data-visible="playing"><div class="orders">
+<div class="slot"><button class="card" data-action="sell_1" data-visible="order0"><div class="glow" data-visible="order0Ready"></div><div class="text" data-bind="order0Text"></div><div class="wants"><div data-visible="order0want0"><div class="want"><div class="spot"><div class="icon" data-image="fruit-apple" data-visible="order0want0fruit0"></div><div class="icon" data-image="fruit-pear" data-visible="order0want0fruit1"></div><div class="icon" data-image="fruit-orange" data-visible="order0want0fruit2"></div><div class="icon" data-image="fruit-cherry" data-visible="order0want0fruit3"></div></div><span data-bind="order0count0"></span></div></div><div data-visible="order0want1"><div class="want"><div class="spot"><div class="icon" data-image="fruit-apple" data-visible="order0want1fruit0"></div><div class="icon" data-image="fruit-pear" data-visible="order0want1fruit1"></div><div class="icon" data-image="fruit-orange" data-visible="order0want1fruit2"></div><div class="icon" data-image="fruit-cherry" data-visible="order0want1fruit3"></div></div><span data-bind="order0count1"></span></div></div></div><div class="pay"><div class="coin" data-image="fruit-coin"></div><span data-bind="order0Coins"></span></div></button></div>
+<div class="slot"><button class="card" data-action="sell_2" data-visible="order1"><div class="glow" data-visible="order1Ready"></div><div class="text" data-bind="order1Text"></div><div class="wants"><div data-visible="order1want0"><div class="want"><div class="spot"><div class="icon" data-image="fruit-apple" data-visible="order1want0fruit0"></div><div class="icon" data-image="fruit-pear" data-visible="order1want0fruit1"></div><div class="icon" data-image="fruit-orange" data-visible="order1want0fruit2"></div><div class="icon" data-image="fruit-cherry" data-visible="order1want0fruit3"></div></div><span data-bind="order1count0"></span></div></div><div data-visible="order1want1"><div class="want"><div class="spot"><div class="icon" data-image="fruit-apple" data-visible="order1want1fruit0"></div><div class="icon" data-image="fruit-pear" data-visible="order1want1fruit1"></div><div class="icon" data-image="fruit-orange" data-visible="order1want1fruit2"></div><div class="icon" data-image="fruit-cherry" data-visible="order1want1fruit3"></div></div><span data-bind="order1count1"></span></div></div></div><div class="pay"><div class="coin" data-image="fruit-coin"></div><span data-bind="order1Coins"></span></div></button></div>
+<div class="slot"><button class="card" data-action="sell_3" data-visible="order2"><div class="glow" data-visible="order2Ready"></div><div class="text" data-bind="order2Text"></div><div class="wants"><div data-visible="order2want0"><div class="want"><div class="spot"><div class="icon" data-image="fruit-apple" data-visible="order2want0fruit0"></div><div class="icon" data-image="fruit-pear" data-visible="order2want0fruit1"></div><div class="icon" data-image="fruit-orange" data-visible="order2want0fruit2"></div><div class="icon" data-image="fruit-cherry" data-visible="order2want0fruit3"></div></div><span data-bind="order2count0"></span></div></div><div data-visible="order2want1"><div class="want"><div class="spot"><div class="icon" data-image="fruit-apple" data-visible="order2want1fruit0"></div><div class="icon" data-image="fruit-pear" data-visible="order2want1fruit1"></div><div class="icon" data-image="fruit-orange" data-visible="order2want1fruit2"></div><div class="icon" data-image="fruit-cherry" data-visible="order2want1fruit3"></div></div><span data-bind="order2count1"></span></div></div></div><div class="pay"><div class="coin" data-image="fruit-coin"></div><span data-bind="order2Coins"></span></div></button></div>
+</div></div>
+<div class="note" data-visible="message"><span data-bind="status"></span></div>
+<div class="note" data-visible="helping"><span data-bind="hint"></span></div>
+<div data-visible="playing"><div class="bar box"><div class="basket"><div data-visible="known0"><div class="have"><div class="icon" data-image="fruit-apple"></div><span data-bind="basket0"></span></div></div><div data-visible="known1"><div class="have"><div class="icon" data-image="fruit-pear"></div><span data-bind="basket1"></span></div></div><div data-visible="known2"><div class="have"><div class="icon" data-image="fruit-orange"></div><span data-bind="basket2"></span></div></div><div data-visible="known3"><div class="have"><div class="icon" data-image="fruit-cherry"></div><span data-bind="basket3"></span></div></div></div><div class="water"><div class="drop"><div data-image="fruit-water" data-visible="water0"></div></div><div class="drop"><div data-image="fruit-water" data-visible="water1"></div></div><div class="drop"><div data-image="fruit-water" data-visible="water2"></div></div><div class="drop"><div data-image="fruit-water" data-visible="water3"></div></div><div class="drop"><div data-image="fruit-water" data-visible="water4"></div></div></div><div class="tools"><button data-action="claim">Pick all</button><button data-action="dig">Replant</button><div data-visible="moreBees"><button data-action="bees">Bees <span class="coin" data-image="fruit-coin"></span><span data-bind="beesCost"></span></button></div></div></div></div>
+<div class="note" data-visible="replacing"><span>Tap the tree to replace</span></div>
+<div class="sheet box" data-visible="wild"><h2>A wild plot</h2><div class="row"><button class="go" data-action="upgrade">Clear it <span class="coin" data-image="fruit-coin"></span><span data-bind="clearCost"></span></button><button data-action="close">Not now</button></div></div>
+<div class="sheet box" data-visible="sowing"><h2>Which tree?</h2><div class="row"><button class="seed" data-action="1" data-visible="known0"><div class="icon" data-image="fruit-apple"></div><div class="name">Apple</div><span class="pay"><span class="coin" data-image="fruit-coin"></span><span data-bind="seed0"></span></span></button><button class="seed" data-action="2" data-visible="known1"><div class="icon" data-image="fruit-pear"></div><div class="name">Pear</div><span class="pay"><span class="coin" data-image="fruit-coin"></span><span data-bind="seed1"></span></span></button><button class="seed" data-action="3" data-visible="known2"><div class="icon" data-image="fruit-orange"></div><div class="name">Orange</div><span class="pay"><span class="coin" data-image="fruit-coin"></span><span data-bind="seed2"></span></span></button><button class="seed" data-action="4" data-visible="known3"><div class="icon" data-image="fruit-cherry"></div><div class="name">Cherry</div><span class="pay"><span class="coin" data-image="fruit-coin"></span><span data-bind="seed3"></span></span></button><button data-action="close">Not now</button></div></div>
+<div class="panel box" data-visible="party"><h2>The Harvest Fair is open!</h2><p>Twenty orders, all from your island. Everyone came to celebrate.</p><p>The guests will keep coming for as long as you like.</p><div class="row"><button class="go" data-action="next">Keep gardening</button></div></div>
+<div class="panel box" data-visible="gift"><h2>Gift box</h2><p>This panel tests the reward and review services of the engine. Both are fake, so nothing is shown or sent.</p>
+<div class="row"><button data-action="service_request">Ask for 40 coins</button><button data-fake-reward="accepted">Accept</button><button data-fake-reward="confirmed">Confirm</button><button data-fake-reward="cancelled">Cancel</button><button data-fake-reward="failed">Fail</button><button data-fake-reward="unavailable">Unavailable</button></div>
+<div class="row"><button data-action="review_request">Ask for a review</button><button data-fake-review="accepted">Show</button><button data-fake-review="closed">Close</button><button data-fake-review="unavailable">Unavailable</button></div>
+<p class="small" data-bind="status" role="status" aria-live="polite"></p><p class="small" data-service-diagnostic="last_callback" role="status" aria-live="polite"></p>
+<div class="row"><button class="go" data-action="gift">Done</button></div></div>

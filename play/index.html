@@ -28,7 +28,14 @@
     [data-safe-area] [data-stick]{left:24px}
     [data-safe-area] [data-stick="look"]{left:auto;right:24px}
     [data-safe-area] [data-button]{right:24px}
+    [data-stick][data-floating]{left:0;right:auto;top:0;bottom:0;width:50%;aspect-ratio:auto;border:0;border-radius:0;background:none;opacity:.5}
+    [data-stick][data-floating]::before,[data-stick][data-floating]::after{content:"";position:absolute;inset:auto;box-sizing:border-box;
+    border-radius:50%;left:var(--anchor-x,calc(var(--rgine-safe-left) + 88px));top:var(--anchor-y,calc(100% - var(--rgine-safe-bottom) - 88px))}
+    [data-stick][data-floating]::before{width:128px;height:128px;margin:-64px 0 0 -64px;border:1px solid #ffffff8c;background:#10122170}
+    [data-stick][data-floating]::after{width:46px;height:46px;margin:-23px 0 0 -23px}
+    [data-safe-area] [data-floating]::before,[data-safe-area] [data-floating]::after{left:var(--anchor-x,88px);top:var(--anchor-y,calc(100% - 88px))}
     [data-active]{background:#39436faa;border-color:currentColor}
+    [data-stick][data-floating][data-active]{background:none;opacity:1}
     /* HUD styles are global, so reset what they set for this element. */
     #version {all:initial; position:fixed; left:calc(var(--rgine-safe-left) + 8px); bottom:calc(var(--rgine-safe-bottom) + 6px);
       font:11px/1.2 ui-monospace,monospace; color:#fff; opacity:.7; text-shadow:0 0 2px #000,0 1px 2px #000; pointer-events:none}

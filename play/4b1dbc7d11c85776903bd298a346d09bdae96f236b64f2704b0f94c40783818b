@@ -1,0 +1,2663 @@
+version = 1
+asset_budget_bytes = 268435456
+gpu_budget_bytes = 268435456
+audio_budget_bytes = 134217728
+save_id = "rgine.gallery"
+name = "Rgine Gallery"
+description = "Six games and nine small Retro games in one project. Choose a cover in the menu. Escape returns to it."
+entry = "menu"
+actions = ["1", "2", "3", "4", "5", "6", "7", "retro_1", "retro_2", "retro_3", "retro_4", "retro_5", "retro_6", "retro_7", "retro_8", "retro_9", "level_prev", "level_next", "touch_jump", "settings", "Escape", "start", "restart", "interact", "jump", "p", "claim", "upgrade", "service_request", "review_request", "next", "shift_1", "shift_2", "shift_3", "sell_1", "sell_2", "sell_3", "dig", "bees", "gift", "close"]
+shaders = ["outline", "sky", "solid", "water"]
+
+[services]
+rewarded_ads = "fake"
+review_prompts = "fake"
+
+[localization]
+default = "en"
+fallback = "en"
+
+[localization.locales.ar]
+direction = "rtl"
+
+[localization.locales.ar.messages]
+back = "رجوع"
+games = "الألعاب"
+language = "اللغة"
+retro = "ريترو"
+sample_title = "معرض Rgine"
+settings = "الإعدادات"
+stages_cleared = "المراحل المكتملة"
+
+[localization.locales.en]
+direction = "ltr"
+
+[localization.locales.en.messages]
+back = "Back"
+games = "Games"
+genre_action_rpg = "Action RPG"
+genre_action_rpg_3d = "3D Action RPG"
+genre_fps = "FPS"
+genre_platformer = "Platformer"
+genre_platformer_3d = "3D Platformer"
+genre_puzzle = "Puzzle"
+genre_racing = "Racing"
+genre_racing_3d = "3D Racing"
+genre_rts = "RTS"
+language = "Language"
+retro = "Retro"
+sample_title = "Rgine Gallery"
+settings = "Settings"
+stages_cleared = "Stages cleared"
+
+[localization.locales.ja]
+direction = "ltr"
+
+[localization.locales.ja.messages]
+back = "戻る"
+games = "ゲーム"
+language = "言語"
+retro = "レトロ"
+sample_title = "Rgine ギャラリー"
+settings = "設定"
+stages_cleared = "クリアしたステージ"
+
+[scenes]
+aim = "game/pocket-arcade/scenes/aim.json"
+aim-2 = "game/pocket-arcade/scenes/aim-2.json"
+aim-3 = "game/pocket-arcade/scenes/aim-3.json"
+city = "game/rush-hour/scenes/city.json"
+city-evening = "game/rush-hour/scenes/city-evening.json"
+city-noon = "game/rush-hour/scenes/city-noon.json"
+command = "game/pocket-arcade/scenes/command.json"
+court = "game/sunwake/scenes/court.json"
+depths = "game/ember-depths/scenes/depths.json"
+drive = "game/pocket-arcade/scenes/drive.json"
+grove = "game/pocket-arcade/scenes/grove.json"
+grove-2 = "game/pocket-arcade/scenes/grove-2.json"
+grove-3 = "game/pocket-arcade/scenes/grove-3.json"
+hall = "game/sunwake/scenes/hall.json"
+isles = "game/lantern-isles/scenes/isles.json"
+jump = "game/pocket-arcade/scenes/jump.json"
+kart = "game/pocket-arcade/scenes/kart.json"
+leap = "game/pocket-arcade/scenes/leap.json"
+leap-2 = "game/pocket-arcade/scenes/leap-2.json"
+leap-3 = "game/pocket-arcade/scenes/leap-3.json"
+meadow = "game/verdant-walk/scenes/meadow.json"
+menu = "game/menu/scenes/menu.json"
+orchard = "game/pocket-orchard/scenes/orchard.json"
+push = "game/pocket-arcade/scenes/push.json"
+quest = "game/pocket-arcade/scenes/quest.json"
+range = "game/target-run/scenes/range.json"
+settings = "game/menu/scenes/settings.json"
+sunrise = "game/sunwake/scenes/sunrise.json"
+sunwake-title = "game/sunwake/scenes/title.json"
+
+[prefabs]
+prism = "game/sunwake/prefabs/prism.json"
+
+[assets.ambulance]
+path = "game/rush-hour/assets/models/ambulance.rgm"
+dependencies = []
+
+[assets.artifact-altar]
+path = "game/sunwake/assets/models/artifact-altar.rgm"
+dependencies = []
+
+[assets.artifact-core]
+path = "game/sunwake/assets/models/artifact-core.rgm"
+dependencies = []
+
+[assets.artifact-lens]
+path = "game/sunwake/assets/models/artifact-lens.rgm"
+dependencies = []
+
+[assets.artifact-ring]
+path = "game/sunwake/assets/models/artifact-ring.rgm"
+dependencies = []
+
+[assets.artifact-seal]
+path = "game/sunwake/assets/models/artifact-seal.rgm"
+dependencies = []
+
+[assets.artifact-whole]
+path = "game/sunwake/assets/models/artifact-whole.rgm"
+dependencies = []
+
+[assets.awaken]
+path = "game/sunwake/assets/audio/awaken.wav"
+dependencies = []
+
+[assets.beetle-0]
+path = "game/lantern-isles/assets/models/beetle-0.rgm"
+dependencies = []
+
+[assets.beetle-1]
+path = "game/lantern-isles/assets/models/beetle-1.rgm"
+dependencies = []
+
+[assets.beetle-2]
+path = "game/lantern-isles/assets/models/beetle-2.rgm"
+dependencies = []
+
+[assets.beetle-3]
+path = "game/lantern-isles/assets/models/beetle-3.rgm"
+dependencies = []
+
+[assets.beetle-4]
+path = "game/lantern-isles/assets/models/beetle-4.rgm"
+dependencies = []
+
+[assets.beetle-5]
+path = "game/lantern-isles/assets/models/beetle-5.rgm"
+dependencies = []
+
+[assets.beetle-6]
+path = "game/lantern-isles/assets/models/beetle-6.rgm"
+dependencies = []
+
+[assets.beetle-7]
+path = "game/lantern-isles/assets/models/beetle-7.rgm"
+dependencies = []
+
+[assets.blast]
+path = "game/shared/assets/audio/blast.wav"
+dependencies = []
+
+[assets.boing]
+path = "game/shared/assets/audio/boing.wav"
+dependencies = []
+
+[assets.boom]
+path = "game/shared/assets/audio/boom.wav"
+dependencies = []
+
+[assets.boom-0]
+path = "game/ember-depths/assets/models/boom-0.rgm"
+dependencies = []
+
+[assets.boom-1]
+path = "game/ember-depths/assets/models/boom-1.rgm"
+dependencies = []
+
+[assets.boom-2]
+path = "game/ember-depths/assets/models/boom-2.rgm"
+dependencies = []
+
+[assets.boom-3]
+path = "game/ember-depths/assets/models/boom-3.rgm"
+dependencies = []
+
+[assets.brute-attack-0]
+path = "game/ember-depths/assets/models/brute-attack-0.rgm"
+dependencies = []
+
+[assets.brute-attack-1]
+path = "game/ember-depths/assets/models/brute-attack-1.rgm"
+dependencies = []
+
+[assets.brute-die-0]
+path = "game/ember-depths/assets/models/brute-die-0.rgm"
+dependencies = []
+
+[assets.brute-die-1]
+path = "game/ember-depths/assets/models/brute-die-1.rgm"
+dependencies = []
+
+[assets.brute-die-2]
+path = "game/ember-depths/assets/models/brute-die-2.rgm"
+dependencies = []
+
+[assets.brute-die-3]
+path = "game/ember-depths/assets/models/brute-die-3.rgm"
+dependencies = []
+
+[assets.brute-hurt-0]
+path = "game/ember-depths/assets/models/brute-hurt-0.rgm"
+dependencies = []
+
+[assets.brute-walk-0]
+path = "game/ember-depths/assets/models/brute-walk-0.rgm"
+dependencies = []
+
+[assets.brute-walk-1]
+path = "game/ember-depths/assets/models/brute-walk-1.rgm"
+dependencies = []
+
+[assets.brute-walk-2]
+path = "game/ember-depths/assets/models/brute-walk-2.rgm"
+dependencies = []
+
+[assets.brute-walk-3]
+path = "game/ember-depths/assets/models/brute-walk-3.rgm"
+dependencies = []
+
+[assets.brute-walk-4]
+path = "game/ember-depths/assets/models/brute-walk-4.rgm"
+dependencies = []
+
+[assets.brute-walk-5]
+path = "game/ember-depths/assets/models/brute-walk-5.rgm"
+dependencies = []
+
+[assets.brute-walk-6]
+path = "game/ember-depths/assets/models/brute-walk-6.rgm"
+dependencies = []
+
+[assets.brute-walk-7]
+path = "game/ember-depths/assets/models/brute-walk-7.rgm"
+dependencies = []
+
+[assets.burst-0]
+path = "game/pocket-arcade/assets/models/burst-0.rgm"
+dependencies = []
+
+[assets.burst-1]
+path = "game/pocket-arcade/assets/models/burst-1.rgm"
+dependencies = []
+
+[assets.burst-2]
+path = "game/pocket-arcade/assets/models/burst-2.rgm"
+dependencies = []
+
+[assets.bus]
+path = "game/rush-hour/assets/models/bus.rgm"
+dependencies = []
+
+[assets.canopy]
+path = "game/verdant-walk/assets/models/canopy.rgm"
+dependencies = []
+
+[assets.car-a]
+path = "game/rush-hour/assets/models/car-a.rgm"
+dependencies = []
+
+[assets.car-b]
+path = "game/rush-hour/assets/models/car-b.rgm"
+dependencies = []
+
+[assets.car-c]
+path = "game/rush-hour/assets/models/car-c.rgm"
+dependencies = []
+
+[assets.car-taxi]
+path = "game/rush-hour/assets/models/car-taxi.rgm"
+dependencies = []
+
+[assets.cascade]
+path = "game/verdant-walk/assets/models/cascade.rgm"
+dependencies = []
+
+[assets.caw]
+path = "game/shared/assets/audio/caw.wav"
+dependencies = []
+
+[assets.chime]
+path = "game/sunwake/assets/audio/chime.wav"
+dependencies = []
+
+[assets.city-alert]
+path = "game/rush-hour/assets/models/city-alert.rgm"
+dependencies = []
+
+[assets.city-arrow-avenue]
+path = "game/rush-hour/assets/models/city-arrow-avenue.rgm"
+dependencies = []
+
+[assets.city-arrow-street]
+path = "game/rush-hour/assets/models/city-arrow-street.rgm"
+dependencies = []
+
+[assets.city-bench]
+path = "game/rush-hour/assets/models/city-bench.rgm"
+dependencies = []
+
+[assets.city-building-a]
+path = "game/rush-hour/assets/models/city-building-a.rgm"
+dependencies = []
+
+[assets.city-building-a-night]
+path = "game/rush-hour/assets/models/city-building-a-night.rgm"
+dependencies = []
+
+[assets.city-building-b]
+path = "game/rush-hour/assets/models/city-building-b.rgm"
+dependencies = []
+
+[assets.city-building-b-night]
+path = "game/rush-hour/assets/models/city-building-b-night.rgm"
+dependencies = []
+
+[assets.city-building-c]
+path = "game/rush-hour/assets/models/city-building-c.rgm"
+dependencies = []
+
+[assets.city-building-c-night]
+path = "game/rush-hour/assets/models/city-building-c-night.rgm"
+dependencies = []
+
+[assets.city-building-d]
+path = "game/rush-hour/assets/models/city-building-d.rgm"
+dependencies = []
+
+[assets.city-building-d-night]
+path = "game/rush-hour/assets/models/city-building-d-night.rgm"
+dependencies = []
+
+[assets.city-building-e]
+path = "game/rush-hour/assets/models/city-building-e.rgm"
+dependencies = []
+
+[assets.city-building-e-night]
+path = "game/rush-hour/assets/models/city-building-e-night.rgm"
+dependencies = []
+
+[assets.city-building-f]
+path = "game/rush-hour/assets/models/city-building-f.rgm"
+dependencies = []
+
+[assets.city-building-f-night]
+path = "game/rush-hour/assets/models/city-building-f-night.rgm"
+dependencies = []
+
+[assets.city-bus-stop]
+path = "game/rush-hour/assets/models/city-bus-stop.rgm"
+dependencies = []
+
+[assets.city-crossing]
+path = "game/rush-hour/assets/models/city-crossing.rgm"
+dependencies = []
+
+[assets.city-kiosk]
+path = "game/rush-hour/assets/models/city-kiosk.rgm"
+dependencies = []
+
+[assets.city-lamp]
+path = "game/rush-hour/assets/models/city-lamp.rgm"
+dependencies = []
+
+[assets.city-light]
+path = "game/rush-hour/assets/models/city-light.rgm"
+dependencies = []
+
+[assets.city-line-go]
+path = "game/rush-hour/assets/models/city-line-go.rgm"
+dependencies = []
+
+[assets.city-line-stop]
+path = "game/rush-hour/assets/models/city-line-stop.rgm"
+dependencies = []
+
+[assets.city-plaza]
+path = "game/rush-hour/assets/models/city-plaza.rgm"
+dependencies = []
+
+[assets.city-street]
+path = "game/rush-hour/assets/models/city-street.rgm"
+dependencies = []
+
+[assets.city-street-x]
+path = "game/rush-hour/assets/models/city-street-x.rgm"
+dependencies = []
+
+[assets.city-tree]
+path = "game/rush-hour/assets/models/city-tree.rgm"
+dependencies = []
+
+[assets.city-walk]
+path = "game/rush-hour/assets/models/city-walk.rgm"
+dependencies = []
+
+[assets.clear]
+path = "game/pocket-arcade/assets/audio/clear.wav"
+dependencies = []
+
+[assets.cliffs]
+path = "game/verdant-walk/assets/models/cliffs.rgm"
+dependencies = []
+
+[assets.coin]
+path = "game/lantern-isles/assets/models/coin.rgm"
+dependencies = []
+
+[assets.coin-sound]
+path = "game/shared/assets/audio/coin.wav"
+dependencies = []
+
+[assets.command-art]
+path = "game/pocket-arcade/assets/textures/command.png"
+dependencies = []
+
+[assets.court-ground]
+path = "game/sunwake/assets/models/court.rgm"
+dependencies = []
+
+[assets.cover-aim]
+path = "game/menu/assets/textures/cover-aim.png"
+dependencies = []
+
+[assets.cover-command]
+path = "game/menu/assets/textures/cover-command.png"
+dependencies = []
+
+[assets.cover-drive]
+path = "game/menu/assets/textures/cover-drive.png"
+dependencies = []
+
+[assets.cover-ember-depths]
+path = "game/menu/assets/textures/cover-ember-depths.png"
+dependencies = []
+
+[assets.cover-grove]
+path = "game/menu/assets/textures/cover-grove.png"
+dependencies = []
+
+[assets.cover-jump]
+path = "game/menu/assets/textures/cover-jump.png"
+dependencies = []
+
+[assets.cover-kart]
+path = "game/menu/assets/textures/cover-kart.png"
+dependencies = []
+
+[assets.cover-lantern-isles]
+path = "game/menu/assets/textures/cover-lantern-isles.png"
+dependencies = []
+
+[assets.cover-leap]
+path = "game/menu/assets/textures/cover-leap.png"
+dependencies = []
+
+[assets.cover-pocket-orchard]
+path = "game/menu/assets/textures/cover-pocket-orchard.png"
+dependencies = []
+
+[assets.cover-push]
+path = "game/menu/assets/textures/cover-push.png"
+dependencies = []
+
+[assets.cover-quest]
+path = "game/menu/assets/textures/cover-quest.png"
+dependencies = []
+
+[assets.cover-rush-hour]
+path = "game/menu/assets/textures/cover-rush-hour.png"
+dependencies = []
+
+[assets.cover-sunwake]
+path = "game/menu/assets/textures/cover-sunwake.png"
+dependencies = []
+
+[assets.cover-target-run]
+path = "game/menu/assets/textures/cover-target-run.png"
+dependencies = []
+
+[assets.cover-verdant-walk]
+path = "game/menu/assets/textures/cover-verdant-walk.png"
+dependencies = []
+
+[assets.crow-0]
+path = "game/pocket-orchard/assets/models/crow-0.rgm"
+dependencies = []
+
+[assets.crow-1]
+path = "game/pocket-orchard/assets/models/crow-1.rgm"
+dependencies = []
+
+[assets.crow-2]
+path = "game/pocket-orchard/assets/models/crow-2.rgm"
+dependencies = []
+
+[assets.crow-3]
+path = "game/pocket-orchard/assets/models/crow-3.rgm"
+dependencies = []
+
+[assets.crow-4]
+path = "game/pocket-orchard/assets/models/crow-4.rgm"
+dependencies = []
+
+[assets.dawn]
+path = "game/sunwake/assets/models/dawn.rgm"
+dependencies = []
+
+[assets.depths-door-blue]
+path = "game/ember-depths/assets/models/depths-door-blue.rgm"
+dependencies = []
+
+[assets.depths-door-gold]
+path = "game/ember-depths/assets/models/depths-door-gold.rgm"
+dependencies = []
+
+[assets.depths-door-red]
+path = "game/ember-depths/assets/models/depths-door-red.rgm"
+dependencies = []
+
+[assets.depths-level]
+path = "game/ember-depths/assets/models/depths-level.rgm"
+dependencies = []
+
+[assets.depths-lift-gate]
+path = "game/ember-depths/assets/models/depths-lift-gate.rgm"
+dependencies = []
+
+[assets.door]
+path = "game/shared/assets/audio/door.wav"
+dependencies = []
+
+[assets.drive-art]
+path = "game/pocket-arcade/assets/textures/drive.png"
+dependencies = []
+
+[assets.dust-0]
+path = "game/pocket-arcade/assets/models/dust-0.rgm"
+dependencies = []
+
+[assets.dust-1]
+path = "game/pocket-arcade/assets/models/dust-1.rgm"
+dependencies = []
+
+[assets.dust-2]
+path = "game/pocket-arcade/assets/models/dust-2.rgm"
+dependencies = []
+
+[assets.falls]
+path = "game/verdant-walk/assets/audio/falls.wav"
+dependencies = []
+
+[assets.flowers]
+path = "game/verdant-walk/assets/models/flowers.rgm"
+dependencies = []
+
+[assets.friend-owl-0]
+path = "game/target-run/assets/models/friend-owl-0.rgm"
+dependencies = []
+
+[assets.friend-owl-1]
+path = "game/target-run/assets/models/friend-owl-1.rgm"
+dependencies = []
+
+[assets.friend-owl-2]
+path = "game/target-run/assets/models/friend-owl-2.rgm"
+dependencies = []
+
+[assets.friend-owl-3]
+path = "game/target-run/assets/models/friend-owl-3.rgm"
+dependencies = []
+
+[assets.friend-owl-4]
+path = "game/target-run/assets/models/friend-owl-4.rgm"
+dependencies = []
+
+[assets.friend-owl-5]
+path = "game/target-run/assets/models/friend-owl-5.rgm"
+dependencies = []
+
+[assets.friend-owl-6]
+path = "game/target-run/assets/models/friend-owl-6.rgm"
+dependencies = []
+
+[assets.friend-owl-7]
+path = "game/target-run/assets/models/friend-owl-7.rgm"
+dependencies = []
+
+[assets.friend-owl-fly-0]
+path = "game/target-run/assets/models/friend-owl-fly-0.rgm"
+dependencies = []
+
+[assets.friend-owl-fly-1]
+path = "game/target-run/assets/models/friend-owl-fly-1.rgm"
+dependencies = []
+
+[assets.friend-owl-fly-2]
+path = "game/target-run/assets/models/friend-owl-fly-2.rgm"
+dependencies = []
+
+[assets.friend-owl-fly-3]
+path = "game/target-run/assets/models/friend-owl-fly-3.rgm"
+dependencies = []
+
+[assets.friend-owl-fly-4]
+path = "game/target-run/assets/models/friend-owl-fly-4.rgm"
+dependencies = []
+
+[assets.friend-owl-fly-5]
+path = "game/target-run/assets/models/friend-owl-fly-5.rgm"
+dependencies = []
+
+[assets.friend-owl-fly-6]
+path = "game/target-run/assets/models/friend-owl-fly-6.rgm"
+dependencies = []
+
+[assets.friend-owl-fly-7]
+path = "game/target-run/assets/models/friend-owl-fly-7.rgm"
+dependencies = []
+
+[assets.fruit-apple]
+path = "game/pocket-orchard/assets/textures/fruit-apple.png"
+dependencies = []
+
+[assets.fruit-cherry]
+path = "game/pocket-orchard/assets/textures/fruit-cherry.png"
+dependencies = []
+
+[assets.fruit-coin]
+path = "game/pocket-orchard/assets/textures/fruit-coin.png"
+dependencies = []
+
+[assets.fruit-orange]
+path = "game/pocket-orchard/assets/textures/fruit-orange.png"
+dependencies = []
+
+[assets.fruit-pear]
+path = "game/pocket-orchard/assets/textures/fruit-pear.png"
+dependencies = []
+
+[assets.fruit-water]
+path = "game/pocket-orchard/assets/textures/fruit-water.png"
+dependencies = []
+
+[assets.great-0]
+path = "game/pocket-arcade/assets/models/great-0.rgm"
+dependencies = []
+
+[assets.great-1]
+path = "game/pocket-arcade/assets/models/great-1.rgm"
+dependencies = []
+
+[assets.great-2]
+path = "game/pocket-arcade/assets/models/great-2.rgm"
+dependencies = []
+
+[assets.grove-0]
+path = "game/pocket-arcade/assets/models/grove-0.rgm"
+dependencies = []
+
+[assets.grove-1]
+path = "game/pocket-arcade/assets/models/grove-1.rgm"
+dependencies = []
+
+[assets.grove-2]
+path = "game/pocket-arcade/assets/models/grove-2.rgm"
+dependencies = []
+
+[assets.grove-arc-0]
+path = "game/pocket-arcade/assets/models/grove-arc-0.rgm"
+dependencies = []
+
+[assets.grove-arc-1]
+path = "game/pocket-arcade/assets/models/grove-arc-1.rgm"
+dependencies = []
+
+[assets.grove-arc-2]
+path = "game/pocket-arcade/assets/models/grove-arc-2.rgm"
+dependencies = []
+
+[assets.grove-chest-0]
+path = "game/pocket-arcade/assets/models/grove-chest-0.rgm"
+dependencies = []
+
+[assets.grove-chest-1]
+path = "game/pocket-arcade/assets/models/grove-chest-1.rgm"
+dependencies = []
+
+[assets.grove-gate]
+path = "game/pocket-arcade/assets/models/grove-gate.rgm"
+dependencies = []
+
+[assets.grove-glow]
+path = "game/pocket-arcade/assets/models/grove-glow.rgm"
+dependencies = []
+
+[assets.grove-guard-0]
+path = "game/pocket-arcade/assets/models/grove-guard-0.rgm"
+dependencies = []
+
+[assets.grove-guard-1]
+path = "game/pocket-arcade/assets/models/grove-guard-1.rgm"
+dependencies = []
+
+[assets.grove-king-0]
+path = "game/pocket-arcade/assets/models/grove-king-0.rgm"
+dependencies = []
+
+[assets.grove-king-1]
+path = "game/pocket-arcade/assets/models/grove-king-1.rgm"
+dependencies = []
+
+[assets.grove-red-0]
+path = "game/pocket-arcade/assets/models/grove-red-0.rgm"
+dependencies = []
+
+[assets.grove-red-1]
+path = "game/pocket-arcade/assets/models/grove-red-1.rgm"
+dependencies = []
+
+[assets.grove-shrine-0]
+path = "game/pocket-arcade/assets/models/grove-shrine-0.rgm"
+dependencies = []
+
+[assets.grove-shrine-1]
+path = "game/pocket-arcade/assets/models/grove-shrine-1.rgm"
+dependencies = []
+
+[assets.grove-slime-0]
+path = "game/pocket-arcade/assets/models/grove-slime-0.rgm"
+dependencies = []
+
+[assets.grove-slime-1]
+path = "game/pocket-arcade/assets/models/grove-slime-1.rgm"
+dependencies = []
+
+[assets.grove-star]
+path = "game/pocket-arcade/assets/models/grove-star.rgm"
+dependencies = []
+
+[assets.grove-thrower-0]
+path = "game/pocket-arcade/assets/models/grove-thrower-0.rgm"
+dependencies = []
+
+[assets.grove-thrower-1]
+path = "game/pocket-arcade/assets/models/grove-thrower-1.rgm"
+dependencies = []
+
+[assets.guest-bear-0]
+path = "game/pocket-orchard/assets/models/guest-bear-0.rgm"
+dependencies = []
+
+[assets.guest-bear-1]
+path = "game/pocket-orchard/assets/models/guest-bear-1.rgm"
+dependencies = []
+
+[assets.guest-bear-2]
+path = "game/pocket-orchard/assets/models/guest-bear-2.rgm"
+dependencies = []
+
+[assets.guest-bear-3]
+path = "game/pocket-orchard/assets/models/guest-bear-3.rgm"
+dependencies = []
+
+[assets.guest-bear-4]
+path = "game/pocket-orchard/assets/models/guest-bear-4.rgm"
+dependencies = []
+
+[assets.guest-bear-5]
+path = "game/pocket-orchard/assets/models/guest-bear-5.rgm"
+dependencies = []
+
+[assets.guest-cat-0]
+path = "game/pocket-orchard/assets/models/guest-cat-0.rgm"
+dependencies = []
+
+[assets.guest-cat-1]
+path = "game/pocket-orchard/assets/models/guest-cat-1.rgm"
+dependencies = []
+
+[assets.guest-cat-2]
+path = "game/pocket-orchard/assets/models/guest-cat-2.rgm"
+dependencies = []
+
+[assets.guest-cat-3]
+path = "game/pocket-orchard/assets/models/guest-cat-3.rgm"
+dependencies = []
+
+[assets.guest-cat-4]
+path = "game/pocket-orchard/assets/models/guest-cat-4.rgm"
+dependencies = []
+
+[assets.guest-cat-5]
+path = "game/pocket-orchard/assets/models/guest-cat-5.rgm"
+dependencies = []
+
+[assets.guest-fox-0]
+path = "game/pocket-orchard/assets/models/guest-fox-0.rgm"
+dependencies = []
+
+[assets.guest-fox-1]
+path = "game/pocket-orchard/assets/models/guest-fox-1.rgm"
+dependencies = []
+
+[assets.guest-fox-2]
+path = "game/pocket-orchard/assets/models/guest-fox-2.rgm"
+dependencies = []
+
+[assets.guest-fox-3]
+path = "game/pocket-orchard/assets/models/guest-fox-3.rgm"
+dependencies = []
+
+[assets.guest-fox-4]
+path = "game/pocket-orchard/assets/models/guest-fox-4.rgm"
+dependencies = []
+
+[assets.guest-fox-5]
+path = "game/pocket-orchard/assets/models/guest-fox-5.rgm"
+dependencies = []
+
+[assets.guest-mouse-0]
+path = "game/pocket-orchard/assets/models/guest-mouse-0.rgm"
+dependencies = []
+
+[assets.guest-mouse-1]
+path = "game/pocket-orchard/assets/models/guest-mouse-1.rgm"
+dependencies = []
+
+[assets.guest-mouse-2]
+path = "game/pocket-orchard/assets/models/guest-mouse-2.rgm"
+dependencies = []
+
+[assets.guest-mouse-3]
+path = "game/pocket-orchard/assets/models/guest-mouse-3.rgm"
+dependencies = []
+
+[assets.guest-mouse-4]
+path = "game/pocket-orchard/assets/models/guest-mouse-4.rgm"
+dependencies = []
+
+[assets.guest-mouse-5]
+path = "game/pocket-orchard/assets/models/guest-mouse-5.rgm"
+dependencies = []
+
+[assets.guest-pig-0]
+path = "game/pocket-orchard/assets/models/guest-pig-0.rgm"
+dependencies = []
+
+[assets.guest-pig-1]
+path = "game/pocket-orchard/assets/models/guest-pig-1.rgm"
+dependencies = []
+
+[assets.guest-pig-2]
+path = "game/pocket-orchard/assets/models/guest-pig-2.rgm"
+dependencies = []
+
+[assets.guest-pig-3]
+path = "game/pocket-orchard/assets/models/guest-pig-3.rgm"
+dependencies = []
+
+[assets.guest-pig-4]
+path = "game/pocket-orchard/assets/models/guest-pig-4.rgm"
+dependencies = []
+
+[assets.guest-pig-5]
+path = "game/pocket-orchard/assets/models/guest-pig-5.rgm"
+dependencies = []
+
+[assets.guest-rabbit-0]
+path = "game/pocket-orchard/assets/models/guest-rabbit-0.rgm"
+dependencies = []
+
+[assets.guest-rabbit-1]
+path = "game/pocket-orchard/assets/models/guest-rabbit-1.rgm"
+dependencies = []
+
+[assets.guest-rabbit-2]
+path = "game/pocket-orchard/assets/models/guest-rabbit-2.rgm"
+dependencies = []
+
+[assets.guest-rabbit-3]
+path = "game/pocket-orchard/assets/models/guest-rabbit-3.rgm"
+dependencies = []
+
+[assets.guest-rabbit-4]
+path = "game/pocket-orchard/assets/models/guest-rabbit-4.rgm"
+dependencies = []
+
+[assets.guest-rabbit-5]
+path = "game/pocket-orchard/assets/models/guest-rabbit-5.rgm"
+dependencies = []
+
+[assets.gun-bolt]
+path = "game/ember-depths/assets/models/gun-bolt.rgm"
+dependencies = []
+
+[assets.gun-flash]
+path = "game/ember-depths/assets/models/gun-flash.rgm"
+dependencies = []
+
+[assets.gun-plasma]
+path = "game/ember-depths/assets/models/gun-plasma.rgm"
+dependencies = []
+
+[assets.gun-scatter]
+path = "game/ember-depths/assets/models/gun-scatter.rgm"
+dependencies = []
+
+[assets.gunner-attack-0]
+path = "game/ember-depths/assets/models/gunner-attack-0.rgm"
+dependencies = []
+
+[assets.gunner-attack-1]
+path = "game/ember-depths/assets/models/gunner-attack-1.rgm"
+dependencies = []
+
+[assets.gunner-die-0]
+path = "game/ember-depths/assets/models/gunner-die-0.rgm"
+dependencies = []
+
+[assets.gunner-die-1]
+path = "game/ember-depths/assets/models/gunner-die-1.rgm"
+dependencies = []
+
+[assets.gunner-die-2]
+path = "game/ember-depths/assets/models/gunner-die-2.rgm"
+dependencies = []
+
+[assets.gunner-die-3]
+path = "game/ember-depths/assets/models/gunner-die-3.rgm"
+dependencies = []
+
+[assets.gunner-hurt-0]
+path = "game/ember-depths/assets/models/gunner-hurt-0.rgm"
+dependencies = []
+
+[assets.gunner-walk-0]
+path = "game/ember-depths/assets/models/gunner-walk-0.rgm"
+dependencies = []
+
+[assets.gunner-walk-1]
+path = "game/ember-depths/assets/models/gunner-walk-1.rgm"
+dependencies = []
+
+[assets.gunner-walk-2]
+path = "game/ember-depths/assets/models/gunner-walk-2.rgm"
+dependencies = []
+
+[assets.gunner-walk-3]
+path = "game/ember-depths/assets/models/gunner-walk-3.rgm"
+dependencies = []
+
+[assets.gunner-walk-4]
+path = "game/ember-depths/assets/models/gunner-walk-4.rgm"
+dependencies = []
+
+[assets.gunner-walk-5]
+path = "game/ember-depths/assets/models/gunner-walk-5.rgm"
+dependencies = []
+
+[assets.gunner-walk-6]
+path = "game/ember-depths/assets/models/gunner-walk-6.rgm"
+dependencies = []
+
+[assets.gunner-walk-7]
+path = "game/ember-depths/assets/models/gunner-walk-7.rgm"
+dependencies = []
+
+[assets.hall]
+path = "game/sunwake/assets/models/hall.rgm"
+dependencies = []
+
+[assets.hall-door-left]
+path = "game/sunwake/assets/models/hall-door-left.rgm"
+dependencies = []
+
+[assets.hall-door-right]
+path = "game/sunwake/assets/models/hall-door-right.rgm"
+dependencies = []
+
+[assets.hero-cheer-0]
+path = "game/lantern-isles/assets/models/hero-cheer-0.rgm"
+dependencies = []
+
+[assets.hero-cheer-1]
+path = "game/lantern-isles/assets/models/hero-cheer-1.rgm"
+dependencies = []
+
+[assets.hero-cheer-2]
+path = "game/lantern-isles/assets/models/hero-cheer-2.rgm"
+dependencies = []
+
+[assets.hero-cheer-3]
+path = "game/lantern-isles/assets/models/hero-cheer-3.rgm"
+dependencies = []
+
+[assets.hero-fall-0]
+path = "game/lantern-isles/assets/models/hero-fall-0.rgm"
+dependencies = []
+
+[assets.hero-idle-0]
+path = "game/lantern-isles/assets/models/hero-idle-0.rgm"
+dependencies = []
+
+[assets.hero-idle-1]
+path = "game/lantern-isles/assets/models/hero-idle-1.rgm"
+dependencies = []
+
+[assets.hero-idle-2]
+path = "game/lantern-isles/assets/models/hero-idle-2.rgm"
+dependencies = []
+
+[assets.hero-idle-3]
+path = "game/lantern-isles/assets/models/hero-idle-3.rgm"
+dependencies = []
+
+[assets.hero-jump-0]
+path = "game/lantern-isles/assets/models/hero-jump-0.rgm"
+dependencies = []
+
+[assets.hero-land-0]
+path = "game/lantern-isles/assets/models/hero-land-0.rgm"
+dependencies = []
+
+[assets.hero-land-1]
+path = "game/lantern-isles/assets/models/hero-land-1.rgm"
+dependencies = []
+
+[assets.hero-run-0]
+path = "game/lantern-isles/assets/models/hero-run-0.rgm"
+dependencies = []
+
+[assets.hero-run-1]
+path = "game/lantern-isles/assets/models/hero-run-1.rgm"
+dependencies = []
+
+[assets.hero-run-2]
+path = "game/lantern-isles/assets/models/hero-run-2.rgm"
+dependencies = []
+
+[assets.hero-run-3]
+path = "game/lantern-isles/assets/models/hero-run-3.rgm"
+dependencies = []
+
+[assets.hero-run-4]
+path = "game/lantern-isles/assets/models/hero-run-4.rgm"
+dependencies = []
+
+[assets.hero-run-5]
+path = "game/lantern-isles/assets/models/hero-run-5.rgm"
+dependencies = []
+
+[assets.hero-run-6]
+path = "game/lantern-isles/assets/models/hero-run-6.rgm"
+dependencies = []
+
+[assets.hero-run-7]
+path = "game/lantern-isles/assets/models/hero-run-7.rgm"
+dependencies = []
+
+[assets.hop]
+path = "game/shared/assets/audio/hop.wav"
+dependencies = []
+
+[assets.horizon]
+path = "game/sunwake/assets/models/horizon.rgm"
+dependencies = []
+
+[assets.horn]
+path = "game/shared/assets/audio/horn.wav"
+dependencies = []
+
+[assets.hound-attack-0]
+path = "game/ember-depths/assets/models/hound-attack-0.rgm"
+dependencies = []
+
+[assets.hound-attack-1]
+path = "game/ember-depths/assets/models/hound-attack-1.rgm"
+dependencies = []
+
+[assets.hound-die-0]
+path = "game/ember-depths/assets/models/hound-die-0.rgm"
+dependencies = []
+
+[assets.hound-die-1]
+path = "game/ember-depths/assets/models/hound-die-1.rgm"
+dependencies = []
+
+[assets.hound-die-2]
+path = "game/ember-depths/assets/models/hound-die-2.rgm"
+dependencies = []
+
+[assets.hound-die-3]
+path = "game/ember-depths/assets/models/hound-die-3.rgm"
+dependencies = []
+
+[assets.hound-hurt-0]
+path = "game/ember-depths/assets/models/hound-hurt-0.rgm"
+dependencies = []
+
+[assets.hound-walk-0]
+path = "game/ember-depths/assets/models/hound-walk-0.rgm"
+dependencies = []
+
+[assets.hound-walk-1]
+path = "game/ember-depths/assets/models/hound-walk-1.rgm"
+dependencies = []
+
+[assets.hound-walk-2]
+path = "game/ember-depths/assets/models/hound-walk-2.rgm"
+dependencies = []
+
+[assets.hound-walk-3]
+path = "game/ember-depths/assets/models/hound-walk-3.rgm"
+dependencies = []
+
+[assets.hound-walk-4]
+path = "game/ember-depths/assets/models/hound-walk-4.rgm"
+dependencies = []
+
+[assets.hound-walk-5]
+path = "game/ember-depths/assets/models/hound-walk-5.rgm"
+dependencies = []
+
+[assets.hound-walk-6]
+path = "game/ember-depths/assets/models/hound-walk-6.rgm"
+dependencies = []
+
+[assets.hound-walk-7]
+path = "game/ember-depths/assets/models/hound-walk-7.rgm"
+dependencies = []
+
+[assets.isle-bridge]
+path = "game/lantern-isles/assets/models/isle-bridge.rgm"
+dependencies = []
+
+[assets.isle-bush]
+path = "game/lantern-isles/assets/models/isle-bush.rgm"
+dependencies = []
+
+[assets.isle-clouds]
+path = "game/lantern-isles/assets/models/isle-clouds.rgm"
+dependencies = []
+
+[assets.isle-far]
+path = "game/lantern-isles/assets/models/isle-far.rgm"
+dependencies = []
+
+[assets.isle-fence]
+path = "game/lantern-isles/assets/models/isle-fence.rgm"
+dependencies = []
+
+[assets.isle-flowers]
+path = "game/lantern-isles/assets/models/isle-flowers.rgm"
+dependencies = []
+
+[assets.isle-large]
+path = "game/lantern-isles/assets/models/isle-large.rgm"
+dependencies = []
+
+[assets.isle-long]
+path = "game/lantern-isles/assets/models/isle-long.rgm"
+dependencies = []
+
+[assets.isle-medium]
+path = "game/lantern-isles/assets/models/isle-medium.rgm"
+dependencies = []
+
+[assets.isle-palm]
+path = "game/lantern-isles/assets/models/isle-palm.rgm"
+dependencies = []
+
+[assets.isle-platform]
+path = "game/lantern-isles/assets/models/isle-platform.rgm"
+dependencies = []
+
+[assets.isle-rock]
+path = "game/lantern-isles/assets/models/isle-rock.rgm"
+dependencies = []
+
+[assets.isle-ruins]
+path = "game/lantern-isles/assets/models/isle-ruins.rgm"
+dependencies = []
+
+[assets.isle-small]
+path = "game/lantern-isles/assets/models/isle-small.rgm"
+dependencies = []
+
+[assets.isle-tree]
+path = "game/lantern-isles/assets/models/isle-tree.rgm"
+dependencies = []
+
+[assets.item-armor]
+path = "game/ember-depths/assets/models/item-armor.rgm"
+dependencies = []
+
+[assets.item-bolts]
+path = "game/ember-depths/assets/models/item-bolts.rgm"
+dependencies = []
+
+[assets.item-cells]
+path = "game/ember-depths/assets/models/item-cells.rgm"
+dependencies = []
+
+[assets.item-health]
+path = "game/ember-depths/assets/models/item-health.rgm"
+dependencies = []
+
+[assets.item-key-blue]
+path = "game/ember-depths/assets/models/item-key-blue.rgm"
+dependencies = []
+
+[assets.item-key-gold]
+path = "game/ember-depths/assets/models/item-key-gold.rgm"
+dependencies = []
+
+[assets.item-key-red]
+path = "game/ember-depths/assets/models/item-key-red.rgm"
+dependencies = []
+
+[assets.item-plasma]
+path = "game/ember-depths/assets/models/item-plasma.rgm"
+dependencies = []
+
+[assets.item-scatter]
+path = "game/ember-depths/assets/models/item-scatter.rgm"
+dependencies = []
+
+[assets.item-shells]
+path = "game/ember-depths/assets/models/item-shells.rgm"
+dependencies = []
+
+[assets.jump-art]
+path = "game/pocket-arcade/assets/textures/jump.png"
+dependencies = []
+
+[assets.kart-art]
+path = "game/pocket-arcade/assets/textures/kart.png"
+dependencies = []
+
+[assets.key]
+path = "game/pocket-arcade/assets/models/key.rgm"
+dependencies = []
+
+[assets.kit-blade]
+path = "game/pocket-arcade/assets/models/kit-blade.rgm"
+dependencies = []
+
+[assets.kit-blade-0]
+path = "game/pocket-arcade/assets/models/kit-blade-0.rgm"
+dependencies = []
+
+[assets.kit-blade-1]
+path = "game/pocket-arcade/assets/models/kit-blade-1.rgm"
+dependencies = []
+
+[assets.kit-fall]
+path = "game/pocket-arcade/assets/models/kit-fall.rgm"
+dependencies = []
+
+[assets.kit-jump]
+path = "game/pocket-arcade/assets/models/kit-jump.rgm"
+dependencies = []
+
+[assets.kit-run-0]
+path = "game/pocket-arcade/assets/models/kit-run-0.rgm"
+dependencies = []
+
+[assets.kit-run-1]
+path = "game/pocket-arcade/assets/models/kit-run-1.rgm"
+dependencies = []
+
+[assets.kit-run-2]
+path = "game/pocket-arcade/assets/models/kit-run-2.rgm"
+dependencies = []
+
+[assets.kit-run-3]
+path = "game/pocket-arcade/assets/models/kit-run-3.rgm"
+dependencies = []
+
+[assets.kit-slash-0]
+path = "game/pocket-arcade/assets/models/kit-slash-0.rgm"
+dependencies = []
+
+[assets.kit-slash-1]
+path = "game/pocket-arcade/assets/models/kit-slash-1.rgm"
+dependencies = []
+
+[assets.kit-stand]
+path = "game/pocket-arcade/assets/models/kit-stand.rgm"
+dependencies = []
+
+[assets.lantern-off]
+path = "game/lantern-isles/assets/models/lantern-off.rgm"
+dependencies = []
+
+[assets.lantern-on]
+path = "game/lantern-isles/assets/models/lantern-on.rgm"
+dependencies = []
+
+[assets.leaves]
+path = "game/verdant-walk/assets/models/leaves.rgm"
+dependencies = []
+
+[assets.lens]
+path = "game/sunwake/assets/models/lens.rgm"
+dependencies = []
+
+[assets.light-beam]
+path = "game/sunwake/assets/models/light-beam.rgm"
+dependencies = []
+
+[assets.light-mirror]
+path = "game/sunwake/assets/models/light-mirror.rgm"
+dependencies = []
+
+[assets.light-sound]
+path = "game/shared/assets/audio/light.wav"
+dependencies = []
+
+[assets.light-source]
+path = "game/sunwake/assets/models/light-source.rgm"
+dependencies = []
+
+[assets.light-target-off]
+path = "game/sunwake/assets/models/light-target-off.rgm"
+dependencies = []
+
+[assets.light-target-on]
+path = "game/sunwake/assets/models/light-target-on.rgm"
+dependencies = []
+
+[assets.lighthouse]
+path = "game/lantern-isles/assets/models/lighthouse.rgm"
+dependencies = []
+
+[assets.lighthouse-lit]
+path = "game/lantern-isles/assets/models/lighthouse-lit.rgm"
+dependencies = []
+
+[assets.lookout]
+path = "game/verdant-walk/assets/models/lookout.rgm"
+dependencies = []
+
+[assets.materials]
+path = "game/verdant-walk/assets/textures/materials.png"
+dependencies = []
+
+[assets.monster-blob-0]
+path = "game/target-run/assets/models/monster-blob-0.rgm"
+dependencies = []
+
+[assets.monster-blob-1]
+path = "game/target-run/assets/models/monster-blob-1.rgm"
+dependencies = []
+
+[assets.monster-blob-2]
+path = "game/target-run/assets/models/monster-blob-2.rgm"
+dependencies = []
+
+[assets.monster-blob-3]
+path = "game/target-run/assets/models/monster-blob-3.rgm"
+dependencies = []
+
+[assets.monster-blob-4]
+path = "game/target-run/assets/models/monster-blob-4.rgm"
+dependencies = []
+
+[assets.monster-blob-5]
+path = "game/target-run/assets/models/monster-blob-5.rgm"
+dependencies = []
+
+[assets.monster-blob-6]
+path = "game/target-run/assets/models/monster-blob-6.rgm"
+dependencies = []
+
+[assets.monster-blob-7]
+path = "game/target-run/assets/models/monster-blob-7.rgm"
+dependencies = []
+
+[assets.monster-blob-fall-0]
+path = "game/target-run/assets/models/monster-blob-fall-0.rgm"
+dependencies = []
+
+[assets.monster-blob-fall-1]
+path = "game/target-run/assets/models/monster-blob-fall-1.rgm"
+dependencies = []
+
+[assets.monster-blob-fall-2]
+path = "game/target-run/assets/models/monster-blob-fall-2.rgm"
+dependencies = []
+
+[assets.monster-blob-fall-3]
+path = "game/target-run/assets/models/monster-blob-fall-3.rgm"
+dependencies = []
+
+[assets.monster-blob-fall-4]
+path = "game/target-run/assets/models/monster-blob-fall-4.rgm"
+dependencies = []
+
+[assets.monster-blob-fall-5]
+path = "game/target-run/assets/models/monster-blob-fall-5.rgm"
+dependencies = []
+
+[assets.monster-blob-fall-6]
+path = "game/target-run/assets/models/monster-blob-fall-6.rgm"
+dependencies = []
+
+[assets.monster-blob-fall-7]
+path = "game/target-run/assets/models/monster-blob-fall-7.rgm"
+dependencies = []
+
+[assets.monster-brute-0]
+path = "game/target-run/assets/models/monster-brute-0.rgm"
+dependencies = []
+
+[assets.monster-brute-1]
+path = "game/target-run/assets/models/monster-brute-1.rgm"
+dependencies = []
+
+[assets.monster-brute-2]
+path = "game/target-run/assets/models/monster-brute-2.rgm"
+dependencies = []
+
+[assets.monster-brute-3]
+path = "game/target-run/assets/models/monster-brute-3.rgm"
+dependencies = []
+
+[assets.monster-brute-4]
+path = "game/target-run/assets/models/monster-brute-4.rgm"
+dependencies = []
+
+[assets.monster-brute-5]
+path = "game/target-run/assets/models/monster-brute-5.rgm"
+dependencies = []
+
+[assets.monster-brute-6]
+path = "game/target-run/assets/models/monster-brute-6.rgm"
+dependencies = []
+
+[assets.monster-brute-7]
+path = "game/target-run/assets/models/monster-brute-7.rgm"
+dependencies = []
+
+[assets.monster-brute-fall-0]
+path = "game/target-run/assets/models/monster-brute-fall-0.rgm"
+dependencies = []
+
+[assets.monster-brute-fall-1]
+path = "game/target-run/assets/models/monster-brute-fall-1.rgm"
+dependencies = []
+
+[assets.monster-brute-fall-2]
+path = "game/target-run/assets/models/monster-brute-fall-2.rgm"
+dependencies = []
+
+[assets.monster-brute-fall-3]
+path = "game/target-run/assets/models/monster-brute-fall-3.rgm"
+dependencies = []
+
+[assets.monster-brute-fall-4]
+path = "game/target-run/assets/models/monster-brute-fall-4.rgm"
+dependencies = []
+
+[assets.monster-brute-fall-5]
+path = "game/target-run/assets/models/monster-brute-fall-5.rgm"
+dependencies = []
+
+[assets.monster-brute-fall-6]
+path = "game/target-run/assets/models/monster-brute-fall-6.rgm"
+dependencies = []
+
+[assets.monster-brute-fall-7]
+path = "game/target-run/assets/models/monster-brute-fall-7.rgm"
+dependencies = []
+
+[assets.monster-imp-0]
+path = "game/target-run/assets/models/monster-imp-0.rgm"
+dependencies = []
+
+[assets.monster-imp-1]
+path = "game/target-run/assets/models/monster-imp-1.rgm"
+dependencies = []
+
+[assets.monster-imp-2]
+path = "game/target-run/assets/models/monster-imp-2.rgm"
+dependencies = []
+
+[assets.monster-imp-3]
+path = "game/target-run/assets/models/monster-imp-3.rgm"
+dependencies = []
+
+[assets.monster-imp-4]
+path = "game/target-run/assets/models/monster-imp-4.rgm"
+dependencies = []
+
+[assets.monster-imp-5]
+path = "game/target-run/assets/models/monster-imp-5.rgm"
+dependencies = []
+
+[assets.monster-imp-6]
+path = "game/target-run/assets/models/monster-imp-6.rgm"
+dependencies = []
+
+[assets.monster-imp-7]
+path = "game/target-run/assets/models/monster-imp-7.rgm"
+dependencies = []
+
+[assets.monster-imp-fall-0]
+path = "game/target-run/assets/models/monster-imp-fall-0.rgm"
+dependencies = []
+
+[assets.monster-imp-fall-1]
+path = "game/target-run/assets/models/monster-imp-fall-1.rgm"
+dependencies = []
+
+[assets.monster-imp-fall-2]
+path = "game/target-run/assets/models/monster-imp-fall-2.rgm"
+dependencies = []
+
+[assets.monster-imp-fall-3]
+path = "game/target-run/assets/models/monster-imp-fall-3.rgm"
+dependencies = []
+
+[assets.monster-imp-fall-4]
+path = "game/target-run/assets/models/monster-imp-fall-4.rgm"
+dependencies = []
+
+[assets.monster-imp-fall-5]
+path = "game/target-run/assets/models/monster-imp-fall-5.rgm"
+dependencies = []
+
+[assets.monster-imp-fall-6]
+path = "game/target-run/assets/models/monster-imp-fall-6.rgm"
+dependencies = []
+
+[assets.monster-imp-fall-7]
+path = "game/target-run/assets/models/monster-imp-fall-7.rgm"
+dependencies = []
+
+[assets.monster-moth-0]
+path = "game/target-run/assets/models/monster-moth-0.rgm"
+dependencies = []
+
+[assets.monster-moth-1]
+path = "game/target-run/assets/models/monster-moth-1.rgm"
+dependencies = []
+
+[assets.monster-moth-2]
+path = "game/target-run/assets/models/monster-moth-2.rgm"
+dependencies = []
+
+[assets.monster-moth-3]
+path = "game/target-run/assets/models/monster-moth-3.rgm"
+dependencies = []
+
+[assets.monster-moth-4]
+path = "game/target-run/assets/models/monster-moth-4.rgm"
+dependencies = []
+
+[assets.monster-moth-5]
+path = "game/target-run/assets/models/monster-moth-5.rgm"
+dependencies = []
+
+[assets.monster-moth-6]
+path = "game/target-run/assets/models/monster-moth-6.rgm"
+dependencies = []
+
+[assets.monster-moth-7]
+path = "game/target-run/assets/models/monster-moth-7.rgm"
+dependencies = []
+
+[assets.monster-moth-fall-0]
+path = "game/target-run/assets/models/monster-moth-fall-0.rgm"
+dependencies = []
+
+[assets.monster-moth-fall-1]
+path = "game/target-run/assets/models/monster-moth-fall-1.rgm"
+dependencies = []
+
+[assets.monster-moth-fall-2]
+path = "game/target-run/assets/models/monster-moth-fall-2.rgm"
+dependencies = []
+
+[assets.monster-moth-fall-3]
+path = "game/target-run/assets/models/monster-moth-fall-3.rgm"
+dependencies = []
+
+[assets.monster-moth-fall-4]
+path = "game/target-run/assets/models/monster-moth-fall-4.rgm"
+dependencies = []
+
+[assets.monster-moth-fall-5]
+path = "game/target-run/assets/models/monster-moth-fall-5.rgm"
+dependencies = []
+
+[assets.monster-moth-fall-6]
+path = "game/target-run/assets/models/monster-moth-fall-6.rgm"
+dependencies = []
+
+[assets.monster-moth-fall-7]
+path = "game/target-run/assets/models/monster-moth-fall-7.rgm"
+dependencies = []
+
+[assets.oak]
+path = "game/verdant-walk/assets/models/oak.rgm"
+dependencies = []
+
+[assets.obstacle-plank]
+path = "game/target-run/assets/models/obstacle-plank.rgm"
+dependencies = []
+
+[assets.obstacle-tree]
+path = "game/target-run/assets/models/obstacle-tree.rgm"
+dependencies = []
+
+[assets.obstacle-wagon]
+path = "game/target-run/assets/models/obstacle-wagon.rgm"
+dependencies = []
+
+[assets.oops]
+path = "game/shared/assets/audio/oops.wav"
+dependencies = []
+
+[assets.orchard-apple-0]
+path = "game/pocket-orchard/assets/models/orchard-apple-0.rgm"
+dependencies = []
+
+[assets.orchard-apple-1]
+path = "game/pocket-orchard/assets/models/orchard-apple-1.rgm"
+dependencies = []
+
+[assets.orchard-apple-2]
+path = "game/pocket-orchard/assets/models/orchard-apple-2.rgm"
+dependencies = []
+
+[assets.orchard-apple-3]
+path = "game/pocket-orchard/assets/models/orchard-apple-3.rgm"
+dependencies = []
+
+[assets.orchard-apple-4]
+path = "game/pocket-orchard/assets/models/orchard-apple-4.rgm"
+dependencies = []
+
+[assets.orchard-apple-5]
+path = "game/pocket-orchard/assets/models/orchard-apple-5.rgm"
+dependencies = []
+
+[assets.orchard-balloon]
+path = "game/pocket-orchard/assets/models/orchard-balloon.rgm"
+dependencies = []
+
+[assets.orchard-bee]
+path = "game/pocket-orchard/assets/models/orchard-bee.rgm"
+dependencies = []
+
+[assets.orchard-can]
+path = "game/pocket-orchard/assets/models/orchard-can.rgm"
+dependencies = []
+
+[assets.orchard-cherry-0]
+path = "game/pocket-orchard/assets/models/orchard-cherry-0.rgm"
+dependencies = []
+
+[assets.orchard-cherry-1]
+path = "game/pocket-orchard/assets/models/orchard-cherry-1.rgm"
+dependencies = []
+
+[assets.orchard-cherry-2]
+path = "game/pocket-orchard/assets/models/orchard-cherry-2.rgm"
+dependencies = []
+
+[assets.orchard-cherry-3]
+path = "game/pocket-orchard/assets/models/orchard-cherry-3.rgm"
+dependencies = []
+
+[assets.orchard-cherry-4]
+path = "game/pocket-orchard/assets/models/orchard-cherry-4.rgm"
+dependencies = []
+
+[assets.orchard-cherry-5]
+path = "game/pocket-orchard/assets/models/orchard-cherry-5.rgm"
+dependencies = []
+
+[assets.orchard-clouds]
+path = "game/pocket-orchard/assets/models/orchard-clouds.rgm"
+dependencies = []
+
+[assets.orchard-drops]
+path = "game/pocket-orchard/assets/models/orchard-drops.rgm"
+dependencies = []
+
+[assets.orchard-fair]
+path = "game/pocket-orchard/assets/models/orchard-fair.rgm"
+dependencies = []
+
+[assets.orchard-flags]
+path = "game/pocket-orchard/assets/models/orchard-flags.rgm"
+dependencies = []
+
+[assets.orchard-fly-apple]
+path = "game/pocket-orchard/assets/models/orchard-fly-apple.rgm"
+dependencies = []
+
+[assets.orchard-fly-cherry]
+path = "game/pocket-orchard/assets/models/orchard-fly-cherry.rgm"
+dependencies = []
+
+[assets.orchard-fly-coin]
+path = "game/pocket-orchard/assets/models/orchard-fly-coin.rgm"
+dependencies = []
+
+[assets.orchard-fly-orange]
+path = "game/pocket-orchard/assets/models/orchard-fly-orange.rgm"
+dependencies = []
+
+[assets.orchard-fly-pear]
+path = "game/pocket-orchard/assets/models/orchard-fly-pear.rgm"
+dependencies = []
+
+[assets.orchard-hive]
+path = "game/pocket-orchard/assets/models/orchard-hive.rgm"
+dependencies = []
+
+[assets.orchard-house]
+path = "game/pocket-orchard/assets/models/orchard-house.rgm"
+dependencies = []
+
+[assets.orchard-island]
+path = "game/pocket-orchard/assets/models/orchard-island.rgm"
+dependencies = []
+
+[assets.orchard-orange-0]
+path = "game/pocket-orchard/assets/models/orchard-orange-0.rgm"
+dependencies = []
+
+[assets.orchard-orange-1]
+path = "game/pocket-orchard/assets/models/orchard-orange-1.rgm"
+dependencies = []
+
+[assets.orchard-orange-2]
+path = "game/pocket-orchard/assets/models/orchard-orange-2.rgm"
+dependencies = []
+
+[assets.orchard-orange-3]
+path = "game/pocket-orchard/assets/models/orchard-orange-3.rgm"
+dependencies = []
+
+[assets.orchard-orange-4]
+path = "game/pocket-orchard/assets/models/orchard-orange-4.rgm"
+dependencies = []
+
+[assets.orchard-orange-5]
+path = "game/pocket-orchard/assets/models/orchard-orange-5.rgm"
+dependencies = []
+
+[assets.orchard-pear-0]
+path = "game/pocket-orchard/assets/models/orchard-pear-0.rgm"
+dependencies = []
+
+[assets.orchard-pear-1]
+path = "game/pocket-orchard/assets/models/orchard-pear-1.rgm"
+dependencies = []
+
+[assets.orchard-pear-2]
+path = "game/pocket-orchard/assets/models/orchard-pear-2.rgm"
+dependencies = []
+
+[assets.orchard-pear-3]
+path = "game/pocket-orchard/assets/models/orchard-pear-3.rgm"
+dependencies = []
+
+[assets.orchard-pear-4]
+path = "game/pocket-orchard/assets/models/orchard-pear-4.rgm"
+dependencies = []
+
+[assets.orchard-pear-5]
+path = "game/pocket-orchard/assets/models/orchard-pear-5.rgm"
+dependencies = []
+
+[assets.orchard-ring]
+path = "game/pocket-orchard/assets/models/orchard-ring.rgm"
+dependencies = []
+
+[assets.orchard-soil]
+path = "game/pocket-orchard/assets/models/orchard-soil.rgm"
+dependencies = []
+
+[assets.orchard-wild]
+path = "game/pocket-orchard/assets/models/orchard-wild.rgm"
+dependencies = []
+
+[assets.part-stand]
+path = "game/sunwake/assets/models/part-stand.rgm"
+dependencies = []
+
+[assets.pop]
+path = "game/pocket-arcade/assets/audio/pop.wav"
+dependencies = []
+
+[assets.prism-0]
+path = "game/pocket-arcade/assets/models/prism-0.rgm"
+dependencies = []
+
+[assets.prism-1]
+path = "game/pocket-arcade/assets/models/prism-1.rgm"
+dependencies = []
+
+[assets.prism-2]
+path = "game/pocket-arcade/assets/models/prism-2.rgm"
+dependencies = []
+
+[assets.prism-3]
+path = "game/pocket-arcade/assets/models/prism-3.rgm"
+dependencies = []
+
+[assets.push-art]
+path = "game/pocket-arcade/assets/textures/push.png"
+dependencies = []
+
+[assets.quest-art]
+path = "game/pocket-arcade/assets/textures/quest.png"
+dependencies = []
+
+[assets.race-coin]
+path = "game/pocket-arcade/assets/models/race-coin.rgm"
+dependencies = []
+
+[assets.racer-0-0]
+path = "game/pocket-arcade/assets/models/racer-0-0.rgm"
+dependencies = []
+
+[assets.racer-0-1]
+path = "game/pocket-arcade/assets/models/racer-0-1.rgm"
+dependencies = []
+
+[assets.racer-0-2]
+path = "game/pocket-arcade/assets/models/racer-0-2.rgm"
+dependencies = []
+
+[assets.racer-0-3]
+path = "game/pocket-arcade/assets/models/racer-0-3.rgm"
+dependencies = []
+
+[assets.racer-0-4]
+path = "game/pocket-arcade/assets/models/racer-0-4.rgm"
+dependencies = []
+
+[assets.racer-1-0]
+path = "game/pocket-arcade/assets/models/racer-1-0.rgm"
+dependencies = []
+
+[assets.racer-1-1]
+path = "game/pocket-arcade/assets/models/racer-1-1.rgm"
+dependencies = []
+
+[assets.racer-1-2]
+path = "game/pocket-arcade/assets/models/racer-1-2.rgm"
+dependencies = []
+
+[assets.racer-1-3]
+path = "game/pocket-arcade/assets/models/racer-1-3.rgm"
+dependencies = []
+
+[assets.racer-1-4]
+path = "game/pocket-arcade/assets/models/racer-1-4.rgm"
+dependencies = []
+
+[assets.racer-2-0]
+path = "game/pocket-arcade/assets/models/racer-2-0.rgm"
+dependencies = []
+
+[assets.racer-2-1]
+path = "game/pocket-arcade/assets/models/racer-2-1.rgm"
+dependencies = []
+
+[assets.racer-2-2]
+path = "game/pocket-arcade/assets/models/racer-2-2.rgm"
+dependencies = []
+
+[assets.racer-2-3]
+path = "game/pocket-arcade/assets/models/racer-2-3.rgm"
+dependencies = []
+
+[assets.racer-2-4]
+path = "game/pocket-arcade/assets/models/racer-2-4.rgm"
+dependencies = []
+
+[assets.racer-3-0]
+path = "game/pocket-arcade/assets/models/racer-3-0.rgm"
+dependencies = []
+
+[assets.racer-3-1]
+path = "game/pocket-arcade/assets/models/racer-3-1.rgm"
+dependencies = []
+
+[assets.racer-3-2]
+path = "game/pocket-arcade/assets/models/racer-3-2.rgm"
+dependencies = []
+
+[assets.racer-3-3]
+path = "game/pocket-arcade/assets/models/racer-3-3.rgm"
+dependencies = []
+
+[assets.racer-3-4]
+path = "game/pocket-arcade/assets/models/racer-3-4.rgm"
+dependencies = []
+
+[assets.range-backdrop]
+path = "game/target-run/assets/models/range-backdrop.rgm"
+dependencies = []
+
+[assets.range-bunting]
+path = "game/target-run/assets/models/range-bunting.rgm"
+dependencies = []
+
+[assets.range-crossbow]
+path = "game/target-run/assets/models/range-crossbow.rgm"
+dependencies = []
+
+[assets.range-ground]
+path = "game/target-run/assets/models/range-ground.rgm"
+dependencies = []
+
+[assets.range-lantern]
+path = "game/target-run/assets/models/range-lantern.rgm"
+dependencies = []
+
+[assets.range-leaves-a]
+path = "game/target-run/assets/models/range-leaves-a.rgm"
+dependencies = []
+
+[assets.range-leaves-b]
+path = "game/target-run/assets/models/range-leaves-b.rgm"
+dependencies = []
+
+[assets.range-mushrooms]
+path = "game/target-run/assets/models/range-mushrooms.rgm"
+dependencies = []
+
+[assets.range-props]
+path = "game/target-run/assets/models/range-props.rgm"
+dependencies = []
+
+[assets.range-rail]
+path = "game/target-run/assets/models/range-rail.rgm"
+dependencies = []
+
+[assets.range-rocks]
+path = "game/target-run/assets/models/range-rocks.rgm"
+dependencies = []
+
+[assets.range-stand]
+path = "game/target-run/assets/models/range-stand.rgm"
+dependencies = []
+
+[assets.range-tree-a]
+path = "game/target-run/assets/models/range-tree-a.rgm"
+dependencies = []
+
+[assets.range-tree-b]
+path = "game/target-run/assets/models/range-tree-b.rgm"
+dependencies = []
+
+[assets.range-undergrowth]
+path = "game/target-run/assets/models/range-undergrowth.rgm"
+dependencies = []
+
+[assets.ridge-0]
+path = "game/pocket-arcade/assets/models/ridge-0.rgm"
+dependencies = []
+
+[assets.ridge-1]
+path = "game/pocket-arcade/assets/models/ridge-1.rgm"
+dependencies = []
+
+[assets.ridge-2]
+path = "game/pocket-arcade/assets/models/ridge-2.rgm"
+dependencies = []
+
+[assets.sanctuary]
+path = "game/verdant-walk/assets/models/sanctuary.rgm"
+dependencies = []
+
+[assets.sentry-0]
+path = "game/pocket-arcade/assets/models/sentry-0.rgm"
+dependencies = []
+
+[assets.sentry-1]
+path = "game/pocket-arcade/assets/models/sentry-1.rgm"
+dependencies = []
+
+[assets.shade]
+path = "game/pocket-arcade/assets/models/shade.rgm"
+dependencies = []
+
+[assets.shore]
+path = "game/verdant-walk/assets/models/shore.rgm"
+dependencies = []
+
+[assets.shot]
+path = "game/shared/assets/audio/shot.wav"
+dependencies = []
+
+[assets.shot-fire]
+path = "game/ember-depths/assets/models/shot-fire.rgm"
+dependencies = []
+
+[assets.shot-plasma]
+path = "game/ember-depths/assets/models/shot-plasma.rgm"
+dependencies = []
+
+[assets.siren]
+path = "game/shared/assets/audio/siren.wav"
+dependencies = []
+
+[assets.spire-0]
+path = "game/pocket-arcade/assets/models/spire-0.rgm"
+dependencies = []
+
+[assets.spire-1]
+path = "game/pocket-arcade/assets/models/spire-1.rgm"
+dependencies = []
+
+[assets.spire-2]
+path = "game/pocket-arcade/assets/models/spire-2.rgm"
+dependencies = []
+
+[assets.splat]
+path = "game/shared/assets/audio/splat.wav"
+dependencies = []
+
+[assets.spring]
+path = "game/lantern-isles/assets/models/spring.rgm"
+dependencies = []
+
+[assets.step-bird-0]
+path = "game/pocket-arcade/assets/models/step-bird-0.rgm"
+dependencies = []
+
+[assets.step-bird-1]
+path = "game/pocket-arcade/assets/models/step-bird-1.rgm"
+dependencies = []
+
+[assets.step-blink]
+path = "game/pocket-arcade/assets/models/step-blink.rgm"
+dependencies = []
+
+[assets.step-crumble]
+path = "game/pocket-arcade/assets/models/step-crumble.rgm"
+dependencies = []
+
+[assets.step-flag-0]
+path = "game/pocket-arcade/assets/models/step-flag-0.rgm"
+dependencies = []
+
+[assets.step-flag-1]
+path = "game/pocket-arcade/assets/models/step-flag-1.rgm"
+dependencies = []
+
+[assets.step-gem]
+path = "game/pocket-arcade/assets/models/step-gem.rgm"
+dependencies = []
+
+[assets.step-move]
+path = "game/pocket-arcade/assets/models/step-move.rgm"
+dependencies = []
+
+[assets.sun]
+path = "game/sunwake/assets/models/sun.rgm"
+dependencies = []
+
+[assets.temple-0]
+path = "game/pocket-arcade/assets/models/temple-0.rgm"
+dependencies = []
+
+[assets.temple-1]
+path = "game/pocket-arcade/assets/models/temple-1.rgm"
+dependencies = []
+
+[assets.temple-2]
+path = "game/pocket-arcade/assets/models/temple-2.rgm"
+dependencies = []
+
+[assets.temple-gate-0]
+path = "game/pocket-arcade/assets/models/temple-gate-0.rgm"
+dependencies = []
+
+[assets.temple-gate-1]
+path = "game/pocket-arcade/assets/models/temple-gate-1.rgm"
+dependencies = []
+
+[assets.temple-gate-2]
+path = "game/pocket-arcade/assets/models/temple-gate-2.rgm"
+dependencies = []
+
+[assets.temple-gate-3]
+path = "game/pocket-arcade/assets/models/temple-gate-3.rgm"
+dependencies = []
+
+[assets.temple-heart]
+path = "game/pocket-arcade/assets/models/temple-heart.rgm"
+dependencies = []
+
+[assets.temple-orb]
+path = "game/pocket-arcade/assets/models/temple-orb.rgm"
+dependencies = []
+
+[assets.terrace]
+path = "game/sunwake/assets/models/terrace.rgm"
+dependencies = []
+
+[assets.tide]
+path = "game/sunwake/assets/models/tide.rgm"
+dependencies = []
+
+[assets.turn]
+path = "game/shared/assets/audio/turn.wav"
+dependencies = []
+
+[assets.ui-aim]
+path = "game/pocket-arcade/ui/play.html"
+dependencies = []
+
+[assets.ui-aim-2]
+path = "game/pocket-arcade/ui/play.html"
+dependencies = []
+
+[assets.ui-aim-3]
+path = "game/pocket-arcade/ui/play.html"
+dependencies = []
+
+[assets.ui-city]
+path = "game/rush-hour/ui/city.html"
+dependencies = []
+
+[assets.ui-city-evening]
+path = "game/rush-hour/ui/city.html"
+dependencies = []
+
+[assets.ui-city-noon]
+path = "game/rush-hour/ui/city.html"
+dependencies = []
+
+[assets.ui-command]
+path = "game/pocket-arcade/ui/play.html"
+dependencies = []
+
+[assets.ui-court]
+path = "game/sunwake/ui/court.html"
+dependencies = []
+
+[assets.ui-depths]
+path = "game/ember-depths/ui/depths.html"
+dependencies = []
+
+[assets.ui-drive]
+path = "game/pocket-arcade/ui/play.html"
+dependencies = []
+
+[assets.ui-grove]
+path = "game/pocket-arcade/ui/play.html"
+dependencies = []
+
+[assets.ui-grove-2]
+path = "game/pocket-arcade/ui/play.html"
+dependencies = []
+
+[assets.ui-grove-3]
+path = "game/pocket-arcade/ui/play.html"
+dependencies = []
+
+[assets.ui-hall]
+path = "game/sunwake/ui/court.html"
+dependencies = []
+
+[assets.ui-isles]
+path = "game/lantern-isles/ui/isles.html"
+dependencies = []
+
+[assets.ui-jump]
+path = "game/pocket-arcade/ui/play.html"
+dependencies = []
+
+[assets.ui-kart]
+path = "game/pocket-arcade/ui/play.html"
+dependencies = []
+
+[assets.ui-leap]
+path = "game/pocket-arcade/ui/play.html"
+dependencies = []
+
+[assets.ui-leap-2]
+path = "game/pocket-arcade/ui/play.html"
+dependencies = []
+
+[assets.ui-leap-3]
+path = "game/pocket-arcade/ui/play.html"
+dependencies = []
+
+[assets.ui-meadow]
+path = "game/verdant-walk/ui/meadow.html"
+dependencies = []
+
+[assets.ui-menu]
+path = "game/menu/ui/menu.html"
+dependencies = []
+
+[assets.ui-orchard]
+path = "game/pocket-orchard/ui/orchard.html"
+dependencies = []
+
+[assets.ui-push]
+path = "game/pocket-arcade/ui/play.html"
+dependencies = []
+
+[assets.ui-quest]
+path = "game/pocket-arcade/ui/play.html"
+dependencies = []
+
+[assets.ui-range]
+path = "game/target-run/ui/range.html"
+dependencies = []
+
+[assets.ui-settings]
+path = "game/menu/ui/settings.html"
+dependencies = []
+
+[assets.ui-sunrise]
+path = "game/sunwake/ui/sunrise.html"
+dependencies = []
+
+[assets.ui-sunwake-title]
+path = "game/sunwake/ui/title.html"
+dependencies = []
+
+[assets.walker-a-0]
+path = "game/rush-hour/assets/models/walker-a-0.rgm"
+dependencies = []
+
+[assets.walker-a-1]
+path = "game/rush-hour/assets/models/walker-a-1.rgm"
+dependencies = []
+
+[assets.walker-a-2]
+path = "game/rush-hour/assets/models/walker-a-2.rgm"
+dependencies = []
+
+[assets.walker-a-3]
+path = "game/rush-hour/assets/models/walker-a-3.rgm"
+dependencies = []
+
+[assets.walker-a-4]
+path = "game/rush-hour/assets/models/walker-a-4.rgm"
+dependencies = []
+
+[assets.walker-a-5]
+path = "game/rush-hour/assets/models/walker-a-5.rgm"
+dependencies = []
+
+[assets.walker-a-6]
+path = "game/rush-hour/assets/models/walker-a-6.rgm"
+dependencies = []
+
+[assets.walker-a-7]
+path = "game/rush-hour/assets/models/walker-a-7.rgm"
+dependencies = []
+
+[assets.walker-a-far-0]
+path = "game/rush-hour/assets/models/walker-a-far-0.rgm"
+dependencies = []
+
+[assets.walker-a-far-1]
+path = "game/rush-hour/assets/models/walker-a-far-1.rgm"
+dependencies = []
+
+[assets.walker-a-far-2]
+path = "game/rush-hour/assets/models/walker-a-far-2.rgm"
+dependencies = []
+
+[assets.walker-a-far-3]
+path = "game/rush-hour/assets/models/walker-a-far-3.rgm"
+dependencies = []
+
+[assets.walker-b-0]
+path = "game/rush-hour/assets/models/walker-b-0.rgm"
+dependencies = []
+
+[assets.walker-b-1]
+path = "game/rush-hour/assets/models/walker-b-1.rgm"
+dependencies = []
+
+[assets.walker-b-2]
+path = "game/rush-hour/assets/models/walker-b-2.rgm"
+dependencies = []
+
+[assets.walker-b-3]
+path = "game/rush-hour/assets/models/walker-b-3.rgm"
+dependencies = []
+
+[assets.walker-b-4]
+path = "game/rush-hour/assets/models/walker-b-4.rgm"
+dependencies = []
+
+[assets.walker-b-5]
+path = "game/rush-hour/assets/models/walker-b-5.rgm"
+dependencies = []
+
+[assets.walker-b-6]
+path = "game/rush-hour/assets/models/walker-b-6.rgm"
+dependencies = []
+
+[assets.walker-b-7]
+path = "game/rush-hour/assets/models/walker-b-7.rgm"
+dependencies = []
+
+[assets.walker-b-far-0]
+path = "game/rush-hour/assets/models/walker-b-far-0.rgm"
+dependencies = []
+
+[assets.walker-b-far-1]
+path = "game/rush-hour/assets/models/walker-b-far-1.rgm"
+dependencies = []
+
+[assets.walker-b-far-2]
+path = "game/rush-hour/assets/models/walker-b-far-2.rgm"
+dependencies = []
+
+[assets.walker-b-far-3]
+path = "game/rush-hour/assets/models/walker-b-far-3.rgm"
+dependencies = []
+
+[assets.walker-c-0]
+path = "game/rush-hour/assets/models/walker-c-0.rgm"
+dependencies = []
+
+[assets.walker-c-1]
+path = "game/rush-hour/assets/models/walker-c-1.rgm"
+dependencies = []
+
+[assets.walker-c-2]
+path = "game/rush-hour/assets/models/walker-c-2.rgm"
+dependencies = []
+
+[assets.walker-c-3]
+path = "game/rush-hour/assets/models/walker-c-3.rgm"
+dependencies = []
+
+[assets.walker-c-4]
+path = "game/rush-hour/assets/models/walker-c-4.rgm"
+dependencies = []
+
+[assets.walker-c-5]
+path = "game/rush-hour/assets/models/walker-c-5.rgm"
+dependencies = []
+
+[assets.walker-c-6]
+path = "game/rush-hour/assets/models/walker-c-6.rgm"
+dependencies = []
+
+[assets.walker-c-7]
+path = "game/rush-hour/assets/models/walker-c-7.rgm"
+dependencies = []
+
+[assets.walker-c-far-0]
+path = "game/rush-hour/assets/models/walker-c-far-0.rgm"
+dependencies = []
+
+[assets.walker-c-far-1]
+path = "game/rush-hour/assets/models/walker-c-far-1.rgm"
+dependencies = []
+
+[assets.walker-c-far-2]
+path = "game/rush-hour/assets/models/walker-c-far-2.rgm"
+dependencies = []
+
+[assets.walker-c-far-3]
+path = "game/rush-hour/assets/models/walker-c-far-3.rgm"
+dependencies = []
+
+[assets.walker-d-0]
+path = "game/rush-hour/assets/models/walker-d-0.rgm"
+dependencies = []
+
+[assets.walker-d-1]
+path = "game/rush-hour/assets/models/walker-d-1.rgm"
+dependencies = []
+
+[assets.walker-d-2]
+path = "game/rush-hour/assets/models/walker-d-2.rgm"
+dependencies = []
+
+[assets.walker-d-3]
+path = "game/rush-hour/assets/models/walker-d-3.rgm"
+dependencies = []
+
+[assets.walker-d-4]
+path = "game/rush-hour/assets/models/walker-d-4.rgm"
+dependencies = []
+
+[assets.walker-d-5]
+path = "game/rush-hour/assets/models/walker-d-5.rgm"
+dependencies = []
+
+[assets.walker-d-6]
+path = "game/rush-hour/assets/models/walker-d-6.rgm"
+dependencies = []
+
+[assets.walker-d-7]
+path = "game/rush-hour/assets/models/walker-d-7.rgm"
+dependencies = []
+
+[assets.walker-d-far-0]
+path = "game/rush-hour/assets/models/walker-d-far-0.rgm"
+dependencies = []
+
+[assets.walker-d-far-1]
+path = "game/rush-hour/assets/models/walker-d-far-1.rgm"
+dependencies = []
+
+[assets.walker-d-far-2]
+path = "game/rush-hour/assets/models/walker-d-far-2.rgm"
+dependencies = []
+
+[assets.walker-d-far-3]
+path = "game/rush-hour/assets/models/walker-d-far-3.rgm"
+dependencies = []
+
+[assets.walker-e-0]
+path = "game/rush-hour/assets/models/walker-e-0.rgm"
+dependencies = []
+
+[assets.walker-e-1]
+path = "game/rush-hour/assets/models/walker-e-1.rgm"
+dependencies = []
+
+[assets.walker-e-2]
+path = "game/rush-hour/assets/models/walker-e-2.rgm"
+dependencies = []
+
+[assets.walker-e-3]
+path = "game/rush-hour/assets/models/walker-e-3.rgm"
+dependencies = []
+
+[assets.walker-e-4]
+path = "game/rush-hour/assets/models/walker-e-4.rgm"
+dependencies = []
+
+[assets.walker-e-5]
+path = "game/rush-hour/assets/models/walker-e-5.rgm"
+dependencies = []
+
+[assets.walker-e-6]
+path = "game/rush-hour/assets/models/walker-e-6.rgm"
+dependencies = []
+
+[assets.walker-e-7]
+path = "game/rush-hour/assets/models/walker-e-7.rgm"
+dependencies = []
+
+[assets.walker-e-far-0]
+path = "game/rush-hour/assets/models/walker-e-far-0.rgm"
+dependencies = []
+
+[assets.walker-e-far-1]
+path = "game/rush-hour/assets/models/walker-e-far-1.rgm"
+dependencies = []
+
+[assets.walker-e-far-2]
+path = "game/rush-hour/assets/models/walker-e-far-2.rgm"
+dependencies = []
+
+[assets.walker-e-far-3]
+path = "game/rush-hour/assets/models/walker-e-far-3.rgm"
+dependencies = []
+
+[assets.walker-f-0]
+path = "game/rush-hour/assets/models/walker-f-0.rgm"
+dependencies = []
+
+[assets.walker-f-1]
+path = "game/rush-hour/assets/models/walker-f-1.rgm"
+dependencies = []
+
+[assets.walker-f-2]
+path = "game/rush-hour/assets/models/walker-f-2.rgm"
+dependencies = []
+
+[assets.walker-f-3]
+path = "game/rush-hour/assets/models/walker-f-3.rgm"
+dependencies = []
+
+[assets.walker-f-4]
+path = "game/rush-hour/assets/models/walker-f-4.rgm"
+dependencies = []
+
+[assets.walker-f-5]
+path = "game/rush-hour/assets/models/walker-f-5.rgm"
+dependencies = []
+
+[assets.walker-f-6]
+path = "game/rush-hour/assets/models/walker-f-6.rgm"
+dependencies = []
+
+[assets.walker-f-7]
+path = "game/rush-hour/assets/models/walker-f-7.rgm"
+dependencies = []
+
+[assets.walker-f-far-0]
+path = "game/rush-hour/assets/models/walker-f-far-0.rgm"
+dependencies = []
+
+[assets.walker-f-far-1]
+path = "game/rush-hour/assets/models/walker-f-far-1.rgm"
+dependencies = []
+
+[assets.walker-f-far-2]
+path = "game/rush-hour/assets/models/walker-f-far-2.rgm"
+dependencies = []
+
+[assets.walker-f-far-3]
+path = "game/rush-hour/assets/models/walker-f-far-3.rgm"
+dependencies = []
+
+[assets.walker-g-0]
+path = "game/rush-hour/assets/models/walker-g-0.rgm"
+dependencies = []
+
+[assets.walker-g-1]
+path = "game/rush-hour/assets/models/walker-g-1.rgm"
+dependencies = []
+
+[assets.walker-g-2]
+path = "game/rush-hour/assets/models/walker-g-2.rgm"
+dependencies = []
+
+[assets.walker-g-3]
+path = "game/rush-hour/assets/models/walker-g-3.rgm"
+dependencies = []
+
+[assets.walker-g-4]
+path = "game/rush-hour/assets/models/walker-g-4.rgm"
+dependencies = []
+
+[assets.walker-g-5]
+path = "game/rush-hour/assets/models/walker-g-5.rgm"
+dependencies = []
+
+[assets.walker-g-6]
+path = "game/rush-hour/assets/models/walker-g-6.rgm"
+dependencies = []
+
+[assets.walker-g-7]
+path = "game/rush-hour/assets/models/walker-g-7.rgm"
+dependencies = []
+
+[assets.walker-g-far-0]
+path = "game/rush-hour/assets/models/walker-g-far-0.rgm"
+dependencies = []
+
+[assets.walker-g-far-1]
+path = "game/rush-hour/assets/models/walker-g-far-1.rgm"
+dependencies = []
+
+[assets.walker-g-far-2]
+path = "game/rush-hour/assets/models/walker-g-far-2.rgm"
+dependencies = []
+
+[assets.walker-g-far-3]
+path = "game/rush-hour/assets/models/walker-g-far-3.rgm"
+dependencies = []
+
+[assets.walker-h-0]
+path = "game/rush-hour/assets/models/walker-h-0.rgm"
+dependencies = []
+
+[assets.walker-h-1]
+path = "game/rush-hour/assets/models/walker-h-1.rgm"
+dependencies = []
+
+[assets.walker-h-2]
+path = "game/rush-hour/assets/models/walker-h-2.rgm"
+dependencies = []
+
+[assets.walker-h-3]
+path = "game/rush-hour/assets/models/walker-h-3.rgm"
+dependencies = []
+
+[assets.walker-h-4]
+path = "game/rush-hour/assets/models/walker-h-4.rgm"
+dependencies = []
+
+[assets.walker-h-5]
+path = "game/rush-hour/assets/models/walker-h-5.rgm"
+dependencies = []
+
+[assets.walker-h-6]
+path = "game/rush-hour/assets/models/walker-h-6.rgm"
+dependencies = []
+
+[assets.walker-h-7]
+path = "game/rush-hour/assets/models/walker-h-7.rgm"
+dependencies = []
+
+[assets.walker-h-far-0]
+path = "game/rush-hour/assets/models/walker-h-far-0.rgm"
+dependencies = []
+
+[assets.walker-h-far-1]
+path = "game/rush-hour/assets/models/walker-h-far-1.rgm"
+dependencies = []
+
+[assets.walker-h-far-2]
+path = "game/rush-hour/assets/models/walker-h-far-2.rgm"
+dependencies = []
+
+[assets.walker-h-far-3]
+path = "game/rush-hour/assets/models/walker-h-far-3.rgm"
+dependencies = []
+
+[assets.wand]
+path = "game/pocket-arcade/assets/models/wand.rgm"
+dependencies = []
+
+[assets.wand-spark]
+path = "game/pocket-arcade/assets/models/wand-spark.rgm"
+dependencies = []
+
+[assets.water]
+path = "game/verdant-walk/assets/models/water.rgm"
+dependencies = []
+
+[assets.water-sound]
+path = "game/shared/assets/audio/water.wav"
+dependencies = []
+
+[assets.whistle]
+path = "game/shared/assets/audio/whistle.wav"
+dependencies = []
+
+[assets.wood]
+path = "game/shared/assets/audio/wood.wav"
+dependencies = []
+
+[assets.zap]
+path = "game/shared/assets/audio/zap.wav"
+dependencies = []
+
+[tests]
