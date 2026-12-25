@@ -1,0 +1,808 @@
+{
+ "version": 1,
+ "id": "aim-3",
+ "script": "game/pocket-arcade/scripts/prism.rhai",
+ "view_style": {
+  "kind": "pixel",
+  "width": 256,
+  "height": 224,
+  "lock": "expand"
+ },
+ "music": {
+  "asset": "music-aim",
+  "gain": 0.17
+ },
+ "required": ["ui-aim-3", "pop", "clear", "zap", "shot", "splat", "boom", "oops", "door", "light-sound", "awaken", "shatter"],
+ "fixed_camera": false,
+ "spawn": [10.5, 0.9, 31.5],
+ "move_speed": 6.6,
+ "min_horizontal_fov": 88,
+ "ambient": [0.07, 0.03, 0.11],
+ "sky": [[0.02, 0.01, 0.05], [0.07, 0.03, 0.11]],
+ "fog": [18, 60],
+ "data": {
+  "mode": "aim",
+  "title": "Prism Rush",
+  "goal": "Break every prism",
+  "help": "Move \u2022 Aim \u2022 Fire",
+  "levels": [
+   {
+    "name": "Sun Court"
+   },
+   {
+    "name": "Tide Vault"
+   },
+   {
+    "name": "Star Spire"
+   }
+  ],
+  "scenes": ["aim", "aim-2", "aim-3"],
+  "index": 2,
+  "temple": {
+   "name": "Star Spire",
+   "rows": [524287, 266305, 266305, 266817, 365121, 364609, 266305, 524263, 278593, 281153, 278593, 281153, 278593, 278593, 524287],
+   "prisms": [[7.5, 19.5, 0, 0], [13.5, 19.5, 0, 0], [7.5, 7.5, 1, 0], [10.5, 13.5, 2, 0], [25.5, 19.5, 1, 1], [31.5, 19.5, 1, 1], [25.5, 7.5, 2, 1], [31.5, 7.5, 2, 1], [49.5, 7.5, 1, 2], [52.5, 19.5, 1, 2], [43.5, 19.5, 2, 2], [49.5, 34.5, 1, 3], [49.5, 40.5, 2, 3]],
+   "sentries": [[13.5, 7.5, 0], [43.5, 7.5, 2], [25.5, 16.5, 1], [31.5, 16.5, 1], [40.5, 16.5, 2], [49.5, 19.5, 2], [49.5, 28.5, 3], [46.5, 37.5, 3]],
+   "hearts": [[28.5, 19.5], [52.5, 34.5], [22.5, 40.5], [40.5, 40.5]],
+   "gates": [
+    {
+     "at": [19.5, 12.0],
+     "yaw": 90.0,
+     "cells": [[6, 3], [6, 4]]
+    },
+    {
+     "at": [37.5, 12.0],
+     "yaw": 90.0,
+     "cells": [[12, 3], [12, 4]]
+    },
+    {
+     "at": [45.0, 22.5],
+     "yaw": 0.0,
+     "cells": [[14, 7], [15, 7]]
+    },
+    {
+     "at": [43.5, 30.0],
+     "yaw": 90.0,
+     "cells": [[14, 9], [14, 10]]
+    }
+   ],
+   "great": [31.5, 31.5]
+  }
+ },
+ "entities": [
+  {
+   "id": "temple",
+   "position": [0, 0, 0],
+   "components": {
+    "asset": "temple-2"
+   }
+  },
+  {
+   "id": "wall-0",
+   "position": [28.5, 2, 1.5],
+   "components": {
+    "bounds": [57, 5, 3],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-1",
+   "position": [1.5, 2, 24.0],
+   "components": {
+    "bounds": [3, 5, 42],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-2",
+   "position": [19.5, 2, 6.0],
+   "components": {
+    "bounds": [3, 5, 6],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-3",
+   "position": [37.5, 2, 6.0],
+   "components": {
+    "bounds": [3, 5, 6],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-4",
+   "position": [55.5, 2, 24.0],
+   "components": {
+    "bounds": [3, 5, 42],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-5",
+   "position": [28.5, 2, 12.0],
+   "components": {
+    "bounds": [3, 5, 6],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-6",
+   "position": [48.0, 2, 13.5],
+   "components": {
+    "bounds": [6, 5, 3],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-7",
+   "position": [19.5, 2, 30.0],
+   "components": {
+    "bounds": [3, 5, 30],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-8",
+   "position": [37.5, 2, 19.5],
+   "components": {
+    "bounds": [3, 5, 9],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-9",
+   "position": [48.0, 2, 16.5],
+   "components": {
+    "bounds": [6, 5, 3],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-10",
+   "position": [6.0, 2, 22.5],
+   "components": {
+    "bounds": [6, 5, 3],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-11",
+   "position": [16.5, 2, 22.5],
+   "components": {
+    "bounds": [3, 5, 3],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-12",
+   "position": [28.5, 2, 22.5],
+   "components": {
+    "bounds": [15, 5, 3],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-13",
+   "position": [40.5, 2, 22.5],
+   "components": {
+    "bounds": [3, 5, 3],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-14",
+   "position": [51.0, 2, 22.5],
+   "components": {
+    "bounds": [6, 5, 3],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-15",
+   "position": [43.5, 2, 25.5],
+   "components": {
+    "bounds": [3, 5, 3],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-16",
+   "position": [28.5, 2, 28.5],
+   "components": {
+    "bounds": [3, 5, 3],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-17",
+   "position": [34.5, 2, 28.5],
+   "components": {
+    "bounds": [3, 5, 3],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-18",
+   "position": [28.5, 2, 34.5],
+   "components": {
+    "bounds": [3, 5, 3],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-19",
+   "position": [34.5, 2, 34.5],
+   "components": {
+    "bounds": [3, 5, 3],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-20",
+   "position": [43.5, 2, 39.0],
+   "components": {
+    "bounds": [3, 5, 12],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-21",
+   "position": [10.5, 2, 43.5],
+   "components": {
+    "bounds": [15, 5, 3],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-22",
+   "position": [31.5, 2, 43.5],
+   "components": {
+    "bounds": [21, 5, 3],
+    "solid": true
+   }
+  },
+  {
+   "id": "wall-23",
+   "position": [49.5, 2, 43.5],
+   "components": {
+    "bounds": [9, 5, 3],
+    "solid": true
+   }
+  },
+  {
+   "id": "gate-0",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-gate-0"
+   }
+  },
+  {
+   "id": "lock-0",
+   "position": [19.5, 2, 12.0],
+   "components": {
+    "bounds": [3, 5, 6],
+    "solid": true
+   }
+  },
+  {
+   "id": "gate-1",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-gate-1"
+   }
+  },
+  {
+   "id": "lock-1",
+   "position": [37.5, 2, 12.0],
+   "components": {
+    "bounds": [3, 5, 6],
+    "solid": true
+   }
+  },
+  {
+   "id": "gate-2",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-gate-2"
+   }
+  },
+  {
+   "id": "lock-2",
+   "position": [45.0, 2, 22.5],
+   "components": {
+    "bounds": [6, 5, 3],
+    "solid": true
+   }
+  },
+  {
+   "id": "gate-3",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-gate-3"
+   }
+  },
+  {
+   "id": "lock-3",
+   "position": [43.5, 2, 30.0],
+   "components": {
+    "bounds": [3, 5, 6],
+    "solid": true
+   }
+  },
+  {
+   "id": "prism-0",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "prism-0"
+   }
+  },
+  {
+   "id": "prism-1",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "prism-0"
+   }
+  },
+  {
+   "id": "prism-2",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "prism-0"
+   }
+  },
+  {
+   "id": "prism-3",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "prism-0"
+   }
+  },
+  {
+   "id": "prism-4",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "prism-1"
+   }
+  },
+  {
+   "id": "prism-5",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "prism-1"
+   }
+  },
+  {
+   "id": "prism-6",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "prism-1"
+   }
+  },
+  {
+   "id": "prism-7",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "prism-1"
+   }
+  },
+  {
+   "id": "prism-8",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "prism-2"
+   }
+  },
+  {
+   "id": "prism-9",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "prism-2"
+   }
+  },
+  {
+   "id": "prism-10",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "prism-2"
+   }
+  },
+  {
+   "id": "prism-11",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "prism-3"
+   }
+  },
+  {
+   "id": "prism-12",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "prism-3"
+   }
+  },
+  {
+   "id": "sentry-0",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "sentry-0",
+    "frames": ["sentry-1"]
+   }
+  },
+  {
+   "id": "sentry-1",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "sentry-0",
+    "frames": ["sentry-1"]
+   }
+  },
+  {
+   "id": "sentry-2",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "sentry-0",
+    "frames": ["sentry-1"]
+   }
+  },
+  {
+   "id": "sentry-3",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "sentry-0",
+    "frames": ["sentry-1"]
+   }
+  },
+  {
+   "id": "sentry-4",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "sentry-0",
+    "frames": ["sentry-1"]
+   }
+  },
+  {
+   "id": "sentry-5",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "sentry-0",
+    "frames": ["sentry-1"]
+   }
+  },
+  {
+   "id": "sentry-6",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "sentry-0",
+    "frames": ["sentry-1"]
+   }
+  },
+  {
+   "id": "sentry-7",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "sentry-0",
+    "frames": ["sentry-1"]
+   }
+  },
+  {
+   "id": "heart-0",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-heart"
+   }
+  },
+  {
+   "id": "heart-1",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-heart"
+   }
+  },
+  {
+   "id": "heart-2",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-heart"
+   }
+  },
+  {
+   "id": "heart-3",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-heart"
+   }
+  },
+  {
+   "id": "great",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "great-0",
+    "frames": ["great-1", "great-2"]
+   }
+  },
+  {
+   "id": "guard-0",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "prism-3"
+   }
+  },
+  {
+   "id": "guard-1",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "prism-3"
+   }
+  },
+  {
+   "id": "guard-2",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "prism-3"
+   }
+  },
+  {
+   "id": "orb-0",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "orb-1",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "orb-2",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "orb-3",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "orb-4",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "orb-5",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "orb-6",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "orb-7",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "orb-8",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "orb-9",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "orb-10",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "orb-11",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "orb-12",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "orb-13",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "orb-14",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "orb-15",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "orb-16",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "orb-17",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "orb-18",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "orb-19",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "temple-orb"
+   }
+  },
+  {
+   "id": "burst-0",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "burst-0",
+    "frames": ["burst-1", "burst-2"]
+   }
+  },
+  {
+   "id": "burst-1",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "burst-0",
+    "frames": ["burst-1", "burst-2"]
+   }
+  },
+  {
+   "id": "burst-2",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "burst-0",
+    "frames": ["burst-1", "burst-2"]
+   }
+  },
+  {
+   "id": "burst-3",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "burst-0",
+    "frames": ["burst-1", "burst-2"]
+   }
+  },
+  {
+   "id": "burst-4",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "burst-0",
+    "frames": ["burst-1", "burst-2"]
+   }
+  },
+  {
+   "id": "burst-5",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "burst-0",
+    "frames": ["burst-1", "burst-2"]
+   }
+  },
+  {
+   "id": "wand",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "wand"
+   }
+  },
+  {
+   "id": "spark",
+   "movable": true,
+   "position": [0, -9, 0],
+   "components": {
+    "asset": "wand-spark"
+   }
+  }
+ ]
+}

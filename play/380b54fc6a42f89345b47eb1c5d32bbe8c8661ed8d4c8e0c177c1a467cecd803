@@ -1,0 +1,499 @@
+{
+ "version": 1,
+ "id": "leap-3",
+ "script": "game/pocket-arcade/scripts/steps.rhai",
+ "view_style": {
+  "kind": "pixel",
+  "width": 256,
+  "height": 224,
+  "lock": "expand"
+ },
+ "music": {
+  "asset": "music-leap",
+  "gain": 0.17
+ },
+ "required": ["ui-leap-3", "pop", "clear", "hop", "boing", "oops", "coin-sound", "light-sound", "crumble", "wood"],
+ "fixed_camera": true,
+ "min_horizontal_fov": 64,
+ "ambient": [0.16, 0.12, 0.36],
+ "sky": [[0.015, 0.02, 0.09], [0.16, 0.12, 0.36]],
+ "fog": [30, 110],
+ "lighting": {
+  "ambient": [0.42, 0.4, 0.6],
+  "sunlight": [0.5, 0.52, 0.7],
+  "direction": [0.5, 0.8, 0.6]
+ },
+ "data": {
+  "mode": "leap",
+  "title": "Sky Steps",
+  "goal": "Climb to the door",
+  "help": "Move \u2022 Jump, hold for higher",
+  "levels": [
+   {
+    "name": "Garden Spire"
+   },
+   {
+    "name": "Copper Clock"
+   },
+   {
+    "name": "Star Needle"
+   }
+  ],
+  "scenes": ["leap", "leap-2", "leap-3"],
+  "index": 2,
+  "tower": {
+   "name": "Star Needle",
+   "pads": [[0.0, 0.0, 2.2, 0, 0.0], [4.45, 1.11, 1.3, 0, 0.0], [8.16, 2.53, 1.28, 0, 0.0], [11.8, 3.77, 1.15, 2, 0.0], [15.42, 5.27, 1.27, 0, 0.0], [19.03, 7.02, 1.15, 6, 0.0], [22.56, 8.07, 1.15, 2, 0.0], [26.05, 9.5, 1.29, 0, 0.0], [29.42, 11.16, 1.15, 2, 0.0], [32.63, 12.72, 1.15, 6, 0.0], [36.18, 14.44, 1.29, 0, 0.0], [40.02, 16.22, 1.7, 4, 0.0], [43.84, 17.32, 1.15, 2, 0.0], [47.69, 18.94, 1.15, 1, 1.3], [51.94, 19.97, 1.15, 6, 0.0], [55.27, 21.65, 1.21, 0, 0.0], [59.05, 22.96, 1.28, 0, 0.0], [62.55, 24.34, 1.15, 6, 0.0], [65.93, 25.83, 1.16, 0, 0.0], [70.27, 27.37, 1.15, 1, 1.57], [74.65, 28.91, 1.13, 0, 0.0], [78.2, 30.4, 1.15, 6, 0.0], [82.21, 31.85, 1.7, 4, 0.0], [86.25, 32.96, 1.11, 0, 0.0], [89.66, 34.47, 1.15, 6, 0.0], [93.38, 35.86, 1.15, 0, 0.0], [97.35, 37.57, 1.15, 1, 1.19], [101.35, 39.18, 1.15, 6, 0.0], [104.8, 40.27, 1.15, 6, 0.0], [108.35, 41.59, 1.24, 0, 0.0], [112.67, 43.05, 1.15, 1, 1.38], [116.82, 44.56, 1.24, 0, 0.0], [120.57, 46.0, 1.15, 6, 0.0], [124.69, 47.4, 1.7, 4, 0.0], [128.88, 49.1, 1.15, 6, 0.0], [132.38, 50.64, 1.25, 0, 0.0], [136.59, 52.13, 1.15, 1, 1.36], [141.07, 53.63, 1.29, 0, 0.0], [145.63, 55.36, 1.15, 1, 1.48], [149.94, 56.51, 1.15, 2, 0.0], [153.7, 57.96, 1.15, 6, 0.0], [157.28, 59.42, 1.15, 2, 0.0], [160.95, 61.04, 1.15, 6, 0.0], [165.12, 62.36, 1.15, 1, 1.07], [170.06, 63.7, 1.7, 4, 0.0], [174.93, 64.66, 1.7, 5, 0.0]],
+   "gems": [[147.785, 57.46], [157.28, 60.42], [49.815, 21.04], [101.35, 40.18], [45.765, 19.42], [82.21, 32.85], [34.405, 14.82], [11.8, 4.77], [122.63, 48.1], [78.2, 31.4], [27.735, 11.6], [65.93, 26.83]],
+   "birds": [[22.56, 8.82, 2.4, 0.019], [43.84, 18.07, 2.4, 0.013], [108.35, 42.34, 2.4, 0.016], [116.82, 45.31, 2.4, 0.018], [132.38, 51.39, 2.4, 0.012], [149.94, 57.26, 2.4, 0.013]]
+  }
+ },
+ "entities": [
+  {
+   "id": "spire",
+   "position": [0, 0, 0],
+   "components": {
+    "asset": "spire-2"
+   }
+  },
+  {
+   "id": "hero",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "kit-stand",
+    "frames": ["kit-run-0", "kit-run-1", "kit-run-2", "kit-run-3", "kit-jump", "kit-fall"]
+   }
+  },
+  {
+   "id": "shade",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "shade"
+   }
+  },
+  {
+   "id": "pad-3",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-crumble"
+   }
+  },
+  {
+   "id": "pad-5",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-blink"
+   }
+  },
+  {
+   "id": "pad-6",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-crumble"
+   }
+  },
+  {
+   "id": "pad-8",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-crumble"
+   }
+  },
+  {
+   "id": "pad-9",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-blink"
+   }
+  },
+  {
+   "id": "flag-11",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-flag-0",
+    "frames": ["step-flag-1"]
+   }
+  },
+  {
+   "id": "pad-12",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-crumble"
+   }
+  },
+  {
+   "id": "pad-13",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-move"
+   }
+  },
+  {
+   "id": "pad-14",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-blink"
+   }
+  },
+  {
+   "id": "pad-17",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-blink"
+   }
+  },
+  {
+   "id": "pad-19",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-move"
+   }
+  },
+  {
+   "id": "pad-21",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-blink"
+   }
+  },
+  {
+   "id": "flag-22",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-flag-0",
+    "frames": ["step-flag-1"]
+   }
+  },
+  {
+   "id": "pad-24",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-blink"
+   }
+  },
+  {
+   "id": "pad-26",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-move"
+   }
+  },
+  {
+   "id": "pad-27",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-blink"
+   }
+  },
+  {
+   "id": "pad-28",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-blink"
+   }
+  },
+  {
+   "id": "pad-30",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-move"
+   }
+  },
+  {
+   "id": "pad-32",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-blink"
+   }
+  },
+  {
+   "id": "flag-33",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-flag-0",
+    "frames": ["step-flag-1"]
+   }
+  },
+  {
+   "id": "pad-34",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-blink"
+   }
+  },
+  {
+   "id": "pad-36",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-move"
+   }
+  },
+  {
+   "id": "pad-38",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-move"
+   }
+  },
+  {
+   "id": "pad-39",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-crumble"
+   }
+  },
+  {
+   "id": "pad-40",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-blink"
+   }
+  },
+  {
+   "id": "pad-41",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-crumble"
+   }
+  },
+  {
+   "id": "pad-42",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-blink"
+   }
+  },
+  {
+   "id": "pad-43",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-move"
+   }
+  },
+  {
+   "id": "flag-44",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-flag-0",
+    "frames": ["step-flag-1"]
+   }
+  },
+  {
+   "id": "gem-0",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-1",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-2",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-3",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-4",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-5",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-6",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-7",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-8",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-9",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-10",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "gem-11",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-gem"
+   }
+  },
+  {
+   "id": "bird-0",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-bird-0",
+    "frames": ["step-bird-1"]
+   }
+  },
+  {
+   "id": "bird-1",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-bird-0",
+    "frames": ["step-bird-1"]
+   }
+  },
+  {
+   "id": "bird-2",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-bird-0",
+    "frames": ["step-bird-1"]
+   }
+  },
+  {
+   "id": "bird-3",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-bird-0",
+    "frames": ["step-bird-1"]
+   }
+  },
+  {
+   "id": "bird-4",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-bird-0",
+    "frames": ["step-bird-1"]
+   }
+  },
+  {
+   "id": "bird-5",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "step-bird-0",
+    "frames": ["step-bird-1"]
+   }
+  },
+  {
+   "id": "dust-0",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "dust-0",
+    "frames": ["dust-1", "dust-2"]
+   }
+  },
+  {
+   "id": "dust-1",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "dust-0",
+    "frames": ["dust-1", "dust-2"]
+   }
+  },
+  {
+   "id": "dust-2",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "dust-0",
+    "frames": ["dust-1", "dust-2"]
+   }
+  },
+  {
+   "id": "dust-3",
+   "movable": true,
+   "position": [0, -99, 0],
+   "components": {
+    "asset": "dust-0",
+    "frames": ["dust-1", "dust-2"]
+   }
+  }
+ ]
+}

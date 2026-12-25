@@ -1,7 +1,0 @@
-{
-  "id": "settings",
-  "version": 1,
-  "script": "game/menu/scripts/settings.rhai",
-  "fixed_camera": true,
-  "required": ["ui-settings"]
-}

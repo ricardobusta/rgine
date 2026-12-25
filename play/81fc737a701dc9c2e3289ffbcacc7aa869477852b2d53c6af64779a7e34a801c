@@ -1,0 +1,1366 @@
+{
+ "version": 1,
+ "id": "isles",
+ "script": "game/lantern-isles/scripts/isles.rhai",
+ "fixed_camera": true,
+ "vertical_fov": 48,
+ "min_horizontal_fov": 50,
+ "music": {
+  "asset": "music-isles",
+  "gain": 0.14
+ },
+ "required": [
+  "ui-isles",
+  "hop",
+  "coin-sound",
+  "boing",
+  "oops",
+  "awaken",
+  "grass-a",
+  "grass-b",
+  "grass-c",
+  "wood",
+  "wick-one",
+  "wick-two",
+  "wick-three"
+ ],
+ "cameras": [
+  {
+   "id": "main",
+   "main": true
+  },
+  {
+   "id": "map",
+   "area": [
+    0.775,
+    0.03,
+    0.21,
+    0.37
+   ],
+   "pose": [
+    0,
+    40,
+    0,
+    0,
+    -89.9
+   ],
+   "vertical_fov": 36,
+   "view_style": {
+    "kind": "pixel",
+    "width": 64,
+    "height": 64,
+    "lock": "fit"
+   }
+  }
+ ],
+ "ambient": [
+  0.9,
+  0.7,
+  0.75
+ ],
+ "sky": [
+  [
+   0.28,
+   0.42,
+   0.78
+  ],
+  [
+   1.0,
+   0.74,
+   0.6
+  ]
+ ],
+ "atmosphere": {
+  "scattering": 0.35,
+  "clouds": 0.35
+ },
+ "fog": [
+  45,
+  130
+ ],
+ "lighting": {
+  "ambient": [
+   0.58,
+   0.55,
+   0.68
+  ],
+  "sunlight": [
+   1.0,
+   0.8,
+   0.55
+  ],
+  "direction": [
+   0.5,
+   0.72,
+   0.42
+  ],
+  "shadows": {
+   "center": [
+    0,
+    2,
+    -24
+   ],
+   "radius": 32,
+   "resolution": 4096,
+   "strength": 0.7
+  }
+ },
+ "data": {
+  "ground": [
+   [
+    0.0,
+    0.0,
+    0.0,
+    5.0,
+    5.0
+   ],
+   [
+    0.0,
+    0.6,
+    -8.5,
+    1.5,
+    1.5
+   ],
+   [
+    0.0,
+    1.2,
+    -14.5,
+    3.0,
+    3.0
+   ],
+   [
+    0.0,
+    1.2,
+    -20.5,
+    1.0,
+    3.0
+   ],
+   [
+    0.0,
+    1.2,
+    -26.5,
+    3.0,
+    3.0
+   ],
+   [
+    -17.0,
+    2.0,
+    -26.5,
+    3.0,
+    3.0
+   ],
+   [
+    6.8,
+    4.2,
+    -26.5,
+    1.5,
+    1.5
+   ],
+   [
+    11.6,
+    4.9,
+    -27.5,
+    1.5,
+    1.5
+   ],
+   [
+    17.6,
+    5.4,
+    -26.5,
+    3.0,
+    3.0
+   ],
+   [
+    0.0,
+    1.8,
+    -35.2,
+    1.5,
+    4.5
+   ],
+   [
+    0.0,
+    2.4,
+    -46.4,
+    5.0,
+    5.0
+   ]
+  ],
+  "lifts": [
+   {
+    "id": "lift",
+    "from": [
+     -4.7,
+     1.2,
+     -26.5
+    ],
+    "to": [
+     -12.2,
+     2.0,
+     -26.5
+    ],
+    "rate": 0.014
+   }
+  ],
+  "coins": [
+   [
+    0.0,
+    1.6,
+    -8.5
+   ],
+   [
+    -1.5,
+    2.2,
+    -13.0
+   ],
+   [
+    1.5,
+    2.2,
+    -16.0
+   ],
+   [
+    0.0,
+    2.2,
+    -19.0
+   ],
+   [
+    0.0,
+    2.2,
+    -20.5
+   ],
+   [
+    0.0,
+    2.2,
+    -22.0
+   ],
+   [
+    -7.0,
+    3.4,
+    -26.5
+   ],
+   [
+    -10.5,
+    3.6,
+    -26.5
+   ],
+   [
+    -18.5,
+    3.0,
+    -25.0
+   ],
+   [
+    -15.5,
+    3.0,
+    -28.0
+   ],
+   [
+    2.0,
+    3.6,
+    -26.5
+   ],
+   [
+    2.2,
+    5.2,
+    -26.5
+   ],
+   [
+    6.8,
+    5.2,
+    -26.5
+   ],
+   [
+    9.2,
+    6.7,
+    -27.0
+   ],
+   [
+    11.6,
+    5.9,
+    -27.5
+   ],
+   [
+    16.5,
+    6.4,
+    -28.0
+   ],
+   [
+    19.0,
+    6.4,
+    -25.0
+   ],
+   [
+    0.0,
+    2.8,
+    -32.0
+   ],
+   [
+    0.0,
+    2.8,
+    -35.0
+   ],
+   [
+    0.0,
+    2.8,
+    -38.0
+   ],
+   [
+    -3.5,
+    3.4,
+    -44.0
+   ],
+   [
+    3.5,
+    3.4,
+    -44.0
+   ],
+   [
+    -4.0,
+    3.4,
+    -49.0
+   ],
+   [
+    4.0,
+    3.4,
+    -49.0
+   ]
+  ],
+  "lanterns": [
+   [
+    -1.8,
+    1.2,
+    -16.2
+   ],
+   [
+    -18.6,
+    2.0,
+    -26.5
+   ],
+   [
+    18.9,
+    5.4,
+    -26.5
+   ]
+  ],
+  "springs": [
+   [
+    2.1,
+    1.2,
+    -26.5
+   ]
+  ],
+  "beetles": [
+   [
+    0.0,
+    1.2,
+    -14.2,
+    1.6
+   ],
+   [
+    -16.6,
+    2.0,
+    -25.2,
+    1.7
+   ],
+   [
+    0.0,
+    2.4,
+    -42.6,
+    3.0
+   ]
+  ],
+  "goal": [
+   0.0,
+   2.4,
+   -48.4
+  ]
+ },
+ "entities": [
+  {
+   "id": "ground-0",
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "components": {
+    "asset": "isle-large"
+   }
+  },
+  {
+   "id": "ground-1",
+   "position": [
+    0,
+    0.6,
+    -8.5
+   ],
+   "components": {
+    "asset": "isle-small"
+   }
+  },
+  {
+   "id": "ground-2",
+   "position": [
+    0,
+    1.2,
+    -14.5
+   ],
+   "components": {
+    "asset": "isle-medium"
+   }
+  },
+  {
+   "id": "ground-3",
+   "position": [
+    0,
+    1.2,
+    -20.5
+   ],
+   "components": {
+    "asset": "isle-bridge"
+   }
+  },
+  {
+   "id": "ground-4",
+   "position": [
+    0,
+    1.2,
+    -26.5
+   ],
+   "components": {
+    "asset": "isle-ruins"
+   }
+  },
+  {
+   "id": "ground-5",
+   "position": [
+    -17,
+    2,
+    -26.5
+   ],
+   "components": {
+    "asset": "isle-medium"
+   }
+  },
+  {
+   "id": "ground-6",
+   "position": [
+    6.8,
+    4.2,
+    -26.5
+   ],
+   "components": {
+    "asset": "isle-small"
+   }
+  },
+  {
+   "id": "ground-7",
+   "position": [
+    11.6,
+    4.9,
+    -27.5
+   ],
+   "components": {
+    "asset": "isle-small"
+   }
+  },
+  {
+   "id": "ground-8",
+   "position": [
+    17.6,
+    5.4,
+    -26.5
+   ],
+   "components": {
+    "asset": "isle-medium"
+   }
+  },
+  {
+   "id": "ground-9",
+   "position": [
+    0,
+    1.8,
+    -35.2
+   ],
+   "components": {
+    "asset": "isle-long"
+   }
+  },
+  {
+   "id": "ground-10",
+   "position": [
+    0,
+    2.4,
+    -46.4
+   ],
+   "components": {
+    "asset": "isle-large"
+   }
+  },
+  {
+   "id": "hero",
+   "position": [
+    0,
+    0,
+    3
+   ],
+   "movable": true,
+   "components": {
+    "asset": "hero-idle-0",
+    "frames": [
+     "hero-idle-1",
+     "hero-idle-2",
+     "hero-idle-3",
+     "hero-run-0",
+     "hero-run-1",
+     "hero-run-2",
+     "hero-run-3",
+     "hero-run-4",
+     "hero-run-5",
+     "hero-run-6",
+     "hero-run-7",
+     "hero-jump-0",
+     "hero-fall-0",
+     "hero-land-0",
+     "hero-land-1",
+     "hero-cheer-0",
+     "hero-cheer-1",
+     "hero-cheer-2",
+     "hero-cheer-3"
+    ]
+   }
+  },
+  {
+   "id": "shade",
+   "position": [
+    0,
+    0,
+    3
+   ],
+   "movable": true,
+   "components": {
+    "asset": "shade"
+   }
+  },
+  {
+   "id": "lift",
+   "position": [
+    -4.7,
+    1.2,
+    -26.5
+   ],
+   "movable": true,
+   "components": {
+    "asset": "isle-platform"
+   }
+  },
+  {
+   "id": "coin-0",
+   "position": [
+    0,
+    1.6,
+    -8.5
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-1",
+   "position": [
+    -1.5,
+    2.2,
+    -13
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-2",
+   "position": [
+    1.5,
+    2.2,
+    -16
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-3",
+   "position": [
+    0,
+    2.2,
+    -19
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-4",
+   "position": [
+    0,
+    2.2,
+    -20.5
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-5",
+   "position": [
+    0,
+    2.2,
+    -22
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-6",
+   "position": [
+    -7,
+    3.4,
+    -26.5
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-7",
+   "position": [
+    -10.5,
+    3.6,
+    -26.5
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-8",
+   "position": [
+    -18.5,
+    3,
+    -25
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-9",
+   "position": [
+    -15.5,
+    3,
+    -28
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-10",
+   "position": [
+    2,
+    3.6,
+    -26.5
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-11",
+   "position": [
+    2.2,
+    5.2,
+    -26.5
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-12",
+   "position": [
+    6.8,
+    5.2,
+    -26.5
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-13",
+   "position": [
+    9.2,
+    6.7,
+    -27
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-14",
+   "position": [
+    11.6,
+    5.9,
+    -27.5
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-15",
+   "position": [
+    16.5,
+    6.4,
+    -28
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-16",
+   "position": [
+    19,
+    6.4,
+    -25
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-17",
+   "position": [
+    0,
+    2.8,
+    -32
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-18",
+   "position": [
+    0,
+    2.8,
+    -35
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-19",
+   "position": [
+    0,
+    2.8,
+    -38
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-20",
+   "position": [
+    -3.5,
+    3.4,
+    -44
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-21",
+   "position": [
+    3.5,
+    3.4,
+    -44
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-22",
+   "position": [
+    -4,
+    3.4,
+    -49
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "coin-23",
+   "position": [
+    4,
+    3.4,
+    -49
+   ],
+   "movable": true,
+   "components": {
+    "asset": "coin"
+   }
+  },
+  {
+   "id": "unlit-0",
+   "position": [
+    -1.8,
+    1.2,
+    -16.2
+   ],
+   "movable": true,
+   "components": {
+    "asset": "lantern-off"
+   }
+  },
+  {
+   "id": "lit-0",
+   "position": [
+    -1.8,
+    1.2,
+    -16.2
+   ],
+   "movable": true,
+   "components": {
+    "asset": "lantern-on"
+   }
+  },
+  {
+   "id": "unlit-1",
+   "position": [
+    -18.6,
+    2,
+    -26.5
+   ],
+   "movable": true,
+   "components": {
+    "asset": "lantern-off"
+   }
+  },
+  {
+   "id": "lit-1",
+   "position": [
+    -18.6,
+    2,
+    -26.5
+   ],
+   "movable": true,
+   "components": {
+    "asset": "lantern-on"
+   }
+  },
+  {
+   "id": "unlit-2",
+   "position": [
+    18.9,
+    5.4,
+    -26.5
+   ],
+   "movable": true,
+   "components": {
+    "asset": "lantern-off"
+   }
+  },
+  {
+   "id": "lit-2",
+   "position": [
+    18.9,
+    5.4,
+    -26.5
+   ],
+   "movable": true,
+   "components": {
+    "asset": "lantern-on"
+   }
+  },
+  {
+   "id": "beetle-0",
+   "position": [
+    0,
+    1.2,
+    -14.2
+   ],
+   "movable": true,
+   "components": {
+    "asset": "beetle-0",
+    "frames": [
+     "beetle-1",
+     "beetle-2",
+     "beetle-3",
+     "beetle-4",
+     "beetle-5",
+     "beetle-6",
+     "beetle-7"
+    ]
+   }
+  },
+  {
+   "id": "beetle-1",
+   "position": [
+    -16.6,
+    2,
+    -25.2
+   ],
+   "movable": true,
+   "components": {
+    "asset": "beetle-0",
+    "frames": [
+     "beetle-1",
+     "beetle-2",
+     "beetle-3",
+     "beetle-4",
+     "beetle-5",
+     "beetle-6",
+     "beetle-7"
+    ]
+   }
+  },
+  {
+   "id": "beetle-2",
+   "position": [
+    0,
+    2.4,
+    -42.6
+   ],
+   "movable": true,
+   "components": {
+    "asset": "beetle-0",
+    "frames": [
+     "beetle-1",
+     "beetle-2",
+     "beetle-3",
+     "beetle-4",
+     "beetle-5",
+     "beetle-6",
+     "beetle-7"
+    ]
+   }
+  },
+  {
+   "id": "spring",
+   "position": [
+    2.1,
+    1.2,
+    -26.5
+   ],
+   "components": {
+    "asset": "spring"
+   }
+  },
+  {
+   "id": "tower",
+   "position": [
+    0,
+    2.4,
+    -48.4
+   ],
+   "movable": true,
+   "components": {
+    "asset": "lighthouse"
+   }
+  },
+  {
+   "id": "beacon",
+   "position": [
+    0,
+    2.4,
+    -48.4
+   ],
+   "movable": true,
+   "components": {
+    "asset": "lighthouse-lit"
+   }
+  },
+  {
+   "id": "decor-0",
+   "position": [
+    -3.4,
+    0,
+    -2.6
+   ],
+   "components": {
+    "asset": "isle-tree"
+   }
+  },
+  {
+   "id": "decor-1",
+   "position": [
+    3.3,
+    0,
+    -3
+   ],
+   "components": {
+    "asset": "isle-palm"
+   }
+  },
+  {
+   "id": "decor-2",
+   "position": [
+    -3.8,
+    0,
+    1.4
+   ],
+   "components": {
+    "asset": "isle-bush"
+   }
+  },
+  {
+   "id": "decor-3",
+   "position": [
+    2.7,
+    0,
+    1.8
+   ],
+   "components": {
+    "asset": "isle-flowers"
+   }
+  },
+  {
+   "id": "decor-4",
+   "position": [
+    3.9,
+    0,
+    3.2
+   ],
+   "components": {
+    "asset": "isle-rock"
+   }
+  },
+  {
+   "id": "decor-5",
+   "position": [
+    -1.6,
+    0,
+    4.5
+   ],
+   "components": {
+    "asset": "isle-fence"
+   }
+  },
+  {
+   "id": "decor-6",
+   "position": [
+    0,
+    0,
+    4.5
+   ],
+   "components": {
+    "asset": "isle-fence"
+   }
+  },
+  {
+   "id": "decor-7",
+   "position": [
+    1.6,
+    0,
+    4.5
+   ],
+   "components": {
+    "asset": "isle-fence"
+   }
+  },
+  {
+   "id": "decor-8",
+   "position": [
+    -2.4,
+    0,
+    -0.6
+   ],
+   "components": {
+    "asset": "isle-flowers"
+   }
+  },
+  {
+   "id": "decor-9",
+   "position": [
+    2.2,
+    1.2,
+    -12.6
+   ],
+   "components": {
+    "asset": "isle-bush"
+   }
+  },
+  {
+   "id": "decor-10",
+   "position": [
+    2,
+    1.2,
+    -16.6
+   ],
+   "components": {
+    "asset": "isle-flowers"
+   }
+  },
+  {
+   "id": "decor-11",
+   "position": [
+    -19.2,
+    2,
+    -28.6
+   ],
+   "components": {
+    "asset": "isle-palm"
+   }
+  },
+  {
+   "id": "decor-12",
+   "position": [
+    -15,
+    2,
+    -24.4
+   ],
+   "components": {
+    "asset": "isle-bush"
+   }
+  },
+  {
+   "id": "decor-13",
+   "position": [
+    19.4,
+    5.4,
+    -28.6
+   ],
+   "components": {
+    "asset": "isle-tree"
+   }
+  },
+  {
+   "id": "decor-14",
+   "position": [
+    16.2,
+    5.4,
+    -24.8
+   ],
+   "components": {
+    "asset": "isle-flowers"
+   }
+  },
+  {
+   "id": "decor-15",
+   "position": [
+    -3.8,
+    2.4,
+    -48.6
+   ],
+   "components": {
+    "asset": "isle-tree"
+   }
+  },
+  {
+   "id": "decor-16",
+   "position": [
+    3.9,
+    2.4,
+    -47
+   ],
+   "components": {
+    "asset": "isle-palm"
+   }
+  },
+  {
+   "id": "decor-17",
+   "position": [
+    -3.9,
+    2.4,
+    -43
+   ],
+   "components": {
+    "asset": "isle-bush"
+   }
+  },
+  {
+   "id": "decor-18",
+   "position": [
+    3,
+    2.4,
+    -43.2
+   ],
+   "components": {
+    "asset": "isle-flowers"
+   }
+  },
+  {
+   "id": "decor-19",
+   "position": [
+    -4.1,
+    2.4,
+    -45.4
+   ],
+   "components": {
+    "asset": "isle-rock"
+   }
+  },
+  {
+   "id": "far-0",
+   "position": [
+    -34,
+    -2,
+    -52
+   ],
+   "components": {
+    "asset": "isle-far"
+   }
+  },
+  {
+   "id": "far-1",
+   "position": [
+    38,
+    3,
+    -60
+   ],
+   "components": {
+    "asset": "isle-far"
+   }
+  },
+  {
+   "id": "far-2",
+   "position": [
+    6,
+    -4,
+    -86
+   ],
+   "components": {
+    "asset": "isle-far"
+   }
+  },
+  {
+   "id": "clouds-0-120",
+   "position": [
+    -60,
+    -11,
+    15
+   ],
+   "components": {
+    "asset": "isle-clouds"
+   }
+  },
+  {
+   "id": "clouds-0-60",
+   "position": [
+    -60,
+    -11,
+    -45
+   ],
+   "components": {
+    "asset": "isle-clouds"
+   }
+  },
+  {
+   "id": "clouds-0-0",
+   "position": [
+    -60,
+    -11,
+    -105
+   ],
+   "components": {
+    "asset": "isle-clouds"
+   }
+  },
+  {
+   "id": "clouds-60-120",
+   "position": [
+    0,
+    -11,
+    15
+   ],
+   "components": {
+    "asset": "isle-clouds"
+   }
+  },
+  {
+   "id": "clouds-60-60",
+   "position": [
+    0,
+    -11,
+    -45
+   ],
+   "components": {
+    "asset": "isle-clouds"
+   }
+  },
+  {
+   "id": "clouds-60-0",
+   "position": [
+    0,
+    -11,
+    -105
+   ],
+   "components": {
+    "asset": "isle-clouds"
+   }
+  },
+  {
+   "id": "clouds-120-120",
+   "position": [
+    60,
+    -11,
+    15
+   ],
+   "components": {
+    "asset": "isle-clouds"
+   }
+  },
+  {
+   "id": "clouds-120-60",
+   "position": [
+    60,
+    -11,
+    -45
+   ],
+   "components": {
+    "asset": "isle-clouds"
+   }
+  },
+  {
+   "id": "clouds-120-0",
+   "position": [
+    60,
+    -11,
+    -105
+   ],
+   "components": {
+    "asset": "isle-clouds"
+   }
+  }
+ ]
+}
