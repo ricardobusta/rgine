@@ -220,6 +220,69 @@ impl Engine {
         Ok(())
     }
 
+    /// Rgine addition: read `a.b[c].d` from nested arrays and maps by shared reference.
+    ///
+    /// The general code takes every step by mutable reference, which copies containers that
+    /// another value shares. This covers successful reads only. Everything else, including
+    /// every error, returns `None` before any side effect and takes the general path.
+    ///
+    /// The second value is the number of steps, which are operations to count.
+    #[cfg(not(feature = "debugging"))]
+    fn read_chain<'e>(
+        target: &Dynamic,
+        mut parent: &'e Expr,
+        mut rhs: &'e Expr,
+        idx_values: &[Dynamic],
+    ) -> Option<(Dynamic, usize)> {
+        use crate::types::dynamic::Union;
+
+        let mut value = target;
+        let mut steps = 0;
+        #[allow(unused_mut)]
+        let mut indexes = idx_values.iter().rev();
+
+        loop {
+            // The step after this one, if any.
+            let next = match rhs {
+                Expr::Dot(x, ..) | Expr::Index(x, ..)
+                    if !matches!(parent, Expr::Index(..))
+                        || !parent.options().intersects(ASTFlags::BREAK) =>
+                {
+                    Some(&**x)
+                }
+                _ => None,
+            };
+
+            value = match ChainType::from(parent) {
+                #[cfg(not(feature = "no_object"))]
+                ChainType::Dotting => match (next.map_or(rhs, |x| &x.lhs), &value.0) {
+                    (Expr::Property(p, ..), Union::Map(map, ..)) => map.get(p.2.as_str())?,
+                    _ => return None,
+                },
+                #[cfg(not(feature = "no_index"))]
+                ChainType::Indexing => match (&value.0, &indexes.next()?.0) {
+                    (Union::Array(array, ..), &Union::Int(index, ..)) => {
+                        &array[super::calc_index(array.len(), index, true)?]
+                    }
+                    #[cfg(not(feature = "no_object"))]
+                    (Union::Map(map, ..), Union::Str(key, ..)) => map.get(key.as_str())?,
+                    _ => return None,
+                },
+            };
+            steps += 1;
+
+            #[cfg(not(feature = "no_closure"))]
+            if value.is_shared() {
+                return None;
+            }
+
+            match next {
+                Some(x) => (parent, rhs) = (rhs, &x.rhs),
+                None => return Some((value.clone(), steps)),
+            }
+        }
+    }
+
     /// Chain-evaluate a dot/index chain.
     fn eval_dot_index_chain_raw(
         &self,
@@ -245,6 +308,18 @@ impl Engine {
                 }
                 $var.as_deref_mut().unwrap()
             }};
+        }
+
+        #[cfg(not(feature = "debugging"))]
+        if new_val.is_none() {
+            if let Some((value, steps)) =
+                Self::read_chain(target.as_ref(), parent, rhs, idx_values)
+            {
+                for _ in 0..steps {
+                    self.track_operation(global, crate::Position::NONE)?;
+                }
+                return Ok((value, false));
+            }
         }
 
         let is_ref_mut = target.is_ref();

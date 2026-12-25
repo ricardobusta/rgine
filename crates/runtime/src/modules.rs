@@ -470,7 +470,7 @@ mod linked {
                 let mut input = input.clone();
                 input.random = RandomV1::new(seed(frame, id, kind));
                 if allowed("scene-state") {
-                    input.scene_state = Some(frame.state.clone());
+                    input.scene_state = Some(Value::clone(&frame.state));
                 }
                 if allowed("poses") {
                     input.poses = Some(poses(scene, frame));

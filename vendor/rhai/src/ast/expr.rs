@@ -467,10 +467,10 @@ impl Expr {
             Union::Float(f, ..) => Self::FloatConstant(f, pos),
 
             #[cfg(not(feature = "no_index"))]
-            Union::Array(a, ..) => Self::DynamicConstant(Box::new((*a).into()), pos),
+            Union::Array(a, ..) => Self::DynamicConstant(Box::new(a.into_inner().into()), pos),
 
             #[cfg(not(feature = "no_object"))]
-            Union::Map(m, ..) => Self::DynamicConstant(Box::new((*m).into()), pos),
+            Union::Map(m, ..) => Self::DynamicConstant(Box::new(m.into_inner().into()), pos),
 
             Union::FnPtr(f, ..) if !f.is_curried() => Self::FnCall(
                 FnCallExpr {

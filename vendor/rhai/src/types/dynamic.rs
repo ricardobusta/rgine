@@ -78,13 +78,13 @@ pub enum Union {
     Decimal(Box<rust_decimal::Decimal>, Tag, AccessMode),
     /// An array value.
     #[cfg(not(feature = "no_index"))]
-    Array(Box<Array>, Tag, AccessMode),
+    Array(super::cow::Cow<Array>, Tag, AccessMode),
     /// An blob (byte array).
     #[cfg(not(feature = "no_index"))]
     Blob(Box<Blob>, Tag, AccessMode),
     /// An object map value.
     #[cfg(not(feature = "no_object"))]
-    Map(Box<Map>, Tag, AccessMode),
+    Map(super::cow::Cow<Map>, Tag, AccessMode),
     /// A function pointer.
     FnPtr(Box<FnPtr>, Tag, AccessMode),
     /// A timestamp value.
@@ -1123,6 +1123,9 @@ impl Dynamic {
             #[cfg(not(feature = "no_index"))]
             Union::Array(ref mut a, _, ref mut access) => {
                 *access = typ;
+                if matches!(typ, ReadWrite) && a.summary().plain {
+                    return self;
+                }
                 for v in a.as_mut() {
                     v.set_access_mode(typ);
                 }
@@ -1132,6 +1135,9 @@ impl Dynamic {
             #[cfg(not(feature = "no_object"))]
             Union::Map(ref mut m, _, ref mut access) => {
                 *access = typ;
+                if matches!(typ, ReadWrite) && m.summary().plain {
+                    return self;
+                }
                 for v in m.values_mut() {
                     v.set_access_mode(typ);
                 }
@@ -1570,7 +1576,7 @@ impl Dynamic {
         #[cfg(not(feature = "no_index"))]
         if TypeId::of::<T>() == TypeId::of::<Array>() {
             return match self.0 {
-                Union::Array(a, ..) => Ok(reify! { *a => !!! T }),
+                Union::Array(a, ..) => Ok(reify! { a.into_inner() => !!! T }),
                 _ => Err(self),
             };
         }
@@ -1584,7 +1590,7 @@ impl Dynamic {
         #[cfg(not(feature = "no_object"))]
         if TypeId::of::<T>() == TypeId::of::<Map>() {
             return match self.0 {
-                Union::Map(m, ..) => Ok(reify! { *m => !!! T }),
+                Union::Map(m, ..) => Ok(reify! { m.into_inner() => !!! T }),
                 _ => Err(self),
             };
         }
@@ -1780,9 +1786,13 @@ impl Dynamic {
         #[cfg(not(feature = "no_closure"))]
         match self.0 {
             #[cfg(not(feature = "no_index"))]
-            Union::Array(ref arr, ..) => return arr.iter().any(Self::is_locked),
+            Union::Array(ref arr, ..) => {
+                return !arr.summary().plain && arr.iter().any(Self::is_locked)
+            },
             #[cfg(not(feature = "no_object"))]
-            Union::Map(ref map, ..) => return map.values().any(Self::is_locked),
+            Union::Map(ref map, ..) => {
+                return !map.summary().plain && map.values().any(Self::is_locked)
+            },
             Union::FnPtr(ref f, ..) => return f.curry().iter().any(Self::is_locked),
             Union::Shared(ref _cell, ..) => {
                 #[cfg(not(feature = "sync"))]
@@ -2774,7 +2784,7 @@ impl Dynamic {
     #[inline(always)]
     pub fn into_array(self) -> Result<Array, &'static str> {
         match self.0 {
-            Union::Array(a, ..) => Ok(*a),
+            Union::Array(a, ..) => Ok(a.into_inner()),
             #[cfg(not(feature = "no_closure"))]
             Union::Shared(ref cell, ..) => crate::func::locked_read(cell)
                 .and_then(|guard| match guard.0 {
@@ -2806,6 +2816,7 @@ impl Dynamic {
     pub fn into_typed_array<T: Variant + Clone>(self) -> Result<Vec<T>, &'static str> {
         match self.0 {
             Union::Array(a, ..) => a
+                .into_inner()
                 .into_iter()
                 .map(|v| {
                     #[cfg(not(feature = "no_closure"))]
@@ -2961,7 +2972,7 @@ impl<T: Variant + Clone> From<Vec<T>> for Dynamic {
     #[inline]
     fn from(value: Vec<T>) -> Self {
         Self(Union::Array(
-            Box::new(value.into_iter().map(Self::from).collect()),
+            super::cow::Cow::new(value.into_iter().map(Self::from).collect()),
             DEFAULT_TAG_VALUE,
             ReadWrite,
         ))
@@ -2972,7 +2983,7 @@ impl<T: Variant + Clone> From<&[T]> for Dynamic {
     #[inline]
     fn from(value: &[T]) -> Self {
         Self(Union::Array(
-            Box::new(value.iter().cloned().map(Self::from).collect()),
+            super::cow::Cow::new(value.iter().cloned().map(Self::from).collect()),
             DEFAULT_TAG_VALUE,
             ReadWrite,
         ))
@@ -2983,7 +2994,7 @@ impl<T: Variant + Clone> std::iter::FromIterator<T> for Dynamic {
     #[inline]
     fn from_iter<X: IntoIterator<Item = T>>(iter: X) -> Self {
         Self(Union::Array(
-            Box::new(iter.into_iter().map(Self::from).collect()),
+            super::cow::Cow::new(iter.into_iter().map(Self::from).collect()),
             DEFAULT_TAG_VALUE,
             ReadWrite,
         ))
@@ -2997,7 +3008,7 @@ impl<K: Into<crate::Identifier>, T: Variant + Clone> From<std::collections::Hash
     #[inline]
     fn from(value: std::collections::HashMap<K, T>) -> Self {
         Self(Union::Map(
-            Box::new(
+            super::cow::Cow::new(
                 value
                     .into_iter()
                     .map(|(k, v)| (k.into(), Self::from(v)))
@@ -3014,7 +3025,7 @@ impl<K: Into<crate::Identifier>> From<std::collections::HashSet<K>> for Dynamic 
     #[inline]
     fn from(value: std::collections::HashSet<K>) -> Self {
         Self(Union::Map(
-            Box::new(value.into_iter().map(|k| (k.into(), Self::UNIT)).collect()),
+            super::cow::Cow::new(value.into_iter().map(|k| (k.into(), Self::UNIT)).collect()),
             DEFAULT_TAG_VALUE,
             ReadWrite,
         ))
@@ -3027,7 +3038,7 @@ impl<K: Into<crate::Identifier>, T: Variant + Clone> From<std::collections::BTre
     #[inline]
     fn from(value: std::collections::BTreeMap<K, T>) -> Self {
         Self(Union::Map(
-            Box::new(
+            super::cow::Cow::new(
                 value
                     .into_iter()
                     .map(|(k, v)| (k.into(), Self::from(v)))
@@ -3043,7 +3054,7 @@ impl<K: Into<crate::Identifier>> From<std::collections::BTreeSet<K>> for Dynamic
     #[inline]
     fn from(value: std::collections::BTreeSet<K>) -> Self {
         Self(Union::Map(
-            Box::new(value.into_iter().map(|k| (k.into(), Self::UNIT)).collect()),
+            super::cow::Cow::new(value.into_iter().map(|k| (k.into(), Self::UNIT)).collect()),
             DEFAULT_TAG_VALUE,
             ReadWrite,
         ))

@@ -376,7 +376,7 @@ Saves from `update` contain the match, and suspending stays an input to it. A po
 
 ### Script limits
 
-The current script host allows 60,000 operations, 32 call levels, strings of 65,536 bytes, arrays of 4,096 items, maps of 2,048 entries and 256 KiB of serialized state per call.
+The current script host allows 60,000 operations, 32 call levels, strings of 65,536 bytes, arrays of 4,096 items, maps of 2,048 entries and 256 KiB of serialized state per call. Copying an array or map, passing it to a function and returning it cost the same at any size. The first change of a copy copies one level of it.
 
 A closure can capture variables while the call runs, for example `list.filter(|item| item.level >= level)`. A closure stored in a variable that it captures would keep that memory forever. The engine frees it after the call, rejects the update and names the variable and line. Pass such a value to the closure as an argument.
 

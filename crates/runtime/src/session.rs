@@ -4,7 +4,7 @@ use crate::{
     controls::{Controls, Values, validate_sources},
     math::sin_cos,
     modules::Modules,
-    script::{Changes, LOCAL_EVENT, LOCAL_INPUT},
+    script::{Changes, LOCAL_EVENT, LOCAL_INPUT, ScriptState, json_fits},
     spatial_audio::SpatialAudio,
 };
 use anyhow::{Context, Result, ensure};
@@ -180,10 +180,10 @@ pub struct Snapshot {
     pub yaw: f32,
     pub pitch: f32,
     pub target: Option<String>,
-    pub state: Value,
+    pub state: ScriptState,
     /// State of the scene's `view` function. It belongs to this screen.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub view_state: Option<Value>,
+    pub view_state: Option<ScriptState>,
     /// Committed state of each native module that has run.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub modules: BTreeMap<String, Value>,
@@ -385,7 +385,7 @@ impl Session {
             yaw: scene.yaw,
             pitch: 0.,
             target: None,
-            state: json!({}),
+            state: json!({}).into(),
             view_state: None,
             modules: BTreeMap::new(),
             module_digest: None,
@@ -1405,7 +1405,7 @@ fn validate_checkpoint(manifest: &Manifest, payload: &Value) -> Result<()> {
 
 pub(crate) fn validate_checkpoint_size(payload: &Value) -> Result<()> {
     ensure!(
-        payload.is_object() && serde_json::to_vec(payload)?.len() <= 262144,
+        payload.is_object() && json_fits(payload, 256 * 1024),
         "checkpoint must be an object up to 256 KiB"
     );
     Ok(())
@@ -1484,7 +1484,7 @@ fn dispatch(
                 let mut event = event;
                 event["locale"] = json!(frame.locale);
                 event["local_player"] = json!(frame.local_player);
-                let empty = json!({});
+                let empty = json!({}).into();
                 let view = frame.view_state.as_ref().unwrap_or(&empty);
                 script.view(&mut changes, view, &event)?;
             }
@@ -1748,7 +1748,7 @@ impl Snapshot {
 
     pub fn hud_values(&self) -> HudValues<'_> {
         HudValues {
-            view: self.view_state.as_ref(),
+            view: self.view_state.as_deref(),
             state: &self.state,
             session: None,
         }

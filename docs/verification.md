@@ -1147,6 +1147,31 @@ On 2026-12-16 the [app-server probe](../tools/test-codex-host.py) built an indep
 
 These are CPU update times on one host. They do not replace a frame profile on a physical phone.
 
+### Script state cost
+
+Measured on 2026-12-25 with `rgine profile` on 4 virtual x86-64 CPUs under Linux,
+release build, 120 warmup ticks and 300 samples, the better of two runs. The time
+is one whole simulation tick.
+
+| Gallery scenario | Median before | Median after | p95 before | p95 after |
+| --- | --- | --- | --- | --- |
+| `growth` | 775 us | 342 us | 818 us | 371 us |
+| `fair` | 770 us | 367 us | 859 us | 416 us |
+| `fallen` | 964 us | 550 us | 1030 us | 617 us |
+| `escape` | 947 us | 560 us | 1038 us | 627 us |
+| `finish` | 451 us | 258 us | 482 us | 284 us |
+| `quest` | 832 us | 614 us | 908 us | 676 us |
+| `grove` | 644 us | 502 us | 706 us | 547 us |
+
+Most of the time went into copies inside the interpreter, not into the conversion
+between ticks. Arrays and maps now [share their content](../vendor/rhai/PATCHES.md)
+until a copy changes, and the state that a script returns goes back to it in the
+next tick without a conversion. Snapshots, saves and the HUD still read JSON, so
+the conversion of the result remains, as does the one of the event.
+
+All 31 gallery scenarios gave the same report before and after. So did 150,000
+random scripts in both interpreters, including errors and operation counts.
+
 ### Interpreting native GPU timings
 
 `gpuTimingScope: render_passes` spans the first render pass through the end of the main pass. Older geometry-only profiles use a different scope. Timestamp readback waits for GPU completion after each batch of up to 2,048 frames. The wait contributes to elapsed wall time and is excluded from CPU submission samples. Coverage is the fraction of measured frames with a positive interval. The profiler counts submitted triangles including reflected meshes, water and sprites. Render targets are excluded from GPU asset bytes.

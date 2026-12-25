@@ -145,7 +145,7 @@ impl Screen {
         if self.lost {
             return Err(Defect::new(Defect::GRAPHICS, "the device is gone").into());
         }
-        system.state = game.map(|game| game.frame.state.clone());
+        system.state = game.map(|game| serde_json::Value::clone(&game.frame.state));
         let nodes = hud.map_or(&[][..], |hud| &hud.nodes);
         system.texts = nodes.iter().filter_map(|node| node.text.clone()).collect();
         Ok(())
