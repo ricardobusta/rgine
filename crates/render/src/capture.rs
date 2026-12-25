@@ -64,7 +64,7 @@ pub fn capture(game: &Session) -> Result<Capture> {
             .with_fonts(fonts)
             .layout_localized(
                 surface,
-                1.,
+                game.project.manifest.hud_scale(surface, 1.),
                 game.hud_values(),
                 game.project.manifest.localization.as_ref(),
                 Some(&game.frame.locale),

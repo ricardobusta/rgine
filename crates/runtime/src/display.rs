@@ -290,3 +290,109 @@ impl PixelGrid {
         }
     }
 }
+
+/// Enlarges the HUD with the screen. Without it, one authored pixel of a HUD is
+/// one logical pixel of the display on every screen.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UiScale {
+    /// The screen that the HUD was designed for, in logical pixels. The HUD has
+    /// its authored size there.
+    pub width: u32,
+    pub height: u32,
+    pub lock: UiLock,
+    /// The scale never goes below this. Defaults to 0.25.
+    #[serde(default = "smallest_ui")]
+    pub min: f32,
+    /// The scale never goes above this. Defaults to 4.
+    #[serde(default = "largest_ui")]
+    pub max: f32,
+}
+
+/// What the HUD's scale follows.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum UiLock {
+    Width,
+    Height,
+    /// The smaller of both ratios, so the whole design fits.
+    Fit,
+    /// The shorter side of each, so turning a phone keeps the scale.
+    Short,
+}
+
+const UI_SCALES: std::ops::RangeInclusive<f32> = 0.25..=4.;
+
+fn smallest_ui() -> f32 {
+    *UI_SCALES.start()
+}
+
+fn largest_ui() -> f32 {
+    *UI_SCALES.end()
+}
+
+impl UiScale {
+    pub(crate) fn validate(self) -> Result<()> {
+        ensure!(
+            self.width > 0 && self.height > 0,
+            "game.toml: ui_scale width and height must be positive"
+        );
+        ensure!(
+            UI_SCALES.contains(&self.min) && UI_SCALES.contains(&self.max) && self.min <= self.max,
+            "game.toml: ui_scale min and max must be in [0.25,4], with min up to max"
+        );
+        Ok(())
+    }
+
+    /// The scale on a screen of this size in logical pixels.
+    pub fn factor(self, width: f32, height: f32) -> f32 {
+        let (base_width, base_height) = (self.width as f32, self.height as f32);
+        let (x, y) = (width / base_width, height / base_height);
+        let ratio = match self.lock {
+            UiLock::Width => x,
+            UiLock::Height => y,
+            UiLock::Fit => x.min(y),
+            UiLock::Short => width.min(height) / base_width.min(base_height),
+        };
+        ratio.clamp(self.min, self.max)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{UiLock, UiScale};
+
+    fn scale(lock: UiLock, width: f32, height: f32) -> f32 {
+        let design = UiScale {
+            width: 400,
+            height: 800,
+            lock,
+            min: 0.5,
+            max: 2.,
+        };
+        design.validate().unwrap();
+        design.factor(width, height)
+    }
+
+    #[test]
+    fn ui_scale_follows_the_locked_sides_within_its_limits() {
+        assert_eq!(scale(UiLock::Width, 600., 800.), 1.5);
+        assert_eq!(scale(UiLock::Height, 600., 1000.), 1.25);
+        assert_eq!(scale(UiLock::Fit, 600., 1000.), 1.25);
+        assert_eq!(scale(UiLock::Short, 500., 900.), 1.25);
+        assert_eq!(scale(UiLock::Short, 900., 500.), 1.25);
+        assert_eq!(scale(UiLock::Fit, 100., 100.), 0.5);
+        assert_eq!(scale(UiLock::Fit, 4000., 8000.), 2.);
+    }
+
+    #[test]
+    fn ui_scale_rejects_unusable_settings() {
+        let read = |limits: &str| {
+            let source = format!("{{\"width\":400,\"height\":800,\"lock\":\"fit\"{limits}}}");
+            serde_json::from_str::<UiScale>(&source).unwrap().validate()
+        };
+        assert!(read("").is_ok());
+        assert!(read(",\"min\":2,\"max\":1").is_err());
+        assert!(read(",\"max\":9").is_err());
+    }
+}

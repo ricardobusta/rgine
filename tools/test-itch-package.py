@@ -16,6 +16,7 @@ REQUIRED = {
     "stream.js",
     "decode.js",
     "controls.js",
+    "ui-scale.js",
     "saves.js",
     "rgine_render.js",
     "rgine_render_bg.wasm",

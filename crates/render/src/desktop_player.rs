@@ -487,6 +487,10 @@ impl Player {
                 .map(|hud| surface.hud_pixel_samples(game, hud))
                 .transpose()?
                 .unwrap_or_default();
+            let hud_scale = game
+                .project
+                .manifest
+                .hud_scale(display.viewport, display.hud_scale);
             let mut hud_layout = BTreeMap::new();
             let mut hud_actions = BTreeMap::new();
             if let Some(placed) = placed {
@@ -501,7 +505,7 @@ impl Player {
                 "{}",
                 json!({"revision":self.package.revision,"backend":surface.backend,"adapter":surface.adapter,"renderingTier":surface.tier(),
                 "presentedFrames":self.presented,"mouseCaptured":self.captured,"scene":game.frame.scene,"tick":game.frame.tick,
-                "viewport":game.frame.viewport,"state":game.frame.state,"hudScale":surface.hud_scale_factor(),"hudLayout":hud_layout,"hudActions":hud_actions,
+                "viewport":game.frame.viewport,"state":game.frame.state,"hudScale":hud_scale,"hudLayout":hud_layout,"hudActions":hud_actions,
                 "hudPixels":hud_pixels})
             );
             if cfg!(target_os = "ios") {

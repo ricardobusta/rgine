@@ -1130,6 +1130,30 @@ A `data-bind` value can also be a list of `#{text, color}` parts for coloured te
 
 A HUD is one file. Validation, planned edits, live preview and exports reject `<link>`, `<img>`, `@import` and any `url()` other than a `data:` address, in the HUD of every scene. They also reject a `data-image` that does not name a PNG asset listed by its scene. A `data-capture` button captures the mouse on the canvas path too.
 
+#### UI scale
+
+HUD lengths are logical pixels, so a denser screen of the same size shows the HUD at the same size and sharper. A screen with more logical pixels, such as a tablet or a phone with a small display zoom, leaves the HUD smaller in proportion. To enlarge it with the screen, name the screen that the HUDs were designed for in `game.toml`:
+
+```toml
+[ui_scale]
+width = 390
+height = 844
+lock = "short"
+min = 1
+max = 2
+```
+
+| Lock | The scale follows |
+| --- | --- |
+| `width` | The width |
+| `height` | The height |
+| `fit` | The smaller of both ratios, so the whole design fits |
+| `short` | The shorter side of the screen against the shorter side of the design. Turning a phone keeps the scale. |
+
+`width` and `height` are logical pixels, not the pixels of the panel. `min` and `max` limit the scale within 0.25 and 4, which are their defaults. With `min = 1` a HUD never gets smaller than its authored size. Without `[ui_scale]` the scale is 1.
+
+The scale applies to every HUD of the project on the web, on native players and in captures, for both canvas and document layout. The HUD is laid out as if the screen had fewer logical pixels: `px`, `em` and `rem` lengths, virtual controls and the reach of a floating stick grow, and media queries for width and height compare the smaller screen. Percentages, `vw`, `vh` and safe areas still measure the real screen. A node with `data-reference` keeps its own scale. The engine's controls menu and error window, the world, pixel grids and `event.viewport` do not change. The web player enlarges the page's HUD in [ui-scale.js](../web/ui-scale.js). Edits to the setting apply in live preview.
+
 #### Native document layout
 
 A HUD outside the canvas subset is laid out as a document on native players and in captures, so menus built with flex, grid and normal flow look as they do in a browser. [ui_css.rs](../crates/host/src/ui_css.rs) reads the styles, [ui_flow.rs](../crates/host/src/ui_flow.rs) places the boxes with Taffy and breaks lines, and the [render pass](../crates/render/src/ui_flow.rs) draws them. The web player does not contain this code. All sample HUDs use only supported CSS, and a unit test keeps it so.

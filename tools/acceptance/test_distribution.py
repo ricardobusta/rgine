@@ -493,6 +493,35 @@ version_label = true
         subprocess.run(["node", "tools/test-safe-area.mjs", output, "--pixel"], cwd=ROOT,
                        check=True, timeout=90)
 
+    def test_m1_4_ui_scale(self):
+        setting = '\n[ui_scale]\nwidth = 400\nheight = 800\nlock = "short"\n'
+        manifest = self.manifest + '\n[assets.ui-stage]\npath = "hud.html"\n'
+        self.scene["required"] = ["ui-stage"]
+        self.script = """fn update(state, event) {
+    let x = event.input.movement[0];
+    #{state:#{strength: if x > 0.45 && x < 0.55 { "half" } else { "other" }}}
+}"""
+        # The second HUD fits the engine canvas and the first needs the page.
+        page = ('<style>/* 50vw */.card,.wide,.phone{position:absolute}'
+                '.card{left:20px;top:10px;width:100px;height:50px;display:flex}'
+                '.wide{left:0;top:100px;width:50vw;height:10vh}'
+                '.phone{display:none;left:0;top:200px;width:10px;height:10px}'
+                '@media(max-width:450px){.phone{display:block}}</style>'
+                '<div data-stick="move" data-floating data-deadzone="0"></div>'
+                '<div class="card"></div><div class="wide"></div><div class="phone"></div>'
+                '<div class="inline" style="position:absolute;top:300px;left:0;width:25vw;height:20px"></div>'
+                '<section data-safe-area></section><output data-bind="strength"></output>')
+        canvas = ('<div style="position:absolute;inset:0;background:#0000ff"></div>'
+                  '<div style="position:absolute;left:20px;top:10px;width:100px;height:50px;background:#ff0000"></div>')
+        for name, hud, text in [("page", page, setting), ("plain", page, ""), ("canvas", canvas, setting)]:
+            self.manifest = manifest + text
+            self.write()
+            (self.root / "hud.html").write_text(hud, encoding="utf8")
+            output = self.root / f".rgine/builds/ui-scale-{name}"
+            self.invoke("export", "--development", "--output", output)
+            subprocess.run(["node", "tools/test-ui-scale.mjs", output, name], cwd=ROOT,
+                           check=True, timeout=90)
+
     def test_m1_4_canvas_hud(self):
         self.manifest = self.manifest.replace(
             'stage = "stage.json"', 'stage = "stage.json"\ndone = "done.json"')

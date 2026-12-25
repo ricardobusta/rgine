@@ -3,6 +3,7 @@ quick m1_3_gpu_texture_and_portable_fallback
 web m1_3_gpu_sprite_package
 web m1_3_live_sprite_selection
 web m1_4_safe_area_container
+web m1_4_ui_scale
 web m1_4_canvas_hud
 web m1_4_canvas_state_hud
 web m1_4_canvas_localized_hud

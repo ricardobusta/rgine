@@ -3,6 +3,7 @@ import {openSaves} from "./saves.js";
 import {errorWindow} from "./errors.js";
 import {queuePointer, validateControls, virtualControls} from "./controls.js";
 import {soundMemory} from "./sounds.js";
+import {scaleHud, setUiScale} from "./ui-scale.js";
 import {openMedia, plaintextAddress, prepare, preload, transfer} from "./stream.js";
 
 const canvas = document.querySelector("canvas");
@@ -362,6 +363,7 @@ async function start() {
             canvas.height = size(canvas.clientHeight, Math.min(ratio, 2));
         }
         pixelRatio = ratio;
+        setUiScale(game.ui_scale(viewport.width, viewport.height));
         const hudScale = pixelViews ? ratio : canvas.width / Math.max(1, canvas.clientWidth);
         game.set_hud_insets(...safe.map(value => Math.round(value * hudScale)), hudScale);
     }
@@ -764,6 +766,7 @@ async function start() {
                 if (content.querySelector("[data-opacity],[data-reference],[data-shift]")) {
                     throw Error(`The HUD of ${scene} uses data-opacity, data-reference or data-shift with markup or CSS the engine canvas does not support`);
                 }
+                if (game.ui_scale(1, 1) !== undefined) scaleHud(content);
                 hud.append(content);
             }
             showImages();
@@ -917,6 +920,7 @@ async function start() {
                 JSON.stringify(project.localization) !== JSON.stringify(candidate.localization);
             const paths = candidate.stream.documents.filter(name=>candidate.files[name]!==project.files[name] ||
                 !project.stream.documents.includes(name));
+            const scaled = game.ui_scale(1, 1) !== undefined;
             preloading?.controller.abort();
             preloading = undefined;
             reloading=true;
@@ -933,7 +937,7 @@ async function start() {
             }
             meter.reset();
             document.title = project.name;
-            if (changed) scene = undefined;
+            if (changed || scaled !== (game.ui_scale(1, 1) !== undefined)) scene = undefined;
             else showImages();
             const frame = JSON.parse(game.snapshot());
             show(frame);

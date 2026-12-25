@@ -348,6 +348,13 @@ impl Player {
         self.hud_scale = scale;
     }
 
+    /// The project's HUD scale on a page of this size in CSS pixels, or nothing
+    /// if the project sets none.
+    pub fn ui_scale(&self, width: f32, height: f32) -> Option<f32> {
+        let scale = self.game.project.manifest.ui_scale?;
+        Some(scale.factor(width, height))
+    }
+
     pub fn hud_pointer(&mut self, serialized: &str) -> Result<String, JsError> {
         self.sync_hud().map_err(js_error)?;
         if !self.canvas_ui {
@@ -365,7 +372,10 @@ impl Player {
             .unwrap()
             .layout_localized(
                 viewport,
-                self.hud_scale,
+                self.game
+                    .project
+                    .manifest
+                    .hud_scale(viewport, self.hud_scale),
                 self.game.frame.hud_values(),
                 self.game.project.manifest.localization.as_ref(),
                 Some(&self.hud_locale),
@@ -809,13 +819,17 @@ impl Player {
             self.renderer
                 .draw(&self.game, &view, [width, height], slot.map(|_| 0..2))?;
         if self.canvas_ui {
+            let viewport = Viewport {
+                width,
+                height,
+                insets: self.hud_insets,
+            };
             let hud = self.hud.as_ref().unwrap().layout_localized(
-                Viewport {
-                    width,
-                    height,
-                    insets: self.hud_insets,
-                },
-                self.hud_scale,
+                viewport,
+                self.game
+                    .project
+                    .manifest
+                    .hud_scale(viewport, self.hud_scale),
                 self.game.frame.hud_values(),
                 self.game.project.manifest.localization.as_ref(),
                 Some(&self.hud_locale),

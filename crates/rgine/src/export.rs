@@ -245,6 +245,10 @@ impl WebBuild<'_> {
             include_bytes!("../../../web/controls.js"),
         )?;
         fs::write(
+            root.join("ui-scale.js"),
+            include_bytes!("../../../web/ui-scale.js"),
+        )?;
+        fs::write(
             root.join("errors.js"),
             include_bytes!("../../../web/errors.js"),
         )?;

@@ -284,6 +284,10 @@ pub fn serve(workspace: Workspace, host: &Path, port: u16) -> Result<()> {
                 "text/javascript",
                 include_bytes!("../../../web/controls.js"),
             ),
+            "/ui-scale.js" => (
+                "text/javascript",
+                include_bytes!("../../../web/ui-scale.js"),
+            ),
             "/errors.js" => ("text/javascript", include_bytes!("../../../web/errors.js")),
             "/sounds.js" => ("text/javascript", include_bytes!("../../../web/sounds.js")),
             "/preview.js" => ("text/javascript", include_bytes!("../../../web/preview.js")),

@@ -30,6 +30,9 @@ pub struct Manifest {
     pub audio_budget_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pixel: Option<crate::PixelGrid>,
+    /// Enlarges the HUDs with the screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui_scale: Option<crate::UiScale>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub save_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -76,6 +79,18 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(skip)]
     pub fonts: Vec<String>,
+}
+
+impl Manifest {
+    /// Physical pixels in one authored HUD pixel. `display` is the number of
+    /// physical pixels in a logical one.
+    pub fn hud_scale(&self, viewport: crate::Viewport, display: f32) -> f32 {
+        self.ui_scale.map_or(display, |scale| {
+            let [width, height] = [viewport.width, viewport.height].map(|n| n as f32 / display);
+            // The range that the HUD layout accepts.
+            (display * scale.factor(width, height)).clamp(0.25, 16.)
+        })
+    }
 }
 
 fn shader_path(name: &str) -> String {
@@ -1419,6 +1434,9 @@ impl Project {
                 pixel.width > 0 && pixel.height > 0,
                 "game.toml: pixel dimensions must be positive"
             );
+        }
+        if let Some(scale) = manifest.ui_scale {
+            scale.validate()?;
         }
         ensure!(
             manifest.save_id.as_deref().is_none_or(valid_id),

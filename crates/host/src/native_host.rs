@@ -258,7 +258,11 @@ impl NativeHost {
                 _ => None,
             };
             self.aiming = aim.is_some();
-            self.hud_router.set_scale(display.hud_scale);
+            self.hud_router.set_scale(
+                game.project
+                    .manifest
+                    .hud_scale(display.viewport, display.hud_scale),
+            );
             // These HUDs move with one hand and look around with the other.
             let pads = self
                 .hud
@@ -643,7 +647,9 @@ impl NativeHost {
         let (Some(hud), Some(game)) = (&self.hud, self.game.session()) else {
             return Ok(None);
         };
-        let contacts = self.hud_router.contacts(display.hud_scale);
+        let manifest = &game.project.manifest;
+        let scale = manifest.hud_scale(display.viewport, display.hud_scale);
+        let contacts = self.hud_router.contacts(scale);
         let source = HudSource {
             state: game.hud_values(),
             localization: game.project.manifest.localization.as_ref(),
@@ -651,8 +657,7 @@ impl NativeHost {
             inputs: self.controls.mapper(),
             contacts: Some(&contacts),
         };
-        hud.layout_native(display.viewport, display.hud_scale, source)
-            .map(Some)
+        hud.layout_native(display.viewport, scale, source).map(Some)
     }
 
     /// The HUD to draw, with the controls menu when it is open.
@@ -1099,6 +1104,105 @@ path = "room.html"
         touch(&mut host, 3, Down, 20., 20.)?;
         assert_eq!(state(&host, "jumps"), 1);
         assert_eq!(pair(&host, "movement"), [0., 0.]);
+        Ok(())
+    }
+
+    // The web test in tools/test-ui-scale.mjs expects the same places.
+    #[test]
+    fn a_ui_scale_enlarges_the_hud_and_its_controls() -> Result<()> {
+        use PointerPhase::{Down, Move};
+        let mut files = room(
+            r#"fn update(state, event) {
+    state.movement = event.input.movement;
+    #{state:state}
+}"#,
+        );
+        files.insert(
+            "game.toml",
+            r#"version = 1
+name = "Scale"
+description = "UI scale"
+entry = "room"
+actions = []
+[ui_scale]
+width = 400
+height = 800
+lock = "short"
+[scenes]
+room = "room.json"
+[assets.ui-room]
+path = "room.html"
+"#,
+        );
+        files.insert(
+            "room.json",
+            r#"{"version":1,"id":"room","script":"room.rhai","required":["ui-room"]}"#,
+        );
+        files.insert(
+            "room.html",
+            "<style>.card,.wide,.phone{position:absolute}
+.card{left:20px;top:10px;width:100px;height:50px;display:flex}
+.wide{left:0;top:100px;width:50vw;height:10vh}
+.phone{display:none;left:0;top:200px;width:10px;height:10px}
+@media(max-width:450px){.phone{display:block}}</style>
+<div data-stick='move' data-floating data-deadzone='0'></div>
+<div class='card' aria-label='card'></div><div class='wide' aria-label='wide'></div>
+<div class='phone' aria-label='phone'></div>",
+        );
+        let data = tempfile::tempdir()?;
+        let mut host = host_from(data.path(), BuildMode::Development, files)?;
+        // A tablet of 800 by 1200 logical pixels, with two physical pixels in each.
+        let tablet = Display {
+            viewport: Viewport {
+                width: 1600,
+                height: 2400,
+                insets: [0; 4],
+            },
+            hud_scale: 2.,
+        };
+        let step = |host: &mut NativeHost| -> Result<()> {
+            let now = host.next_tick();
+            host.advance(now, tablet, None::<&mut AudioMixer>)?;
+            Ok(())
+        };
+        start(&mut host)?;
+        let places = |host: &NativeHost, display| -> Result<Vec<[f32; 4]>> {
+            let layout = host.hud_layout(display)?.unwrap();
+            Ok(layout
+                .nodes
+                .iter()
+                .map(|node| node.rect.as_array())
+                .collect())
+        };
+        let shown = places(&host, tablet)?;
+        for place in [
+            [80., 40., 400., 200.],
+            [0., 400., 800., 240.],
+            [0., 800., 40., 40.],
+        ] {
+            assert!(shown.contains(&place), "{place:?} is not in {shown:?}");
+        }
+        // On the phone it was designed for, the HUD has its authored size.
+        let phone = Display {
+            viewport: Viewport {
+                width: 400,
+                height: 800,
+                insets: [0; 4],
+            },
+            hud_scale: 1.,
+        };
+        assert!(places(&host, phone)?.contains(&[20., 10., 100., 50.]));
+        // The stick needs the same authored distance to its full strength.
+        for (phase, x) in [(Down, 400.), (Move, 488.)] {
+            host.queue_touch(Touch {
+                id: 1,
+                phase,
+                x,
+                y: 1600.,
+            });
+        }
+        step(&mut host)?;
+        assert_eq!(state(&host, "movement")[0], 0.5);
         Ok(())
     }
 
