@@ -4,6 +4,8 @@
 #[cfg(all(not(target_arch = "wasm32"), feature = "embedded-fonts"))]
 pub mod fonts;
 #[cfg(not(target_arch = "wasm32"))]
+mod loading;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod native_audio;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native_checkpoint;

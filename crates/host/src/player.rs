@@ -118,6 +118,8 @@ impl<P: Platform> Player<'_, P> {
         }
         if host.advance(self.platform.now(), display, self.audio.as_mut())? {
             self.game.present(graphics, display, self.audio.is_none())?;
+        } else {
+            self.game.present_loading(graphics, display)?;
         }
         Ok(None)
     }

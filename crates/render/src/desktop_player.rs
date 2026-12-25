@@ -462,7 +462,7 @@ impl Player {
             self.between = Some(now + refresh / 2);
         }
         if !ready && self.between.is_none() {
-            return Ok(());
+            return self.game.present_loading(surface, display);
         }
         if ready {
             let placed = self.game.host.shown_hud(display)?;

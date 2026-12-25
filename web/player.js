@@ -4,7 +4,8 @@ import {errorWindow} from "./errors.js";
 import {queuePointer, validateControls, virtualControls} from "./controls.js";
 import {soundMemory} from "./sounds.js";
 import {scaleHud, setUiScale} from "./ui-scale.js";
-import {openMedia, plaintextAddress, prepare, preload, transfer} from "./stream.js";
+import {counter, hidePageLoading, pageLoading, phases} from "./loading.js";
+import {openMedia, plaintextAddress, prepare, preload, readBody, transfer} from "./stream.js";
 
 const canvas = document.querySelector("canvas");
 const hud = document.querySelector("main");
@@ -133,6 +134,7 @@ function fail(error) {
     const fatal = error instanceof WebAssembly.RuntimeError || error?.code === "RG-GRAPHICS";
     errors.report(error, {resumable:!!host.resume && !host.panic && !fatal});
     status.hidden = true;
+    hidePageLoading();
 }
 window.addEventListener("error", event => {
     // Resource and cross-origin script errors carry no error object.
@@ -158,7 +160,19 @@ if (globalThis.GPUAdapter) {
 
 async function start() {
     status.textContent = "Loading…";
-    await init();
+    status.dataset.state = "loading";
+    // Read the player at once, because the preview server sends one file at a
+    // time. Its size counts once the project names the total.
+    let early = 0;
+    let received = bytes => { early += bytes; };
+    const wasm = fetchFile("rgine_render_bg.wasm");
+    const ready = wasm.then(response => {
+        // Compile the original, which the browser can cache, and count a copy.
+        const copy = response.clone();
+        return Promise.all([init({module_or_path:response}), readBody(copy, bytes => received(bytes), false)]);
+    });
+    // A failure is reported where the player is needed below.
+    ready.catch(() => {});
     let project = await (await fetchFile("project.json")).json();
     host.project = project;
     document.title = project.name;
@@ -177,8 +191,17 @@ async function start() {
         }
     }
     const gl = new URL(location.href).searchParams.get("backend") === "webgl2";
+    const phase = phases(pageLoading);
+    // The player and the first scene arrive together, so they share one count.
+    // The preview names no size, but its server does.
+    const playerBytes = project.playerBytes ?? Number((await wasm).headers.get("content-length"));
+    received = counter(playerBytes + project.stream.bootstrapBytes, phase(.8));
+    received(early);
     const game = await prepare(project,project.stream.bootstrap,validateMedia,
-        (files,index,decoded)=>Player.start(canvas,files,42,gl,index,!!project.livePreview,decoded));
+        async (files,index,decoded)=>{
+            await ready;
+            return Player.start(canvas,files,42,gl,index,!!project.livePreview,decoded);
+        }, {received, phase});
     host.game = game;
     game.set_identity(JSON.stringify(project));
     const verbose = !!project.livePreview || project.buildProfile === "development";
@@ -306,6 +329,7 @@ async function start() {
         }
     }
     canvas.dataset.backend = game.backend();
+    delete status.dataset.state;
     status.hidden = true;
 
     const held = new Map();
@@ -899,6 +923,8 @@ async function start() {
             // The display refreshes at its own rate, so show the time since the last tick.
             game.show_between(accumulated * 60);
             game.draw(canvas.width, canvas.height);
+            // The first frame can take long, so cover it until it is there.
+            hidePageLoading();
             meter?.end(now);
         } catch (error) {
             fail(error);

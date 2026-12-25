@@ -1173,6 +1173,23 @@ max = 2
 
 The scale applies to every HUD of the project on the web, on native players and in captures, for both canvas and document layout. The HUD is laid out as if the screen had fewer logical pixels: `px`, `em` and `rem` lengths, virtual controls and the reach of a floating stick grow, and media queries for width and height compare the smaller screen. Percentages, `vw`, `vh` and safe areas still measure the real screen. A node with `data-reference` keeps its own scale. The engine's controls menu and error window, the world, pixel grids and `event.viewport` do not change. The web player enlarges the page's HUD in [ui-scale.js](../web/ui-scale.js). Edits to the setting apply in live preview.
 
+#### Loading indicator
+
+Every game shows a turning ring while it starts, and over the old scene when a scene change waits longer than 180 ms. `game.toml` changes its style:
+
+```toml
+[loading]
+indicator = "bar"
+color = "#ffd27a"
+background = "#141830"
+```
+
+`indicator` is `spinner`, `bar` or `none`. Without the table it is a white `spinner` on `#101216`. `background` fills the screen before the first scene. Colors have the form `#rrggbb`.
+
+The bar follows real work. On the web it counts the bytes of the player and the first scene as they arrive, against the sizes that the export writes to `project.json`, and then the decoded files. Native players count files that were read and decoded. A load that turns out to need more files gives them a part of what is left, so the bar never moves back. Compiling shaders and drawing the first frame report no progress. The indicator stays up during both.
+
+On the web the indicator is part of [index.html](../web/index.html), so it shows before the player arrives, and its animation goes on while the page is busy. [loading.js](../web/loading.js) reports the progress. Native players draw [boxes](../crates/host/src/loading.rs) through the platform's `draw_hud` and `draw`, so an engine port needs no code for it. They have no window yet while the package opens. `tools/test-loading.mjs` checks the web indicator over a slow connection.
+
 #### Native document layout
 
 A HUD outside the canvas subset is laid out as a document on native players and in captures, so menus built with flex, grid and normal flow look as they do in a browser. [ui_css.rs](../crates/host/src/ui_css.rs) reads the styles, [ui_flow.rs](../crates/host/src/ui_flow.rs) places the boxes with Taffy and breaks lines, and the [render pass](../crates/render/src/ui_flow.rs) draws them. The web player does not contain this code. All sample HUDs use only supported CSS, and a unit test keeps it so.

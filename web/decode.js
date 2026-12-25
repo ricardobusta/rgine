@@ -11,6 +11,7 @@ self.onmessage = ({data:{module, entries}}) => {
             const result = decode_media(path, bytes);
             batch.set(path, result);
             buffers.push(result[1].buffer);
+            self.postMessage({decoded:batch.size});
         } catch (error) {
             self.postMessage({error:path+" — "+error.message});
             return;

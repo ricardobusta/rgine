@@ -51,6 +51,10 @@ pub struct NativeHost {
     // The next frame starts the clock, because no time counts before it.
     clock_stopped: bool,
     pending: bool,
+    /// When the load that the player now waits for began, and the latest tick.
+    loading: Option<[Instant; 2]>,
+    /// A scene was ready to show, so later loads happen over it.
+    started: bool,
     hud_scene: Option<String>,
     hud: Option<HudDocument>,
     hud_router: HudPointerRouter,
@@ -99,6 +103,8 @@ impl NativeHost {
             next: Instant::now(),
             clock_stopped: true,
             pending: false,
+            loading: None,
+            started: false,
             hud_scene: None,
             hud: None,
             hud_router: HudPointerRouter::default(),
@@ -140,6 +146,20 @@ impl NativeHost {
         self.notice.get_or_insert(notice);
         self.game
             .write_log(Level::Warning, source, &format!("{error:#}"));
+    }
+
+    /// The indicator of a load that takes noticeable time. It is `alone` when
+    /// no scene shows behind it.
+    pub fn loading_layout(&self, display: Display, alone: bool) -> Result<Option<HudLayout>> {
+        let Some([began, now]) = self.loading.filter(|_| !alone || !self.started) else {
+            return Ok(None);
+        };
+        let elapsed = now.saturating_duration_since(began);
+        if elapsed < crate::loading::DELAY {
+            return Ok(None);
+        }
+        let progress = self.game.progress().unwrap_or_default();
+        crate::loading::layout(&self.game.loading(), elapsed, progress, alone, display).map(Some)
     }
 
     /// Take the renderer's report after a frame.
@@ -185,11 +205,15 @@ impl NativeHost {
             if self.pending {
                 // Waiting for content does not accumulate simulation time.
                 self.next = now + TICK;
+                self.loading.get_or_insert([now; 2])[1] = now;
+            } else {
+                self.loading = None;
             }
         }
         if now >= self.next {
             self.next = now + TICK;
         }
+        self.started |= ready;
         Ok(ready)
     }
 
@@ -673,7 +697,13 @@ impl NativeHost {
     pub fn shown_hud(&mut self, display: Display) -> Result<Option<HudLayout>> {
         let hud = self.hud_layout(display)?;
         let has_button = self.hud.as_ref().is_some_and(HudDocument::opens_controls);
-        self.controls.decorate(hud, display, has_button)
+        let hud = self.controls.decorate(hud, display, has_button)?;
+        let Some(loading) = self.loading_layout(display, false)? else {
+            return Ok(hud);
+        };
+        let mut hud = hud.unwrap_or_default();
+        hud.nodes.extend(loading.nodes);
+        Ok(Some(hud))
     }
 
     pub fn queue_pointer(&mut self, pointer: Pointer) {
@@ -834,23 +864,81 @@ room = "room.json"
         mode: BuildMode,
         files: BTreeMap<&str, &str>,
     ) -> Result<NativeHost> {
+        host_reading(data, mode, files, |_| {})
+    }
+
+    /// Calls `before` with the path of each file that is read.
+    fn host_reading(
+        data: &std::path::Path,
+        mode: BuildMode,
+        files: BTreeMap<&str, &str>,
+        before: impl Fn(&str) + Send + 'static,
+    ) -> Result<NativeHost> {
         let project = Project::read(|path| Ok(files[path].as_bytes().to_vec()))?;
         let hashes: BTreeMap<_, _> = files
             .keys()
             .map(|path| (*path, project.source_hash(path).to_hex().to_string()))
             .collect();
         let index = serde_json::from_value(serde_json::json!({"files":hashes, "grids":{}}))?;
-        let blobs: BTreeMap<_, Arc<[u8]>> = project
+        let blobs: BTreeMap<_, (String, Arc<[u8]>)> = project
             .sources
             .iter()
-            .map(|(path, bytes)| (*project.source_hash(path).as_bytes(), bytes.clone()))
+            .map(|(path, bytes)| {
+                let hash = *project.source_hash(path).as_bytes();
+                (hash, (path.clone(), bytes.clone()))
+            })
             .collect();
-        let game = BundlePlayer::open(&index, 1, move |hash| Ok(blobs[hash.as_bytes()].clone()))?;
+        let game = BundlePlayer::open(&index, 1, move |hash| {
+            let (path, bytes) = &blobs[hash.as_bytes()];
+            before(path);
+            Ok(bytes.clone())
+        })?;
         Ok(NativeHost::new(
             game,
             Rc::new(SqliteStorage(data.to_owned())),
             mode,
         ))
+    }
+
+    #[test]
+    fn a_slow_load_shows_its_progress_until_the_scene_is_ready() -> Result<()> {
+        let data = tempfile::tempdir()?;
+        let mut files = room(SCRIPT);
+        let settings = "[loading]\nindicator = \"bar\"\n[assets.ui-room]\npath = \"room.html\"\n";
+        let manifest = format!("{}\n{settings}", files["game.toml"]);
+        files.insert("game.toml", &manifest);
+        files.insert(
+            "room.json",
+            r#"{"version":1,"id":"room","script":"room.rhai","required":["ui-room"]}"#,
+        );
+        files.insert("room.html", "<p>Ready</p>");
+        let gate = Arc::new(std::sync::Mutex::new(()));
+        let closed = gate.lock().unwrap();
+        let mut host = host_reading(data.path(), BuildMode::Development, files, {
+            let gate = gate.clone();
+            move |path| drop((path == "room.html").then(|| gate.lock()))
+        })?;
+        let now = host.next_tick();
+        assert!(!advance(&mut host, now)?);
+        // A short load shows nothing.
+        assert!(host.loading_layout(DISPLAY, true)?.is_none());
+        assert!(!advance(
+            &mut host,
+            now + std::time::Duration::from_millis(200)
+        )?);
+        let shown = host.loading_layout(DISPLAY, true)?.expect("an indicator");
+        assert!(shown.nodes.len() > 1);
+        drop(closed);
+        for _ in 0..2000 {
+            let now = host.next_tick();
+            if advance(&mut host, now)? {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(host.session().is_some());
+        assert!(host.loading_layout(DISPLAY, true)?.is_none());
+        Ok(())
     }
 
     #[test]

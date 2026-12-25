@@ -1,6 +1,7 @@
 // Network fetches happen outside the simulation. Only content hashes are URLs.
 // WebAssembly verifies each digest before an input or a reload can commit.
 import {decoder_module, decode_media} from "./rgine_render.js";
+import {copyLoading, counter, phases} from "./loading.js";
 
 let workersAvailable = typeof Worker !== "undefined";
 const mediaKeys = new WeakMap();
@@ -36,7 +37,7 @@ export async function openMedia(project, hash, bytes) {
     return new Uint8Array(decoded);
 }
 
-async function decodeBatch(paths, sources, signal) {
+async function decodeBatch(paths, sources, signal, report) {
     signal?.throwIfAborted();
     const entries = paths.map(path=>{
         const bytes = sources.get(path);
@@ -50,7 +51,10 @@ async function decodeBatch(paths, sources, signal) {
                 worker = new Worker(new URL("./decode.js",import.meta.url),{type:"module",name:"rgine-decode"});
                 abort = ()=>reject(signal.reason);
                 signal?.addEventListener("abort",abort,{once:true});
-                worker.onmessage = ({data})=>resolve(data);
+                worker.onmessage = ({data})=>{
+                    if (data.decoded) report?.(data.decoded/entries.length);
+                    else resolve(data);
+                };
                 worker.onerror = event=>{
                     event.preventDefault();
                     reject(Error(event.message || "Worker startup failed"));
@@ -82,7 +86,32 @@ export function indexFor(project) {
     return JSON.stringify({files, grids:project.stream.grids, materialGrids:project.stream.materialGrids ?? {}});
 }
 
-export async function fetchBatch(project, paths, signal, validate) {
+// Read a whole response and tell `received` the size of each piece. Without
+// `keep` the pieces are only counted.
+export async function readBody(response, received, keep = true) {
+    if (!received || !response.body) return new Uint8Array(await response.arrayBuffer());
+    const pieces = [];
+    let size = 0;
+    const reader = response.body.getReader();
+    for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        if (keep) pieces.push(value);
+        size += value.length;
+        received(value.length);
+    }
+    if (!keep) return;
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const piece of pieces) {
+        bytes.set(piece,offset);
+        offset += piece.length;
+    }
+    return bytes;
+}
+
+// `received` gets the number of bytes in each piece as it arrives.
+export async function fetchBatch(project, paths, signal, validate, received) {
     const groups = new Map();
     for (const name of paths) {
         const hash = project.files[name];
@@ -101,7 +130,7 @@ export async function fetchBatch(project, paths, signal, validate) {
             if (!response.ok) throw Error("Could not load "+names[0]+" (HTTP "+response.status+")");
             let bytes;
             try {
-                bytes = await openMedia(project,hash,new Uint8Array(await response.arrayBuffer()));
+                bytes = await openMedia(project,hash,await readBody(response,received));
             } catch (error) {
                 throw Error("Could not open "+names[0]+": "+error.message,{cause:error});
             }
@@ -125,8 +154,8 @@ export async function fetchBatch(project, paths, signal, validate) {
 
 // Startup and reload may need extra payloads requested by an enter/reload script.
 // Never keep a second copy of the payloads once the player accepts the revision.
-export async function prepare(project, initial, validate, apply) {
-    const batch = await fetchBatch(project, initial, undefined, validate);
+export async function prepare(project, initial, validate, apply, progress) {
+    const batch = await fetchBatch(project, initial, undefined, validate, progress?.received);
     const index = indexFor(project);
     // Without worker support the runtime can decode directly into its own heap.
     const decoded = workersAvailable ? new Map() : undefined;
@@ -136,7 +165,7 @@ export async function prepare(project, initial, validate, apply) {
         } catch (error) {
             if (decoded && error.decodePaths?.length) {
                 if (error.decodePaths.some(path=>decoded.has(path))) throw error;
-                const media = await decodeBatch(error.decodePaths,batch);
+                const media = await decodeBatch(error.decodePaths,batch,undefined,progress?.phase(.7));
                 for (const [path,result] of media) decoded.set(path,result);
                 continue;
             }
@@ -160,6 +189,12 @@ export async function preload(project, paths, validate, signal) {
     }
 }
 
+// Equal files share one address and arrive once.
+function batchBytes(project, paths) {
+    const sizes = new Map(paths.map(path=>[project.files[path],project.sizes?.[path] ?? 0]));
+    return [...sizes.values()].reduce((sum,size)=>sum+size,0);
+}
+
 // One pending input owns the transfer. Escape aborts all its requests. A failed
 // batch keeps the last rendered frame available and retries the original input.
 export async function transfer(game, project, input, request, validate, controller) {
@@ -177,6 +212,9 @@ export async function transfer(game, project, input, request, validate, controll
     cancel.textContent = "Cancel";
     cancel.onclick = () => controller.abort();
     for (const button of [retry,cancel]) button.style.cssText = "font:inherit;margin:4px;padding:8px 14px;border-radius:6px;cursor:pointer";
+    const indicator = copyLoading();
+    if (indicator) card.append(indicator);
+    const phase = phases(indicator);
     card.append(message,retry,cancel);
     panel.append(card);
     const show = () => {
@@ -193,14 +231,16 @@ export async function transfer(game, project, input, request, validate, controll
         while (!signal.aborted) {
             message.textContent = "Loading assets…";
             retry.hidden = true;
+            if (indicator) indicator.hidden = false;
             try {
                 if (request.decodePaths?.length) {
-                    const media = await decodeBatch(request.decodePaths,sources,signal);
+                    const media = await decodeBatch(request.decodePaths,sources,signal,phase(.9));
                     signal.throwIfAborted();
                     game.supply_decoded(media);
                     for (const path of request.decodePaths) sources.delete(path);
                 } else {
-                    const loaded = await fetchBatch(project,request.assetPaths,signal,validate);
+                    const received = counter(batchBytes(project,request.assetPaths),phase(.7));
+                    const loaded = await fetchBatch(project,request.assetPaths,signal,validate,received);
                     signal.throwIfAborted();
                     game.supply(loaded);
                     for (const [path,bytes] of loaded) sources.set(path,bytes);
@@ -218,6 +258,7 @@ export async function transfer(game, project, input, request, validate, controll
                 sources.clear();
                 game.cancel_transfers();
                 show();
+                if (indicator) indicator.hidden = true;
                 message.textContent = String(error);
                 await new Promise(resolve => {
                     retry.hidden = false;

@@ -49,6 +49,7 @@ try {
                     probe.active++;
                     const start=performance.now();
                     this.addEventListener("message",event=>{
+                        if(!event.data.batch)return;
                         probe.workerMs=performance.now()-start;
                         for(const [path,[,data]] of event.data.batch){
                             probe.paths.push(path);

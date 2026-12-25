@@ -218,10 +218,7 @@ impl WebBuild<'_> {
         if !development {
             verify_release_host(&host, root, &engine, project.web_features())?;
         }
-        fs::write(
-            root.join("index.html"),
-            include_bytes!("../../../web/index.html"),
-        )?;
+        fs::write(root.join("index.html"), web_page(Some(project)))?;
         let player = include_str!("../../../web/player.js");
         if inspector {
             fs::write(root.join("player.js"), inspector_player(player)?)?;
@@ -239,6 +236,10 @@ impl WebBuild<'_> {
         fs::write(
             root.join("decode.js"),
             include_bytes!("../../../web/decode.js"),
+        )?;
+        fs::write(
+            root.join("loading.js"),
+            include_bytes!("../../../web/loading.js"),
         )?;
         fs::write(
             root.join("controls.js"),
@@ -267,6 +268,8 @@ impl WebBuild<'_> {
             )?;
         }
         let mut files = BTreeMap::new();
+        // The loading bar compares what arrived with these.
+        let mut sizes = BTreeMap::new();
         let mut media = encrypt_assets.then(Media::new).transpose()?;
         let documents: std::collections::BTreeSet<String> =
             serde_json::from_value(stream["documents"].clone())?;
@@ -280,6 +283,7 @@ impl WebBuild<'_> {
         for (path, bytes) in sources {
             progress.step("stage", files.len() as u64, total)?;
             let hash = blake3::hash(&bytes).to_hex().to_string();
+            sizes.insert(path.clone(), bytes.len());
             if let Some(media) = &mut media
                 && media_paths.contains(path.as_str())
                 && !documents.contains(&path)
@@ -320,6 +324,7 @@ impl WebBuild<'_> {
         }
         let artifact_engine = artifact_engine(&engine);
         let mut index = json!({"revision":project.revision,"name":manifest.name,"files":files,"stream":stream,
+        "sizes":sizes,"playerBytes":fs::metadata(root.join("rgine_render_bg.wasm"))?.len(),
         "assets":manifest.assets,"actions":manifest.actions,"engine":artifact_engine,"saveId":manifest.save_id,
         "localization":manifest.localization,
         "buildProfile":if development {"development"} else {"release"}});
@@ -400,6 +405,24 @@ impl WebBuild<'_> {
         }
         Ok(result)
     }
+}
+
+/// The page of a web build, with the loading indicator of its project.
+pub(crate) fn web_page(project: Option<&rgine_runtime::Project>) -> String {
+    let loading = project.and_then(|project| project.manifest.loading.clone());
+    let loading = loading.unwrap_or_default();
+    let page = include_str!("../../../web/index.html");
+    let default = r##"data-indicator="spinner" style="--color:#ffffff;--background:#101216""##;
+    debug_assert!(page.contains(default), "web/index.html lost its indicator");
+    page.replace(
+        default,
+        &format!(
+            r#"data-indicator="{}" style="--color:{};--background:{}""#,
+            loading.indicator.name(),
+            loading.color,
+            loading.background
+        ),
+    )
 }
 
 fn inspector_player(player: &str) -> Result<String> {

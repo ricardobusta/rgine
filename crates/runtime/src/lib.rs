@@ -16,6 +16,7 @@ mod input_settings;
 #[cfg(feature = "scene-inspector")]
 mod inspector;
 mod lights;
+mod loading;
 mod log;
 mod material;
 mod math;
@@ -79,6 +80,7 @@ pub use input_settings::{
 #[cfg(feature = "scene-inspector")]
 pub use inspector::InspectorEdit;
 pub use lights::{Light2d, LightSpace2d, Lighting2d, LocalLight, MAX_LOCAL_LIGHTS};
+pub use loading::*;
 pub use log::{Level, Log, LoggedError, Record};
 pub use material::{
     Blend, CustomMaterial, MAX_MATERIAL_PARAMS, MaterialParam, MaterialTier, ShaderMaterial,

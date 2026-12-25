@@ -15,6 +15,7 @@ REQUIRED = {
     "sounds.js",
     "stream.js",
     "decode.js",
+    "loading.js",
     "controls.js",
     "ui-scale.js",
     "saves.js",

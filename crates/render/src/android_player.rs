@@ -313,6 +313,8 @@ impl Player {
         }
         if host.advance(Instant::now(), display, self.audio.as_mut())? {
             self.game.present(surface, display, self.audio.is_none())?;
+        } else {
+            self.game.present_loading(surface, display)?;
         }
         Ok(())
     }

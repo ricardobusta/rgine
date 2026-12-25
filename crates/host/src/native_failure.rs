@@ -896,6 +896,15 @@ impl NativeGame {
         Ok(drawn)
     }
 
+    /// Show the loading indicator on an empty screen until the first scene is
+    /// ready. Later loads show it over the scene that they replace.
+    pub fn present_loading(&self, surface: &mut impl Graphics, display: Display) -> Result<()> {
+        match self.host.loading_layout(display, true)? {
+            Some(layout) => surface.draw_hud(&layout),
+            None => Ok(()),
+        }
+    }
+
     /// Draw the game behind the window, or the window alone if that fails.
     pub fn draw_window(&mut self, surface: &mut impl Graphics, display: Display) -> Result<()> {
         let layout = self.failures.layout(display)?;

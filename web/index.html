@@ -43,13 +43,42 @@
     /* HUD styles are global, so reset what they set for this element. */
     #version {all:initial; position:fixed; left:calc(var(--rgine-safe-left) + 8px); bottom:calc(var(--rgine-safe-bottom) + 6px);
       font:11px/1.2 ui-monospace,monospace; color:#fff; opacity:.7; text-shadow:0 0 2px #000,0 1px 2px #000; pointer-events:none}
-    #status {position:absolute; inset:44% 10% auto; text-align:center; pointer-events:none}
+    #status {position:absolute; inset:60% 10% auto; text-align:center; pointer-events:none; z-index:9999}
+    /* The player replaces this advice when it starts. Without a server it never does. */
+    #status[data-state="waiting"] {animation:rgine-advice 5s step-end}
+    #status[data-state="loading"] {opacity:0}
+    @keyframes rgine-advice {from {visibility:hidden}}
   </style>
 </head>
 <body>
   <canvas aria-label="Game"></canvas>
   <rgine-ui><main></main></rgine-ui>
-  <output id="status">Open this game over HTTP or HTTPS. If you opened index.html directly, serve this folder and open its server URL.</output>
+  <rgine-loading role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"
+    data-indicator="spinner" style="--color:#ffffff;--background:#101216">
+    <template shadowrootmode="open">
+      <style>
+        :host {all:initial; position:fixed; inset:0; z-index:9998; display:grid; place-items:center;
+          background:var(--background); pointer-events:none}
+        :host([data-inline]) {position:static; background:none; margin:4px 0 12px}
+        :host([hidden]), :host([data-indicator="none"][data-inline]), span {display:none}
+        :host([data-indicator="spinner"]) .spinner, :host([data-indicator="bar"]) .bar {display:block}
+        .spinner {width:44px; height:44px; box-sizing:border-box; border-radius:50%;
+          border:4px solid color-mix(in srgb,var(--color) 25%,transparent); border-top-color:var(--color);
+          animation:turn .9s linear infinite}
+        .bar {position:relative; overflow:hidden; width:min(280px,60vw); height:8px; border-radius:4px}
+        .bar::before {content:""; position:absolute; inset:0; background:var(--color); opacity:.25}
+        .bar i {position:absolute; inset:0; background:var(--color); transform:scaleX(var(--progress,0));
+          transform-origin:left; transition:transform .2s}
+        .bar b {position:absolute; inset:0; opacity:.5; animation:pass 1.4s ease-in-out infinite;
+          background:linear-gradient(90deg,transparent,#fff,transparent)}
+        @keyframes turn {to {transform:rotate(1turn)}}
+        @keyframes pass {from {transform:translateX(-100%)} to {transform:translateX(100%)}}
+      </style>
+      <span class="spinner"></span>
+      <span class="bar"><i></i><b></b></span>
+    </template>
+  </rgine-loading>
+  <output id="status" data-state="waiting">Open this game over HTTP or HTTPS. If you opened index.html directly, serve this folder and open its server URL.</output>
   <script type="module" src="./player.js"></script>
 </body>
 </html>

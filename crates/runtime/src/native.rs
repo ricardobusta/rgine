@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError},
     },
     task::Poll,
@@ -32,6 +32,7 @@ enum Batch {
 struct Job {
     work: Work,
     cancelled: Arc<AtomicBool>,
+    done: Arc<AtomicUsize>,
     reply: SyncSender<Result<(Batch, Duration)>>,
 }
 
@@ -53,6 +54,7 @@ impl Job {
                     blake3::hash(&bytes) == *digest,
                     "content hash mismatch for {path}"
                 );
+                self.done.fetch_add(1, Ordering::Relaxed);
                 batch.insert(path.clone(), bytes);
             }
             Ok(batch)
@@ -61,6 +63,7 @@ impl Job {
             check()?;
             let media = DecodedMedia::decode_verified(path, source)
                 .with_context(|| format!("decoding {path}"))?;
+            self.done.fetch_add(1, Ordering::Relaxed);
             Ok::<_, anyhow::Error>((path.clone(), *digest, media))
         };
         match &self.work {
@@ -90,6 +93,9 @@ struct Pending {
     unsent: Option<Job>,
     reply: Receiver<Result<(Batch, Duration)>>,
     cancelled: Arc<AtomicBool>,
+    /// Files that the worker has finished, of all in the batch.
+    done: Arc<AtomicUsize>,
+    total: usize,
 }
 
 impl Drop for Pending {
@@ -102,15 +108,23 @@ impl Pending {
     fn new(work: Work) -> Self {
         let (reply, receiver) = mpsc::sync_channel(1);
         let cancelled = Arc::new(AtomicBool::new(false));
+        let done = Arc::new(AtomicUsize::new(0));
+        let total = match &work {
+            Work::Read(files) | Work::Preload(files) => files.len(),
+            Work::Decode(files) => files.len(),
+        };
         let job = Job {
             work,
             reply,
             cancelled: cancelled.clone(),
+            done: done.clone(),
         };
         Self {
             unsent: Some(job),
             reply: receiver,
             cancelled,
+            done,
+            total,
         }
     }
 
@@ -151,6 +165,9 @@ pub struct BundlePlayer {
     entered: bool,
     input: Option<Input>,
     pending: Option<Pending>,
+    /// Where the bar of the current load stood when its batch began, and the
+    /// part of the bar that the batch fills.
+    share: [f32; 2],
     /// The scene's preload list loads here while ticks go on.
     preload: Option<(Vec<String>, Pending)>,
     worker: SyncSender<Job>,
@@ -182,6 +199,7 @@ impl BundlePlayer {
             entered: false,
             input: None,
             pending: None,
+            share: [0.; 2],
             preload: None,
             worker,
             counters: Counters::default(),
@@ -202,6 +220,23 @@ impl BundlePlayer {
     pub fn show_between(&mut self, moment: f32) -> bool {
         self.game.show_between(moment);
         self.entered && self.game.in_motion()
+    }
+
+    /// How much of the pending load is done, from 0 to 1. A load can turn out to
+    /// need more batches, so each one fills a part of what was left.
+    pub fn progress(&self) -> Option<f32> {
+        let pending = self.pending.as_ref()?;
+        let done = pending.done.load(Ordering::Relaxed) as f32 / pending.total.max(1) as f32;
+        Some(self.share[0] + self.share[1] * done.min(1.))
+    }
+
+    pub fn loading(&self) -> crate::Loading {
+        self.game
+            .project
+            .manifest
+            .loading
+            .clone()
+            .unwrap_or_default()
     }
 
     /// Report entries that the last tick dropped from a full pool.
@@ -242,6 +277,7 @@ impl BundlePlayer {
     /// finishes in isolation. A cancelled startup can be retried by polling.
     pub fn cancel(&mut self) {
         self.pending = None;
+        self.share = [0.; 2];
         self.input = None;
         self.game.project.discard_transfers();
     }
@@ -252,6 +288,7 @@ impl BundlePlayer {
             "asset load in progress"
         );
         self.finish_preload()?;
+        self.share = [0.; 2];
         match self.game.step(input) {
             Ok(()) => {
                 self.start_preload()?;
@@ -329,6 +366,13 @@ impl BundlePlayer {
         } else {
             return Err(error);
         };
+        let start = self.share[0] + self.share[1];
+        // Decoding takes longer than reading from the disk.
+        let part = match work {
+            Work::Decode(_) => 0.8,
+            _ => 0.3,
+        };
+        self.share = [start, (1. - start) * part];
         // The tick needs the worker now. The preload starts again later.
         self.preload = None;
         let mut pending = Pending::new(work);

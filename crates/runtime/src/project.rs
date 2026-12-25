@@ -33,6 +33,9 @@ pub struct Manifest {
     /// Enlarges the HUDs with the screen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ui_scale: Option<crate::UiScale>,
+    /// What players see while the game or a scene loads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loading: Option<crate::Loading>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub save_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1466,6 +1469,9 @@ impl Project {
         }
         if let Some(scale) = manifest.ui_scale {
             scale.validate()?;
+        }
+        if let Some(loading) = &manifest.loading {
+            loading.validate()?;
         }
         ensure!(
             manifest.save_id.as_deref().is_none_or(valid_id),

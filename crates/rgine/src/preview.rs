@@ -129,9 +129,11 @@ impl Preview {
         };
         let mut blobs = BTreeMap::new();
         let mut files = BTreeMap::new();
+        let mut sizes = BTreeMap::new();
         for (name, bytes) in &player.sources {
             let hash = player.source_hash(name).to_hex().to_string();
             files.insert(name, hash.clone());
+            sizes.insert(name, bytes.len());
             blobs.insert(hash, bytes.clone());
         }
         let stream = match player.stream_plan() {
@@ -144,7 +146,7 @@ impl Preview {
         let mut index = json!({
             "stream":stream,
             "livePreview":true, "name":project.manifest.name, "saveId":project.manifest.save_id,
-            "revision":project.revision, "files":files, "localization":project.manifest.localization,
+            "revision":project.revision, "files":files, "sizes":sizes, "localization":project.manifest.localization,
             "assets":player.manifest.assets, "actions":project.manifest.actions
         });
         if let Some(settings) = &project.manifest.input {
@@ -275,11 +277,16 @@ pub fn serve(workspace: Workspace, host: &Path, port: u16) -> Result<()> {
             .next()
             .unwrap_or_default()
             .to_owned();
+        let page;
         let (mime, bytes): (&str, &[u8]) = match path.as_str() {
-            "/" | "/index.html" => ("text/html", include_bytes!("../../../web/index.html")),
+            "/" | "/index.html" => {
+                page = crate::export::web_page(preview.current.as_ref());
+                ("text/html", page.as_bytes())
+            }
             "/player.js" => ("text/javascript", include_bytes!("../../../web/player.js")),
             "/stream.js" => ("text/javascript", include_bytes!("../../../web/stream.js")),
             "/decode.js" => ("text/javascript", include_bytes!("../../../web/decode.js")),
+            "/loading.js" => ("text/javascript", include_bytes!("../../../web/loading.js")),
             "/controls.js" => (
                 "text/javascript",
                 include_bytes!("../../../web/controls.js"),
