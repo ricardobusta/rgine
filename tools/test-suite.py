@@ -125,6 +125,7 @@ def web():
     run("node", "tools/test-instance-grid.mjs", "fixtures/instance-grid", timeout=240 * PATIENCE)
     run("node", "tools/test-views.mjs", "fixtures/views", timeout=240 * PATIENCE)
     run("node", "tools/test-hud-pointer.mjs", timeout=240 * PATIENCE)
+    run("node", "tools/test-motion.mjs", timeout=240 * PATIENCE)
 
 
 def migration():

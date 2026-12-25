@@ -197,6 +197,13 @@ impl BundlePlayer {
         self.entered.then_some(&self.game)
     }
 
+    /// Choose the shown moment, as in [`Session::show_between`]. Returns
+    /// whether anything moves there.
+    pub fn show_between(&mut self, moment: f32) -> bool {
+        self.game.show_between(moment);
+        self.entered && self.game.in_motion()
+    }
+
     /// Report entries that the last tick dropped from a full pool.
     pub fn check_pools(&mut self) -> Result<()> {
         self.game.check_pools()

@@ -202,7 +202,7 @@ impl View {
             if !game.frame.entity_active(&entity.id) {
                 continue;
             }
-            let ([x, y, z], yaw) = game.frame.actor_pose(entity);
+            let ([x, y, z], yaw) = game.shown_actor(entity);
             let (sin, cos) = yaw.to_radians().sin_cos();
             let position = Vec3::new(x, y, z);
             let level = if let Some(bounds) = &plan.screen_bounds {
@@ -220,7 +220,7 @@ impl View {
         }
         for plan in &renderer.crowd_plans {
             let crowd = &scene.crowds[&plan.id];
-            let (count, tick) = game.frame.crowd(&plan.id, crowd);
+            let (count, tick) = game.shown_crowd(&plan.id, crowd);
             for index in 0..count {
                 let pose = crowd.pose(index, tick);
                 let meshes = &plan.members[pose.member];
@@ -308,7 +308,7 @@ impl View {
             self.target = Some(compositor.target(&renderer.device, renderer.format, size));
         }
 
-        let (eye, direction) = frame.camera_view(camera);
+        let (eye, direction) = game.shown_camera(camera);
         let aspect = size.width as f32 / size.height as f32;
         let baseline = camera
             .vertical_fov

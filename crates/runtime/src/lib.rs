@@ -21,6 +21,7 @@ mod material;
 mod math;
 mod memory;
 mod modules;
+mod motion;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 mod particles;

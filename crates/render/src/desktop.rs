@@ -8,6 +8,7 @@ use rgine_runtime::{Defect, PointerPhase, TierRange};
 use std::{
     collections::BTreeMap,
     sync::{Arc, mpsc},
+    time::Duration,
 };
 use winit::window::Window;
 
@@ -285,6 +286,18 @@ fn surface_size(window: &Window) -> winit::dpi::PhysicalSize<u32> {
         window.outer_size()
     } else {
         window.inner_size()
+    }
+}
+
+impl DesktopSurface {
+    /// The time between two refreshes of a display that is faster than the
+    /// simulation. Slower and unknown ones show each tick as it is.
+    pub fn fast_refresh(&self) -> Option<Duration> {
+        let monitor = self.window.current_monitor()?;
+        let rate = f64::from(monitor.refresh_rate_millihertz()?) / 1000.;
+        // Some 60 Hz displays report a little more.
+        (rate > f64::from(rgine_runtime::TICK_RATE) * 1.05)
+            .then(|| Duration::from_secs_f64(1. / rate))
     }
 }
 

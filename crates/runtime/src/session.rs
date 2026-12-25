@@ -283,6 +283,7 @@ pub struct Session {
     simulation: SceneSimulation,
     pub project: Project,
     pub frame: Snapshot,
+    motion: crate::motion::Motion,
     pub assets: Residency,
     controls: Controls,
     surface: Surface,
@@ -419,6 +420,7 @@ impl Session {
             controls: Controls::new(&project.manifest),
             project,
             frame,
+            motion: Default::default(),
             assets: Residency::default(),
             surface,
             services: crate::services::Services::default(),
@@ -452,6 +454,7 @@ impl Session {
         )?;
         self.project.discard_transfers();
         self.frame = frame;
+        self.motion.stop();
         self.assets = assets;
         Ok(())
     }
@@ -532,6 +535,7 @@ impl Session {
         ensure!(scene == self.frame.scene, "active scene changed");
         let scene = &self.project.scenes[scene];
         self.frame.inspector.apply(scene, id, edit)?;
+        self.motion.stop();
         self.frame.target = pick(scene, &self.frame);
         self.simulation.place_feet(scene, &self.frame);
         Ok(())
@@ -699,7 +703,36 @@ impl Session {
             self.simulation.presentation = presentation;
         }
         self.frame = frame;
+        self.motion.stop();
         Ok(())
+    }
+
+    /// Choose the moment that the renderer shows: 0 is the tick before the
+    /// last one and 1 the last one, which is also what a new session shows.
+    /// Displays refresh at other rates than the simulation, so a player sets
+    /// this for each image. It never changes the simulation.
+    pub fn show_between(&mut self, moment: f32) {
+        self.motion.moment = moment.clamp(0., 1.);
+    }
+
+    /// Whether a camera, an actor or a crowd moved in the last tick.
+    pub fn in_motion(&self) -> bool {
+        self.motion.moves()
+    }
+
+    /// Position and direction of a camera at the shown moment.
+    pub fn shown_camera(&self, camera: &crate::SceneView) -> (Vec3, Vec3) {
+        self.motion.camera(&self.frame, camera)
+    }
+
+    /// Position and yaw of an actor at the shown moment.
+    pub fn shown_actor(&self, entity: &crate::Entity) -> ([f32; 3], f32) {
+        self.motion.actor(&self.frame, entity)
+    }
+
+    /// Figures of a crowd, and the tick of their walk at the shown moment.
+    pub fn shown_crowd(&self, id: &str, crowd: &crate::Crowd) -> (u32, f64) {
+        self.motion.crowd(&self.frame, id, crowd)
     }
 
     /// The frame's HUD values with what only the session knows.
@@ -955,6 +988,9 @@ impl Session {
         };
         if result.is_ok() {
             self.advance_preload();
+        } else {
+            // The clock runs on while a tick waits for content.
+            self.motion.stop();
         }
         if self.particle_overflows != before[0] {
             self.pool_overflow(crate::Pool::Particles);
@@ -1249,7 +1285,9 @@ impl Session {
                 .commit(service_step, service_request, left_scene);
             self.controls = controls;
         }
-        self.frame = next;
+        let last = std::mem::replace(&mut self.frame, next);
+        let crowds = !self.project.scenes[&self.frame.scene].crowds.is_empty();
+        self.motion.follow(last, &self.frame, crowds, input);
         self.surface = surface;
         self.project.discard_transfers();
         Ok(())

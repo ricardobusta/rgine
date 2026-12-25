@@ -152,6 +152,15 @@ impl NativeHost {
         self.next
     }
 
+    /// Show the moment between the last two ticks that `now` falls on. Returns
+    /// whether anything moves there, so that another image is worth drawing.
+    /// Only a display that refreshes faster than the simulation needs this.
+    pub fn show_between(&mut self, now: Instant) -> bool {
+        let left = self.next.saturating_duration_since(now);
+        let moment = 1. - left.as_secs_f32() / TICK.as_secs_f32();
+        self.game.show_between(moment)
+    }
+
     /// Run every tick due at `now`. Returns whether there is a committed frame
     /// to present.
     pub fn advance<A: AudioSink>(
@@ -1254,6 +1263,46 @@ path = "room.html"
 
     fn advance(host: &mut NativeHost, now: Instant) -> Result<bool> {
         host.advance(now, DISPLAY, None::<&mut AudioMixer>)
+    }
+
+    #[test]
+    fn a_fast_display_shows_the_moment_between_two_ticks() -> Result<()> {
+        let data = tempfile::tempdir()?;
+        let mut host = host_with(
+            data.path(),
+            r#"fn update(state, event) {
+    if event.phase == "enter" || event.input.lifecycle != () { return #{state:#{}}; }
+    #{state:state, camera:[event.tick.to_float(), 0.0, 0.0, 0.0, 0.0]}
+}"#,
+            BuildMode::Development,
+        )?;
+        let start = Instant::now();
+        // Loading and the save slot take the first ticks.
+        let mut now = start;
+        for _ in 0..600 {
+            advance(&mut host, now)?;
+            if host.session().is_some_and(|game| game.frame.tick >= 3) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+            now += TICK;
+        }
+        let eye = |host: &NativeHost| {
+            let game = host.session().unwrap();
+            let scene = &game.project.scenes[&game.frame.scene];
+            game.shown_camera(scene.main_view()).0.x
+        };
+        let tick = host.session().unwrap().frame.tick as f32;
+        assert!(tick >= 3.);
+        assert_eq!(eye(&host), tick);
+        // The last tick ran at `now`, and the next one is not due yet.
+        assert!(host.show_between(now));
+        assert_eq!(eye(&host), tick - 1.);
+        let later = now + TICK / 2;
+        assert!(!advance(&mut host, later)?);
+        assert!(host.show_between(later));
+        assert!((eye(&host) - (tick - 0.5)).abs() < 1e-3);
+        Ok(())
     }
 
     fn state(host: &NativeHost, key: &str) -> serde_json::Value {

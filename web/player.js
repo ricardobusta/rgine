@@ -896,6 +896,8 @@ async function start() {
             meter?.beforeRender(scene);
             advancePreload();
             streamSpriteTexture();
+            // The display refreshes at its own rate, so show the time since the last tick.
+            game.show_between(accumulated * 60);
             game.draw(canvas.width, canvas.height);
             meter?.end(now);
         } catch (error) {

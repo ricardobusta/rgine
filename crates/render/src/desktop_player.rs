@@ -11,6 +11,7 @@ use rgine_host::{
     native_failure::{Choice, NativeGame, catch},
     native_host::{MOUSE, SILENT},
     platform::{Display, Graphics},
+    ui_layout::HudLayout,
 };
 use rgine_runtime::{
     AudioMixer, AudioOutput, BundlePlayer, Gamepad, Input, InputMapper, Pointer, PointerPhase,
@@ -198,6 +199,9 @@ fn play(
         captured: false,
         frame_limit: count,
         presented: 0,
+        refresh: None,
+        between: None,
+        placed: None,
         failure: None,
         silent: false,
         panic_tick: std::env::var("RGINE_PANIC_TICK")
@@ -353,6 +357,12 @@ struct Player {
     captured: bool,
     frame_limit: u32,
     presented: u32,
+    /// The refresh interval of a display that is faster than the simulation.
+    refresh: Option<Duration>,
+    /// When to draw again before the next tick, while something moves.
+    between: Option<Instant>,
+    /// The HUD of the last tick, for the images until the next one.
+    placed: Option<HudLayout>,
     failure: Option<anyhow::Error>,
     silent: bool,
     /// Panic once at this tick. Tests use it to check the error window.
@@ -437,13 +447,29 @@ impl Player {
         if host.session().is_some_and(|game| !game.frame.suspended) {
             host.controls.gamepads(self.gamepads.poll());
         }
-        let ready = host.advance(Instant::now(), display, self.audio.as_mut())?;
-        if !ready {
+        let now = Instant::now();
+        let ready = host.advance(now, display, self.audio.as_mut())?;
+        if ready {
+            // The window can move to another display. Probes count ticks.
+            self.refresh = surface.fast_refresh().filter(|_| self.frame_limit == 0);
+        }
+        self.between = None;
+        if let Some(refresh) = self.refresh
+            && host.show_between(now)
+        {
+            // Presentation waits for the display. This only keeps a covered
+            // window, which does not wait, from drawing without a pause.
+            self.between = Some(now + refresh / 2);
+        }
+        if !ready && self.between.is_none() {
             return Ok(());
         }
-        let placed = self.game.host.shown_hud(display)?;
-        let notice = self.game.host.notice().or(self.silent.then_some(SILENT));
-        let placed = self.game.failures.decorate(placed, display, notice)?;
+        if ready {
+            let placed = self.game.host.shown_hud(display)?;
+            let notice = self.game.host.notice().or(self.silent.then_some(SILENT));
+            self.placed = self.game.failures.decorate(placed, display, notice)?;
+        }
+        let placed = &self.placed;
         let game = self
             .game
             .host
@@ -494,11 +520,11 @@ impl Player {
             let mut hud_layout = BTreeMap::new();
             let mut hud_actions = BTreeMap::new();
             if let Some(placed) = placed {
-                for node in placed.nodes {
-                    if let Some(action) = node.action {
-                        hud_actions.insert(node.id.clone(), action);
+                for node in &placed.nodes {
+                    if let Some(action) = &node.action {
+                        hud_actions.insert(node.id.clone(), action.clone());
                     }
-                    hud_layout.insert(node.id, node.rect.as_array());
+                    hud_layout.insert(node.id.clone(), node.rect.as_array());
                 }
             }
             println!(
@@ -808,16 +834,15 @@ impl ApplicationHandler for Player {
             return;
         }
         let now = Instant::now();
-        if now >= self.game.host.next_tick()
+        let next = self.game.host.next_tick();
+        let next = self.between.map_or(next, |between| between.min(next));
+        if now >= next
             && let Some(surface) = &self.surface
         {
             surface.window().request_redraw();
         }
         event_loop.set_control_flow(ControlFlow::WaitUntil(
-            self.game
-                .host
-                .next_tick()
-                .max(now + Duration::from_millis(1)),
+            next.max(now + Duration::from_millis(1)),
         ));
     }
 }

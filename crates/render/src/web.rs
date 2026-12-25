@@ -792,6 +792,11 @@ impl Player {
         Ok(())
     }
 
+    /// Show a moment between the last two ticks, from 0 to 1.
+    pub fn show_between(&mut self, moment: f32) {
+        self.game.show_between(moment);
+    }
+
     pub fn draw(&mut self, width: u32, height: u32) -> Result<(), JsValue> {
         self.try_draw(width, height).map_err(load_error)
     }

@@ -282,7 +282,7 @@ by authored project files.
 
 ## Simulation, scripting, and reload
 
-- Platform input becomes timestamped actions. Each fixed tick consumes its input, dispatches scripted behavior in stable order, applies system and physics updates, and commits queued changes. Rendering reads an extracted snapshot and can interpolate independently. Scene activation and script reload happen at a safe tick boundary. Asynchronous I/O and GPU work hand results back explicitly.
+- Platform input becomes timestamped actions. Each fixed tick consumes its input, dispatches scripted behavior in stable order, applies system and physics updates, and commits queued changes. Rendering reads the committed frame and [blends 3D motion between ticks](#motion-between-ticks). Scene activation and script reload happen at a safe tick boundary. Asynchronous I/O and GPU work hand results back explicitly.
 - Expose fixed simulation time, monotonic elapsed time, and calendar time separately. Test sessions can advance the simulation at arbitrary speed and supply a controlled calendar for suspend/resume and offline progression. Use monotonic time for timing and calendar time for saved timestamps. Games own elapsed-time limits and economy policy.
 - Pausing gameplay stops its ticks and timers while the UI can continue to handle input. Real-time scenarios can check ordered trigger and overlap events, scheduled waves, and cooldowns through game commands. When a pooled gameplay object is reused, reset its state and issue a fresh handle generation so stale callbacks cannot affect the new object.
 - Game scripts compose interaction conditions and ordered actions using stable
@@ -533,6 +533,25 @@ Build a web host with `tools/build-web` for projects without physics. Append
 used across all scenes. Each variant has its own directory and notices under
 `target/web-host`. Browser preview and export select that variant automatically.
 Restart browser preview after changing the set of dimensions.
+
+
+### Motion between ticks
+
+The simulation runs 60 times a second. Displays refresh at 60, 90, 120 Hz or
+more. Repeating a tick's image on a faster display makes edges look doubled while
+the eye follows them, and it is most visible in first person. The player
+therefore shows cameras, movable entities and crowds at a moment between the last
+two ticks. A host sets that moment with `Session::show_between`. Captures, replays
+and profiles never set it, so they show the committed tick.
+
+- The browser blends each image. This shows the world up to one tick later.
+- Windows, macOS, Linux and iOS blend and draw extra images only on a display that
+  refreshes faster than 60 Hz, and only while something moves. Android draws one
+  image per tick.
+- A camera or entity that moves more than 2 units in one tick jumps, and so does an
+  entity that just appeared. Scene changes, reloads and restored saves also jump.
+- 2D sprites, tiles, particles, the HUD, mesh frames and skeletal poses change
+  once per tick.
 
 ## Live browser preview
 
