@@ -188,6 +188,11 @@ impl BundlePlayer {
         })
     }
 
+    /// The tiers that the game runs on, known before its first tick.
+    pub fn tiers(&self) -> crate::TierRange {
+        self.game.project.manifest.tiers()
+    }
+
     pub fn session(&self) -> Option<&Session> {
         self.entered.then_some(&self.game)
     }

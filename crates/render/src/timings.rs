@@ -24,6 +24,7 @@ pub struct Offscreen {
     pending: Option<std::ops::Range<u32>>,
     pub backend: String,
     pub adapter: String,
+    pub tier: rgine_runtime::Tier,
 }
 
 impl Offscreen {
@@ -74,7 +75,15 @@ impl Offscreen {
         Self::with_size(frames, [1280, 720])
     }
 
-    pub fn with_size(frames: u32, [width, height]: [u32; 2]) -> Result<Self> {
+    pub fn with_size(frames: u32, size: [u32; 2]) -> Result<Self> {
+        Self::for_tiers(frames, size, &Default::default())
+    }
+
+    pub fn for_tiers(
+        frames: u32,
+        [width, height]: [u32; 2],
+        range: &rgine_runtime::TierRange,
+    ) -> Result<Self> {
         anyhow::ensure!(
             (1..=4096).contains(&width) && (1..=4096).contains(&height),
             "profile dimensions out of bounds"
@@ -95,7 +104,7 @@ impl Offscreen {
             depth_or_array_layers: 1,
         };
         let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-        let mut renderer = pollster::block_on(Renderer::new(&adapter, format, true))?;
+        let mut renderer = pollster::block_on(Renderer::new(&adapter, format, true, range))?;
         let device = &renderer.device;
         let view = device
             .create_texture(&wgpu::TextureDescriptor {
@@ -131,6 +140,7 @@ impl Offscreen {
             }));
         }
         Ok(Self {
+            tier: renderer.tier,
             renderer,
             view,
             size: [width, height],

@@ -371,7 +371,7 @@ impl ApplicationHandler for Player {
         let result = (|| {
             let window =
                 Arc::new(loop_.create_window(Window::default_attributes().with_title(&self.name))?);
-            let surface = DesktopSurface::new(window)?;
+            let surface = DesktopSurface::new(window, self.game.host.tiers())?;
             self.game.started(&surface);
             self.game.failures.set_running(true);
             surface.window().request_redraw();

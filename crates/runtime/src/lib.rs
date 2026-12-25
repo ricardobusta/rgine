@@ -49,6 +49,7 @@ mod services;
 mod session;
 mod spatial_audio;
 mod sprite;
+mod tier;
 mod tilemap;
 
 pub use animation::{Clip, ClipPlay, Influence, Joint, Skeleton, Skin, Track, VertexWeights};
@@ -107,6 +108,7 @@ pub use services::{
 pub use session::*;
 pub use spatial_audio::{SpatialSound, SpatialVoice};
 pub use sprite::{Sprite, StyledSprite};
+pub use tier::{Tier, TierRange};
 pub use tilemap::{TileChunk, TileEdit, TileLayer, TilePhase, Tilemap, TilemapState};
 
 use anyhow::{Context, Result, ensure};

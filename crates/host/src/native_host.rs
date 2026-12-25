@@ -122,6 +122,10 @@ impl NativeHost {
         }
     }
 
+    pub fn tiers(&self) -> rgine_runtime::TierRange {
+        self.game.tiers()
+    }
+
     pub fn session(&self) -> Option<&Session> {
         self.game.session()
     }

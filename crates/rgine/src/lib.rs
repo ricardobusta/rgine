@@ -73,6 +73,9 @@ enum Command {
     Capture {
         #[arg(long)]
         output: Option<PathBuf>,
+        /// Draw on this rendering tier only: portable, standard or advanced.
+        #[arg(long, value_parser = parse_tier)]
+        tier: Option<rgine_runtime::Tier>,
     },
     /// Prepare a content-addressed bundle for web, windows, macos, linux, ios or android.
     Cook {
@@ -224,6 +227,11 @@ enum Comparison {
     },
 }
 
+fn parse_tier(value: &str) -> Result<rgine_runtime::Tier, String> {
+    serde_json::from_value(json!(value))
+        .map_err(|_| "expected portable, standard or advanced".to_owned())
+}
+
 /// Run the command line. A game with native modules builds this library into a
 /// program of its own.
 pub fn main() -> Result<()> {
@@ -345,6 +353,7 @@ pub fn main() -> Result<()> {
             let mut warnings = workspace.version_control_warnings(&project);
             warnings.extend(rgine_render::ui_html::native_warnings(&project)?);
             json!({"name":project.manifest.name,"revision":project.revision,
+                "renderingTier":project.manifest.tier,
                 "scenes":project.scenes.len(),"scenarios":project.tests.keys().collect::<Vec<_>>(),
                 "warnings":warnings,
                 "engine":engine_status.clone()})
@@ -369,8 +378,12 @@ pub fn main() -> Result<()> {
             return Ok(());
         }
         Command::Schemas => workspace::schemas(),
-        Command::Capture { output } => {
-            let game = rgine_runtime::Session::start(workspace.load()?, 0)?;
+        Command::Capture { output, tier } => {
+            let mut project = workspace.load()?;
+            if let Some(tier) = tier {
+                project.manifest.force_tier(tier)?;
+            }
+            let game = rgine_runtime::Session::start(project, 0)?;
             let image = rgine_render::capture(&game)?;
             let output = output.unwrap_or_else(|| {
                 workspace
@@ -380,7 +393,7 @@ pub fn main() -> Result<()> {
             });
             workspace.artifacts()?;
             atomic_write(&output, &image.png)?;
-            json!({"path":output,"adapter":image.adapter,"backend":image.backend,
+            json!({"path":output,"adapter":image.adapter,"backend":image.backend,"renderingTier":image.tier,
                 "revision":game.project.revision,"engine":engine_status.clone()})
         }
         Command::Mcp { host } => {

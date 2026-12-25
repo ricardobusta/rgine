@@ -662,15 +662,25 @@ The [mock console](../crates/host/tests/console.rs) implements every interface i
 
 ### Rendering tiers
 
-Status **Accepted, not implemented** · Global illumination is precomputed on web and mobile and dynamic on desktop and consoles. Today the renderer requests WebGL2-level device limits on every platform, including native desktop. Those limits exclude compute shaders. No tier setting exists in `game.toml`.
+Status **Partly implemented** · The setting, device limits, startup check and export check work. The lighting in the last column is planned, and so are consoles.
 
-| Tier | Device requirements | Global illumination |
-| --- | --- | --- |
-| Portable | WebGL2 limits | Baked lightmaps and light probes |
-| Standard | WebGPU or native with compute | Baked lighting, reflection probes and screen-space effects |
-| Advanced | Native desktop and current consoles | Dynamic global illumination, with the algorithm chosen in the M3.1 pilot |
+```toml
+tier = "standard"   # the lowest tier the game runs on, "portable" if absent
+```
 
-Request device limits from the selected tier. A project declares its minimum tier, and the exporter rejects targets that cannot meet it. Games can add WGSL material shaders with declared inputs and a fallback per tier. The engine keeps ownership of render passes.
+| Tier | Device requirements | Export targets | Planned global illumination |
+| --- | --- | --- | --- |
+| `portable` | The limits of WebGL2 | All | Baked lightmaps and light probes |
+| `standard` | Compute shaders and wgpu's downlevel limits. In a browser, WebGPU | All. A web build needs WebGPU | Baked lighting, reflection probes and screen-space effects |
+| `advanced` | Compute shaders and wgpu's default limits | macOS, Linux and Windows | Dynamic global illumination, with the algorithm chosen in the M3.1 pilot |
+
+- **Selection.** A player draws on the best tier that its device and platform have. The renderer requests the limits of that tier and no more, so a game cannot come to depend on the computer it was made on. OpenGL devices always use `portable`.
+- **Weaker devices.** Below the game's tier the player shows `RG-GRAPHICS` with the tier it needs, and does not start.
+- **Exports.** `cook`, `export`, named builds and MCP jobs refuse a target that cannot reach the game's tier, before they write anything. The browser preview of an `advanced` game still runs, on `standard`, and logs a warning.
+- **Reports.** `rgine validate` shows the game's tier, and captures, profiles, error reports and the browser's `render_stats` show the one in use as `renderingTier`. MCP capabilities list the highest tier of each export target.
+- **Comparing.** `rgine capture --tier portable` draws on a lower tier than the device has. Changing `tier` during a live preview needs a restart.
+
+The engine keeps ownership of render passes. A tier describes the device, and a [view style](#view-styles) the look.
 
 ### View styles
 

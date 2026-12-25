@@ -921,6 +921,13 @@ The copy was measured on the same Mac with `rgine profile --render` at 1280 × 7
 
 The colour image adds 3.5 MiB at that size. These times do not predict a phone, where storing and loading the images between passes costs more memory bandwidth. Measure on physical phones before relying on `reads_scene` there.
 
+## Rendering tiers
+
+- `m3_8_rendering_tier_exports` checks the default tier, a `standard` web package, and that `advanced` is refused for web, itch.io, Android and iOS before any file is written.
+- `m3_8_pixel_view_is_the_same_on_every_tier` captures the Two Views fixture on each tier and compares the files byte for byte.
+
+On 2026-12-25 both passed on Linux with the lavapipe software adapter. macOS, Windows and mobile have not been run.
+
 ## Memory soak
 
 The [memory fixture](../fixtures/memory/room.rhai) changes scenes every half second without input. Its three rooms preload each other's assets, retain a banner for one scene change and keep a map until its space is needed. The [asset budget](architecture.md#memory-rules) is tight enough that every round evicts something.

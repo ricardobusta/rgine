@@ -548,6 +548,10 @@ impl Session {
             self.project.manifest.services == candidate.manifest.services,
             "service provider configuration changed, restart required"
         );
+        ensure!(
+            self.project.manifest.tier == candidate.manifest.tier,
+            "rendering tier changed, restart required"
+        );
         self.modules.check()?;
         ensure!(
             self.project.manifest.modules == candidate.manifest.modules

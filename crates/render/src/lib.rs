@@ -60,6 +60,7 @@ pub mod shaders;
 mod shadow;
 mod sky_image;
 mod sprites;
+mod tiers;
 #[cfg(not(target_arch = "wasm32"))]
 mod ui_flow;
 mod ui_image;
@@ -381,6 +382,7 @@ struct FrameFences {
 }
 
 struct Renderer {
+    tier: rgine_runtime::Tier,
     fences: FrameFences,
     lost: std::sync::Arc<std::sync::Mutex<Option<String>>>,
     format: wgpu::TextureFormat,
@@ -503,7 +505,9 @@ impl Renderer {
         adapter: &wgpu::Adapter,
         format: wgpu::TextureFormat,
         profile: bool,
+        range: &rgine_runtime::TierRange,
     ) -> Result<Self> {
+        let tier = tiers::select(adapter, range)?;
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 required_features: adapter.features()
@@ -516,8 +520,7 @@ impl Renderer {
                     } else {
                         wgpu::Features::empty()
                     }),
-                required_limits: wgpu::Limits::downlevel_webgl2_defaults()
-                    .using_resolution(adapter.limits()),
+                required_limits: tiers::limits(tier, adapter),
                 ..Default::default()
             })
             .await?;
@@ -538,6 +541,7 @@ impl Renderer {
         let material = MaterialTexture::new(&device, &queue, None, 0, MaterialFilter::Linear);
         let shadows = ShadowMap::new(&device, 1);
         Ok(Self {
+            tier,
             fences: FrameFences::default(),
             lost,
             format,

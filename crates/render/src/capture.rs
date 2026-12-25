@@ -8,6 +8,7 @@ pub struct Capture {
     pub png: Vec<u8>,
     pub backend: String,
     pub adapter: String,
+    pub tier: rgine_runtime::Tier,
 }
 
 pub fn capture(game: &Session) -> Result<Capture> {
@@ -27,7 +28,12 @@ pub fn capture(game: &Session) -> Result<Capture> {
         depth_or_array_layers: 1,
     };
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    let mut render = pollster::block_on(Renderer::new(&adapter, format, false))?;
+    let mut render = pollster::block_on(Renderer::new(
+        &adapter,
+        format,
+        false,
+        &game.project.manifest.tiers(),
+    ))?;
     let target = render.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("capture"),
         size: capture_size,
@@ -110,5 +116,6 @@ pub fn capture(game: &Session) -> Result<Capture> {
         png,
         backend: format!("{:?}", info.backend),
         adapter: info.name,
+        tier: render.tier,
     })
 }

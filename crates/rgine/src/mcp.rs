@@ -162,6 +162,10 @@ impl Server {
                     "capture":"optional-host-gpu","reload":"preview_reload",
                     "browser":{"command":"rgine --project PATH preview","reload":"on-save",
                         "separateSession":true,"pollIntervalMs":100}},
+                "renderingTier":{"manifestField":"tier", "minimum":project.manifest.tier,
+                    "targetMaximums":rgine_runtime::ExportTarget::ALL.into_iter()
+                        .map(|target| (target, target.cook_target().tier()))
+                        .collect::<std::collections::BTreeMap<_, _>>()},
                 "scripts":"rhai",
                 "entityActivation":{"scriptField":"active","snapshotField":"inactiveEntities"},
                 "animationClips":{"sceneField":"skeletons.ID.clips","scriptField":"animations",
@@ -355,7 +359,7 @@ impl Server {
                             ));
                             crate::workspace::atomic_write(&path, &image.png)?;
                             let mut snapshot = current.report(Ok(()))?;
-                            snapshot["capture"] = json!({"path":path,"backend":image.backend,"adapter":image.adapter});
+                            snapshot["capture"] = json!({"path":path,"backend":image.backend,"adapter":image.adapter,"renderingTier":image.tier});
                             return Ok(snapshot);
                         }
                     }

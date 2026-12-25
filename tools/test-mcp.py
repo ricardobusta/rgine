@@ -96,6 +96,12 @@ def exercise(server, root):
     assert capabilities["exportTargets"] == ["web-static", "itch-html5-zip"] + (
         {"darwin": ["macos", "ios"], "linux": ["linux"], "win32": ["windows"]}.get(sys.platform, [])) + ["android"]
     assert set(capabilities["pendingExportTargets"]) == set()
+    assert capabilities["renderingTier"] == {
+        "manifestField": "tier", "minimum": "portable",
+        "targetMaximums": {"web-static": "standard", "itch-html5-zip": "standard",
+                           "android": "standard", "ios": "standard",
+                           "macos": "advanced", "linux": "advanced", "windows": "advanced"},
+    }
     assert set(capabilities["pendingExportTargets"]).isdisjoint(capabilities["exportTargets"])
     assert "asset_cook" in capabilities["operations"]
     assert "target" in tools["asset_cook"]["required"]

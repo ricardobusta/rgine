@@ -59,6 +59,9 @@ impl<'a> Selection<'a> {
         } else {
             &profile.targets
         };
+        for target in targets {
+            project.check_tier(target.cook_target())?;
+        }
         Ok(targets
             .iter()
             .map(|&target| Self {
@@ -105,6 +108,7 @@ impl<'a> Selection<'a> {
         output: &Path,
         progress: &Progress,
     ) -> Result<Value> {
+        project.check_tier(self.target.cook_target())?;
         rgine_render::ui_html::check_project(project)?;
         let release = self.mode == BuildMode::Release;
         let host = host_override.map_or_else(|| self.host(workspace, engine), Path::to_owned);

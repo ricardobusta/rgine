@@ -11,6 +11,12 @@ use std::sync::Arc;
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub version: u32,
+    /// The lowest rendering tier that the game runs on. Players use the best one
+    /// that the device has.
+    #[serde(default, skip_serializing_if = "crate::Tier::is_portable")]
+    pub tier: crate::Tier,
+    #[serde(skip)]
+    pub(crate) forced_tier: Option<crate::Tier>,
     #[serde(default, skip_serializing_if = "crate::ServiceConfig::is_empty")]
     pub services: crate::ServiceConfig,
     /// Limit of decoded asset payloads in CPU memory on every target.

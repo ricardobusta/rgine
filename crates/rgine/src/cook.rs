@@ -188,6 +188,7 @@ pub fn run_with_progress(
 ) -> Result<Bundle> {
     progress.step("cook", 0, 0)?;
     project.check_modules(target)?;
+    project.check_tier(target)?;
     let (mut manifest, mut sources) = project.cook(target)?;
     let cache = workspace.artifacts()?.join("cache");
     let profile = project

@@ -104,7 +104,8 @@ List game-defined content schemas and fixture parameters in the project guide. A
 
 `build_export_profile` queues one target from a named project build profile.
 Check `exportTargets` and `pendingExportTargets` in the capabilities resource
-before queuing a build. An unfinished packaging target can appear in a named
+before queuing a build. Compare `renderingTier.minimum` with the target in
+`renderingTier.targetMaximums`, because a target below it is refused. An unfinished packaging target can appear in a named
 profile and supports `asset_cook`. An export job for that target fails before
 publishing an artifact.
 Supply `profileName`, `target`, `revision` and `operation`. Use

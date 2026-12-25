@@ -47,7 +47,11 @@ pub fn measure(
     let mut rendering = Vec::with_capacity(frames as usize);
     let resolution = [session.frame.viewport.width, session.frame.viewport.height];
     let (mut offscreen, render_error) = if render {
-        match rgine_render::Offscreen::with_size(frames, resolution) {
+        match rgine_render::Offscreen::for_tiers(
+            frames,
+            resolution,
+            &session.project.manifest.tiers(),
+        ) {
             Ok(renderer) => (Some(renderer), None),
             Err(error)
                 if error
@@ -146,8 +150,9 @@ pub fn measure(
         |r| r.backend.as_str(),
     );
     let adapter = offscreen.as_ref().map(|r| &r.adapter);
+    let tier = offscreen.as_ref().map(|r| r.tier);
     let mut report = json!({"scenario":name,"revision":session.project.revision,"seed":scenario.seed,
-        "backend":backend,"adapter":adapter,"renderRequested":render,"renderAvailable":offscreen.is_some(),
+        "backend":backend,"adapter":adapter,"renderingTier":tier,"renderRequested":render,"renderAvailable":offscreen.is_some(),
         "renderError":render_error,"resolution":render.then_some(resolution),"os":std::env::consts::OS,"arch":std::env::consts::ARCH,
         "build":if cfg!(debug_assertions){"debug"}else{"release"},
         "frames":frames,"warmup":warmup,"elapsedMs":elapsed_ms,

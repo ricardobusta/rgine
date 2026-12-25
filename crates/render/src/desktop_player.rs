@@ -498,7 +498,7 @@ impl Player {
             }
             println!(
                 "{}",
-                json!({"revision":self.package.revision,"backend":surface.backend,"adapter":surface.adapter,
+                json!({"revision":self.package.revision,"backend":surface.backend,"adapter":surface.adapter,"renderingTier":surface.tier(),
                 "presentedFrames":self.presented,"mouseCaptured":self.captured,"scene":game.frame.scene,"tick":game.frame.tick,
                 "viewport":game.frame.viewport,"state":game.frame.state,"hudScale":surface.hud_scale_factor(),"hudLayout":hud_layout,"hudActions":hud_actions,
                 "hudPixels":hud_pixels})
@@ -635,10 +635,11 @@ impl ApplicationHandler for Player {
             } else {
                 attributes.with_inner_size(LogicalSize::new(1280, 720))
             };
+            let range = self.game.host.tiers();
             let created = event_loop
                 .create_window(attributes)
                 .map_err(anyhow::Error::from)
-                .and_then(|window| DesktopSurface::new(Arc::new(window)));
+                .and_then(|window| DesktopSurface::new(Arc::new(window), range));
             match created {
                 Ok(surface) => {
                     self.game.started(&surface);

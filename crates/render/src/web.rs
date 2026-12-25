@@ -160,7 +160,7 @@ impl Player {
         decoded: Option<js_sys::Map>,
     ) -> Result<Player, JsValue> {
         let project = read_project(&files, None, index, decoded)?;
-        let game = Session::start(project, seed).map_err(load_error)?;
+        let mut game = Session::start(project, seed).map_err(load_error)?;
         let instance = wgpu::util::new_instance_with_webgpu_detection(&wgpu::InstanceDescriptor {
             backends: if webgl {
                 wgpu::Backends::GL
@@ -193,9 +193,20 @@ impl Player {
             &adapter,
             config.format,
             profile && backend == wgpu::Backend::BrowserWebGpu,
+            &game.project.manifest.tiers(),
         )
         .await
-        .map_err(js_error)?;
+        .map_err(load_error)?;
+        let needed = game.project.manifest.tier;
+        if renderer.tier < needed {
+            // An export for the web refuses such a project. The preview shows it.
+            let message = format!(
+                "drawn on the {} tier, because browsers lack the minimum tier {}",
+                renderer.tier.name(),
+                needed.name()
+            );
+            game.write_log(rgine_runtime::Level::Warning, "rendering", &message);
+        }
         // The browser checks shaders in the background, so wait for all of them
         // here instead of showing scenes without some surfaces. The first frame
         // reports a rejected one, so that the player can continue without it.
@@ -469,6 +480,7 @@ impl Player {
             .map_or((0, 0, 0), sprites::Batch::stats);
         serde_json::json!({
             "memory":self.game.memory(),
+            "renderingTier":self.renderer.tier,
             "gpuAssets":assets,
             "gpuAssetBytes":assets.bytes(),
             "gpuTargetBytes":self.renderer.target_bytes(),

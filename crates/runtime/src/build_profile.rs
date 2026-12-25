@@ -18,6 +18,16 @@ pub enum ExportTarget {
 }
 
 impl ExportTarget {
+    pub const ALL: [Self; 7] = [
+        Self::WebStatic,
+        Self::ItchHtml5Zip,
+        Self::Macos,
+        Self::Linux,
+        Self::Windows,
+        Self::Android,
+        Self::Ios,
+    ];
+
     pub fn is_web(self) -> bool {
         matches!(self, Self::WebStatic | Self::ItchHtml5Zip)
     }

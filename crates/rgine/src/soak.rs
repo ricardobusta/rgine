@@ -48,7 +48,13 @@ pub fn soak(project: Project, options: &Options, progress: &Progress) -> Result<
     let viewport = session.frame.viewport;
     let mut screen = options
         .render
-        .then(|| rgine_render::Offscreen::with_size(1, [viewport.width, viewport.height]))
+        .then(|| {
+            rgine_render::Offscreen::for_tiers(
+                1,
+                [viewport.width, viewport.height],
+                &session.project.manifest.tiers(),
+            )
+        })
         .transpose()?;
     let duration = Duration::from_secs_f64(options.minutes * 60.);
     let interval = duration / SAMPLES;
