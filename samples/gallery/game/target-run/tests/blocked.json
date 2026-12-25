@@ -2,10 +2,13 @@
   "seed": 1,
   "steps": [
     {"input":{"actions":["2"]},"expect":{"/scene":"range"}},
-    {"input":{"look":[27.47,-4.6],"actions":["interact"]},"expect":{"/state/notice":"Blocked","/state/hits":0,"/state/shots":1}},
+    {"input":{"look":[27.47,-4.6],"actions":["interact"]},"expect":{"/state/notice":"Bullseye!  +25","/state/score":25,"/state/hits":1,"/state/shots":1,"/state/hidden/bullseye-1":false}},
     {"input":{"actions":["interact"]},"expect":{"/state/shots":1}},
-    {"ticks":3006,"expect":{"/state/wave":2,"/state/beaten":0}},
-    {"input":{"look":[-27.78,-2.52],"actions":["interact"]},"expect":{"/state/notice":"Not the owl!  -30","/state/score":0,"/state/hits":0}},
+    {"ticks":13},
+    {"input":{"actions":["interact"]},"expect":{"/state/notice":"Blocked","/state/score":25,"/state/hits":1,"/state/shots":2}},
+    {"ticks":60,"expect":{"/state/hidden/bullseye-1":true}},
+    {"ticks":2932,"expect":{"/state/wave":2,"/state/beaten":0,"/state/hidden/bullseye-1":false}},
+    {"input":{"look":[-27.78,-2.52],"actions":["interact"]},"expect":{"/state/notice":"Not the owl!  -30","/state/score":0,"/state/hits":1}},
     {"ticks":91}
   ]
 }

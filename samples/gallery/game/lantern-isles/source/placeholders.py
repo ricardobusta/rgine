@@ -5,7 +5,7 @@ import random
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared/source"))
-from shapes import Mesh  # noqa: E402
+from shapes import Mesh, linear  # noqa: E402
 
 rng = random.Random(5)
 SAMPLE = "lantern-isles"
@@ -55,7 +55,6 @@ def island(width, depth, thick, top=GRASS, tufts=True):
         colors.append(ROCK[level % 3] if level < 3 else SOIL)
     rings.append([(x * width / 2, -.2, z * depth / 2) for x, z in outline])
     rings.append([(x * width / 2, 0, z * depth / 2) for x, z in outline])
-    from shapes import linear
     mesh.loft(rings, [linear(c) for c in (*colors[:4], top)], (True, False))
     mesh.face(rings[-1], linear(top), (0, -1, 0))
     if tufts:
@@ -69,8 +68,15 @@ def island(width, depth, thick, top=GRASS, tufts=True):
 def tree(palm=False):
     mesh = Mesh()
     if palm:
-        for i in range(5):
-            mesh.round(i * i * .05, i * .55, 0, [(0, .17 - i * .02), (.56, .15 - i * .02)], "b58455" if i % 2 else "a07148", 7)
+        # One bent trunk up to the crown. Each band flares under the next, like old leaf scars.
+        rings, colors = [], []
+        for i in range(7):
+            for step, flare in ((i, 1), (i + .9, 1.22)):
+                height, radius = step / 6.9, (.2 - step * .014) * flare
+                rings.append([(.95 * height ** 1.8 + radius * math.cos(k * math.tau / 7), 2.85 * height,
+                               radius * math.sin(k * math.tau / 7)) for k in range(7)])
+                colors.append(linear("b58455" if i % 2 else "a07148"))
+        mesh.loft(rings, colors[:-1])
         for i in range(7):
             leaf = Mesh().ball(0, 0, -.8, .22, .07, .85, "4fae62" if i % 2 else "68c274", 6, 4)
             mesh.add(leaf.turned((0, 0, 0), x=-22).turned((0, 0, 0), y=i * 360 / 7).moved(.95, 2.85, 0))

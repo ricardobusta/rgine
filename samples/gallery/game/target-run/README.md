@@ -15,6 +15,7 @@ to aim with one thumb and tap the **Fire** button on the other side.
 | Imp, fast | 20 | 1 |
 | Moth, flies | 30 | 1 |
 | Brute, from the fourth wave | 50 | 3 |
+| Bullseye on a plank, once a wave | 25 | 1 |
 
 [range.rhai](scripts/range.rhai) follows the view ray in `event.aim`. It meets
 each rail in turn, first the wood and then the monsters behind it. Monsters come
@@ -32,7 +33,7 @@ python3 samples/gallery/game/target-run/source/placeholders.py
 python3 samples/gallery/game/target-run/source/level.py
 ```
 
-`round` plays all five waves, beats all 36 monsters and earns three stars. `blocked` checks a shot that meets wood
-and one that meets an owl. The last two commands rebuild the meshes and the waves. The
+`round` plays all five waves, beats all 36 monsters and earns three stars. `blocked` checks shots that meet wood,
+a bullseye and an owl. The last two commands rebuild the meshes and the waves. The
 [browser probe](../../../../tools/test-target-run.mjs) shoots with real mouse
 clicks on WebGPU and WebGL2.

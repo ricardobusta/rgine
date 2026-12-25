@@ -276,7 +276,12 @@ def build():
         plank.box(i * .3 - .75, 0, 0, .285, 1.9 + .1 * ((i * 7) % 3 - 1), .08, "c68c54" if i % 2 else WOOD)
     for y in (.35, 1.45):
         plank.box(0, y, -.07, 1.75, .16, .06, DARK)
-    save(plank.add(board(circle(0, 1.02, .4), "d9534a", thick=.05).moved(z=-.1), board(circle(0, 1.02, .24), CREAM, thick=.05).moved(z=-.13), board(circle(0, 1.02, .1), "d9534a", thick=.05).moved(z=-.16)), "obstacle-plank")
+    save(plank, "obstacle-plank")
+    # The bullseye hangs on the plank until a shot knocks it off. It lands face up.
+    for i, tilt in enumerate((0, 25, 55, 90)):
+        disc = Mesh().add(board(circle(0, 0, .4), "d9534a", thick=.05), board(circle(0, 0, .24), CREAM, thick=.05).moved(z=-.03),
+                          board(circle(0, 0, .1), "d9534a", thick=.05).moved(z=-.06))
+        save(disc.turned((0, 0, 0), x=tilt), f"bullseye-{i}")
     fir = Mesh().box(0, 0, 0, .34, .6, .1, DARK)
     for y, w, h, tint in ((.45, 2, .95, "3f8a4e"), (1.1, 1.6, .85, "4fa05c"), (1.7, 1.15, .9, "65b46c")):
         fir.add(board([(-w / 2, y), (w / 2, y), (0, y + h)], tint).moved(z=-y * .02))

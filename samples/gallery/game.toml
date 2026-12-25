@@ -256,6 +256,10 @@ monster-moth-4 = { path = "game/target-run/assets/models/monster-moth-4.rgm" }
 monster-moth-5 = { path = "game/target-run/assets/models/monster-moth-5.rgm" }
 monster-moth-6 = { path = "game/target-run/assets/models/monster-moth-6.rgm" }
 monster-moth-7 = { path = "game/target-run/assets/models/monster-moth-7.rgm" }
+bullseye-0 = { path = "game/target-run/assets/models/bullseye-0.rgm" }
+bullseye-1 = { path = "game/target-run/assets/models/bullseye-1.rgm" }
+bullseye-2 = { path = "game/target-run/assets/models/bullseye-2.rgm" }
+bullseye-3 = { path = "game/target-run/assets/models/bullseye-3.rgm" }
 obstacle-cloud = { path = "game/target-run/assets/models/obstacle-cloud.rgm" }
 obstacle-plank = { path = "game/target-run/assets/models/obstacle-plank.rgm" }
 obstacle-tree = { path = "game/target-run/assets/models/obstacle-tree.rgm" }

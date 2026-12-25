@@ -29,7 +29,7 @@ COVERS = [(0, "wagon", -5.8, 0), (0, "plank", 5.2, 0), (1, "tree", -5.2, .012), 
 
 def main():
     scene = json.loads(SCENE.read_text())
-    moving = tuple(kind + "-" for kind in COUNTS) + ("obstacle-",)
+    moving = tuple(kind + "-" for kind in COUNTS) + ("obstacle-", "bullseye-")
     entities = [entity for entity in scene["entities"] if not entity["id"].startswith(moving)]
     monsters, obstacles = [], []
 
@@ -49,6 +49,9 @@ def main():
         half, high = SIZE[kind]
         add(f"obstacle-{i}", [x, 0, RAILS[rail]], "obstacle-" + kind)
         obstacles.append({"id": f"obstacle-{i}", "x": float(x), "speed": float(speed), "y": 0.0, "z": RAILS[rail], "half": half, "low": -1.0, "high": high})
+        if kind == "plank":
+            add(f"bullseye-{i}", [x, 1.02, RAILS[rail] + .1], "bullseye-0", [f"bullseye-{n}" for n in range(1, 4)])
+            obstacles[-1]["bullseye"] = f"bullseye-{i}"
     waves = [{"title": title, "monsters": [[tick, kind, rail, side, float(stop)] for tick, kind, rail, side, stop in monsters_]}
              for title, monsters_ in WAVES]
     scene["data"] = {"rails": RAILS, "monsters": monsters, "obstacles": obstacles, "waves": waves}

@@ -297,7 +297,7 @@ of a brute, three stars and the best-score checkpoint. On macOS at
 `cc271e8` with local changes, `python3 tools/test-parity.py samples/gallery
 --scenario round` passed all 80 assertions and compared 95 snapshots on
 each Chrome backend with the native preview. The other routes
-check wood and owl hits, pause and retry, and versioned best-score restore.
+check wood, bullseye and owl hits, pause and retry, and versioned best-score restore.
 The [browser probe](../tools/test-target-run.mjs) uses mouse clicks, hits a
 moving monster, pauses and restores a stored best score on WebGPU and WebGL2.
 
