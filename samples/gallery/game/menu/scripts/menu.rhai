@@ -49,9 +49,9 @@ fn update(state, event) {
     else if wait == 0 {
         wait = 14;
         if x.abs() >= y.abs() { pick = (pick + if x > 0.0 { 1 } else { 15 }) % 16; }
-        // The nine Retro covers sit below the six larger ones.
-        else if y < 0.0 && pick < 7 { pick = 7 + pick * 8 / 6; }
-        else if y > 0.0 && pick > 6 { pick = ((pick - 7) * 6 + 4) / 8; }
+        // Both rows share their columns, and the first row is shorter.
+        else if y < 0.0 && pick < 7 { pick += 7; }
+        else if y > 0.0 && pick > 6 { pick = min(pick - 7, 6); }
     }
     state = #{saves:saves, pick:pick, wait:wait, completionCount:completed.len()};
     let open = ();

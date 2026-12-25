@@ -34,6 +34,10 @@ genre_action_rpg = "Action RPG"
 genre_platformer_3d = "3D Platformer"
 genre_racing_3d = "3D Racing"
 genre_action_rpg_3d = "3D Action RPG"
+genre_shooting = "Shooting"
+genre_strategy = "Strategy"
+genre_exploration = "Exploration"
+genre_farming = "Farming"
 
 [localization.locales.ar]
 direction = "rtl"
