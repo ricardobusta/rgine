@@ -58,7 +58,7 @@ try{
         await press("sell_1");
         assert.equal(await text("credits"),"37","the first guest pays ten coins for two apples");
         assert.equal(await text("doneText"),"1 / 20");
-        await page.waitForTimeout(100);
+        await page.waitForFunction(()=>document.querySelector("canvas").dataset.save!=="pending",null,{polling:50});
         assert.equal(await page.locator("canvas").getAttribute("data-save"),"saved",
             mode+" IndexedDB checkpoint did not finish");
 
