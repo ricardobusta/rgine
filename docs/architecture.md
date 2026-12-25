@@ -1288,7 +1288,7 @@ support. Conversion reports identify simplifications in the asset.
 
 ### Project profiles
 
-Keep original files and the profile in the game repository. Run `rgine --project PATH cook --target web` to populate the ignored cache without packaging. Both browser export modes use the web profile automatically. The live preview uses the authored files. Cook profiles exist for `web`, `windows`, `macos`, `linux`, `android` and `ios`. Executable exports are available for web, macOS, Linux, Windows, Android development and iOS Simulator development.
+Keep original files and the profile in the game repository. Run `rgine --project PATH cook --target web` to populate the ignored cache without packaging. Both browser export modes use the web profile automatically. The live preview uses the authored files. Cook profiles exist for `web`, `windows`, `macos`, `linux`, `android` and `ios`. Executable exports are available for web, macOS, Linux, Windows, Android development and unsigned release, and iOS Simulator development.
 
 ```toml
 # Optional top-level cap on active, staged and retiring CPU asset payloads.
@@ -1441,7 +1441,8 @@ ZIPs, native desktop and Android packages, and iOS Simulator development
 packages. Native release builds enable it by default. Native development
 builds keep scripts readable unless explicitly hardened. Game WGSL shaders
 and HUD documents ship as authored on every target. The artifact manifest
-and build report record original and packaged script bytes. Native player builds strip public symbols
+and build report record original and packaged script bytes. Native player builds
+strip public symbols
 from the package while keeping a matching debug image outside it. Release
 archives retain the original scripts and line maps for `rgine explain-error`.
 Authored scripts and the ordinary cook cache retain their source text.

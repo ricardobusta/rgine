@@ -1168,6 +1168,18 @@ targets = ["ios"]
         self.assertEqual(len(simulator_apps), 2)
         self.assertTrue(all(not item["compatible"] and "simctl" in item["reason"]
                             for item in simulator_apps))
+        script = self.root / "board.rhai"
+        source = script.read_bytes() + b"\n// An authored script note.\n"
+        script.write_bytes(source)
+        hardened = self.root / ".rgine/builds/hardened-ios.app"
+        hardened_report = self.invoke("export", "--development", "--target", "ios",
+                                      "--harden", "--output", hardened)
+        hardened_index = json.loads((hardened / "project.json").read_text())
+        packed = (hardened / hardened_index["files"]["board.rhai"]).read_bytes()
+        self.assertEqual(hardened_index["protection"], hardened_report["protection"])
+        self.assertEqual(hardened_index["protection"]["scripts"], "rhai-compact")
+        self.assertNotIn(b"An authored script note", packed)
+        self.assertEqual(script.read_bytes(), source)
         manifest.write_text(manifest.read_text() + """
 [budgets.ios]
 max_uncompressed_bytes = 1
