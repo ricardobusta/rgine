@@ -48,6 +48,7 @@ const ATTRIBUTES: &[&str] = &[
     "data-opacity",
     "data-reference",
     "data-shift",
+    "data-selectable",
     "aria-label",
     "aria-live",
     "role",

@@ -8,6 +8,7 @@ export function createInspector(game, blocked, clearInput) {
             position:fixed;z-index:5;inset:0 0 0 auto;box-sizing:border-box;width:var(--inspector-width);
             overflow:auto;padding:16px;background:#121c25;color:#eaf2fa;border-left:1px solid #355067;
             font:14px system-ui,sans-serif;color-scheme:dark;
+            user-select:text;-webkit-user-select:text;
         }
         #scene-inspector h1 {margin:0 0 7px;font-size:1.2rem}
         #scene-inspector section + section {margin-top:18px;border-top:1px solid #355067;padding-top:6px}

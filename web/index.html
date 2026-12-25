@@ -6,16 +6,19 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Rgine</title>
   <style>
-    body {margin:0; background:#101216; color:#fff; font:16px system-ui; overflow:hidden}
+    body {margin:0; background:#101216; color:#fff; font:16px system-ui; overflow:hidden;
+      user-select:none; -webkit-user-select:none}
     canvas {display:block; width:100vw; height:100dvh; touch-action:none}
     :root {
       --rgine-safe-top:env(safe-area-inset-top,0px);--rgine-safe-right:env(safe-area-inset-right,0px);
       --rgine-safe-bottom:env(safe-area-inset-bottom,0px);--rgine-safe-left:env(safe-area-inset-left,0px)}
     main {position:fixed; inset:0; pointer-events:none}
+    /* Only controls take the pointer. The rest of a HUD lets it through to the game. */
+    :where(button,[data-action],[data-move]) {pointer-events:auto}
+    :where([data-selectable]) {pointer-events:auto; cursor:text; user-select:text; -webkit-user-select:text}
     [data-safe-area]{position:fixed!important;box-sizing:border-box;
       top:var(--rgine-safe-top)!important;right:var(--rgine-safe-right)!important;
       bottom:var(--rgine-safe-bottom)!important;left:var(--rgine-safe-left)!important}
-    button {pointer-events:auto}
     [data-stick],[data-button]{position:absolute;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
       box-sizing:border-box;border-radius:50%;border:1px solid #ffffff8c;background:#10122170;color:#fff;
       bottom:calc(env(safe-area-inset-bottom) + 24px)}
@@ -39,7 +42,7 @@
     /* HUD styles are global, so reset what they set for this element. */
     #version {all:initial; position:fixed; left:calc(var(--rgine-safe-left) + 8px); bottom:calc(var(--rgine-safe-bottom) + 6px);
       font:11px/1.2 ui-monospace,monospace; color:#fff; opacity:.7; text-shadow:0 0 2px #000,0 1px 2px #000; pointer-events:none}
-    #status {position:absolute; inset:44% 10% auto; text-align:center}
+    #status {position:absolute; inset:44% 10% auto; text-align:center; pointer-events:none}
   </style>
 </head>
 <body>

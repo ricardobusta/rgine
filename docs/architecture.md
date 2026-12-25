@@ -1150,6 +1150,12 @@ A HUD outside the canvas subset is laid out as a document on native players and 
 
 **Controls.** `data-stick`, `data-button`, `data-move`, `data-look` and `data-locale` follow the web player's rules for touch, mouse and keys. A held control keeps its finger when the finger leaves it, and releases when the control hides, the scene changes or the window loses its focus. The stick's knob follows the finger, and `[data-active]` matches a held control. A `data-locale` button changes the language in the next tick. With a `save_id` the choice goes to the versioned `locale` slot, and the next run restores it before its first frame.
 
+**Pointer and text selection.** Only controls take clicks and touches: buttons, sticks and elements with `data-action`, `data-move` or `data-look`. Text, images and panels let them through to the game. In the browser, players cannot select text either. Add `data-selectable` to an element whose text they should be able to select and copy, such as a room code. That element then takes the pointer, and the browser draws its HUD. Native players accept the attribute, but have no text selection yet. A web panel that must stop clicks sets `pointer-events:auto` in its CSS, which native players ignore.
+
+```html
+<output data-bind="roomCode" data-selectable></output>
+```
+
 **Fonts.** Every native player contains Noto Sans for Latin, Greek and Cyrillic, and a small font of symbols. The engine's tools also have [Noto Sans Arabic and Noto Sans JP](../assets/fonts/README.md). Cooking for a native target looks for characters that the player lacks in the project's documents, scripts and HUDs, and packs only the fonts that have them, under `rgine/fonts/`. A font gets reduced to the characters found, but a font of a script that joins its letters stays whole, because the joining rules need every form. The gallery's Japanese takes 5 KB and Arabic 142 KB. The cook report lists the sizes in `fonts`. Web packages contain none, because browsers bring their own fonts.
 
 For another script, name TTF or OTF files of the project. They come before the engine's fonts and are reduced in the same way. Check that their licence allows that.
