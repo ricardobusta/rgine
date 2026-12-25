@@ -551,6 +551,13 @@ export class Player {
         }
     }
     /**
+     * Show a moment between the last two ticks, from 0 to 1.
+     * @param {number} moment
+     */
+    show_between(moment) {
+        wasm.player_show_between(this.__wbg_ptr, moment);
+    }
+    /**
      * @returns {string}
      */
     snapshot() {
@@ -680,6 +687,17 @@ export class Player {
      */
     track_audio(bytes) {
         wasm.player_track_audio(this.__wbg_ptr, bytes);
+    }
+    /**
+     * The project's HUD scale on a page of this size in CSS pixels, or nothing
+     * if the project sets none.
+     * @param {number} width
+     * @param {number} height
+     * @returns {number | undefined}
+     */
+    ui_scale(width, height) {
+        const ret = wasm.player_ui_scale(this.__wbg_ptr, width, height);
+        return ret === Number.MAX_SAFE_INTEGER ? undefined : ret;
     }
 }
 if (Symbol.dispose) Player.prototype[Symbol.dispose] = Player.prototype.free;
@@ -2747,12 +2765,12 @@ function __wbg_get_imports() {
             arg0.writeTexture(arg1, arg2, arg3, arg4);
         }, arguments); },
         __wbindgen_generic_0000000000000001: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 1317, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 1316, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_665846a0c8c62c44___convert__closures_____invoke___wasm_bindgen_665846a0c8c62c44___JsValue______true_);
             return ret;
         },
         __wbindgen_generic_0000000000000002: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 3515, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 3514, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_665846a0c8c62c44___convert__closures_____invoke___wasm_bindgen_665846a0c8c62c44___JsValue__core_7d5f0a2ba6a62c33___result__Result_____wasm_bindgen_665846a0c8c62c44___JsError___true_);
             return ret;
         },

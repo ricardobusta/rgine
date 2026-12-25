@@ -6,31 +6,35 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Rgine</title>
   <style>
-    body {margin:0; background:#101216; color:#fff; font:16px system-ui; overflow:hidden}
+    body {margin:0; background:#101216; color:#fff; font:16px system-ui; overflow:hidden;
+      user-select:none; -webkit-user-select:none}
     canvas {display:block; width:100vw; height:100dvh; touch-action:none}
     :root {
+      --rgine-ui-scale:1;
       --rgine-safe-top:env(safe-area-inset-top,0px);--rgine-safe-right:env(safe-area-inset-right,0px);
       --rgine-safe-bottom:env(safe-area-inset-bottom,0px);--rgine-safe-left:env(safe-area-inset-left,0px)}
     main {position:fixed; inset:0; pointer-events:none}
+    /* Only controls take the pointer. The rest of a HUD lets it through to the game. */
+    :where(button,[data-action],[data-move]) {pointer-events:auto}
+    :where([data-selectable]) {pointer-events:auto; cursor:text; user-select:text; -webkit-user-select:text}
     [data-safe-area]{position:fixed!important;box-sizing:border-box;
-      top:var(--rgine-safe-top)!important;right:var(--rgine-safe-right)!important;
-      bottom:var(--rgine-safe-bottom)!important;left:var(--rgine-safe-left)!important}
-    button {pointer-events:auto}
+      top:calc(var(--rgine-safe-top) / var(--rgine-ui-scale))!important;right:calc(var(--rgine-safe-right) / var(--rgine-ui-scale))!important;
+      bottom:calc(var(--rgine-safe-bottom) / var(--rgine-ui-scale))!important;left:calc(var(--rgine-safe-left) / var(--rgine-ui-scale))!important}
     [data-stick],[data-button]{position:absolute;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
       box-sizing:border-box;border-radius:50%;border:1px solid #ffffff8c;background:#10122170;color:#fff;
-      bottom:calc(env(safe-area-inset-bottom) + 24px)}
-    [data-stick]{width:clamp(96px,25vmin,152px);aspect-ratio:1;left:calc(env(safe-area-inset-left) + 24px)}
-    [data-stick="look"]{left:auto;right:calc(env(safe-area-inset-right) + 24px)}
+      bottom:calc(env(safe-area-inset-bottom) / var(--rgine-ui-scale) + 24px)}
+    [data-stick]{width:clamp(96px,calc(25vmin / var(--rgine-ui-scale)),152px);aspect-ratio:1;left:calc(env(safe-area-inset-left) / var(--rgine-ui-scale) + 24px)}
+    [data-stick="look"]{left:auto;right:calc(env(safe-area-inset-right) / var(--rgine-ui-scale) + 24px)}
     [data-stick]::after{content:"";position:absolute;inset:32%;background:currentColor;border-radius:50%;
       transform:translate(var(--stick-x,0px),var(--stick-y,0px));box-shadow:0 2px 12px #0005;opacity:.85}
-    [data-button]{width:clamp(64px,17vmin,92px);aspect-ratio:1;right:calc(env(safe-area-inset-right) + 24px);font:bold 16px system-ui}
+    [data-button]{width:clamp(64px,calc(17vmin / var(--rgine-ui-scale)),92px);aspect-ratio:1;right:calc(env(safe-area-inset-right) / var(--rgine-ui-scale) + 24px);font:bold 16px system-ui}
     [data-safe-area] [data-stick],[data-safe-area] [data-button]{bottom:24px}
     [data-safe-area] [data-stick]{left:24px}
     [data-safe-area] [data-stick="look"]{left:auto;right:24px}
     [data-safe-area] [data-button]{right:24px}
     [data-stick][data-floating]{left:0;right:auto;top:0;bottom:0;width:50%;aspect-ratio:auto;border:0;border-radius:0;background:none;opacity:.5}
     [data-stick][data-floating]::before,[data-stick][data-floating]::after{content:"";position:absolute;inset:auto;box-sizing:border-box;
-    border-radius:50%;left:var(--anchor-x,calc(var(--rgine-safe-left) + 88px));top:var(--anchor-y,calc(100% - var(--rgine-safe-bottom) - 88px))}
+    border-radius:50%;left:var(--anchor-x,calc(var(--rgine-safe-left) / var(--rgine-ui-scale) + 88px));top:var(--anchor-y,calc(100% - var(--rgine-safe-bottom) / var(--rgine-ui-scale) - 88px))}
     [data-stick][data-floating]::before{width:128px;height:128px;margin:-64px 0 0 -64px;border:1px solid #ffffff8c;background:#10122170}
     [data-stick][data-floating]::after{width:46px;height:46px;margin:-23px 0 0 -23px}
     [data-safe-area] [data-floating]::before,[data-safe-area] [data-floating]::after{left:var(--anchor-x,88px);top:var(--anchor-y,calc(100% - 88px))}
@@ -39,12 +43,12 @@
     /* HUD styles are global, so reset what they set for this element. */
     #version {all:initial; position:fixed; left:calc(var(--rgine-safe-left) + 8px); bottom:calc(var(--rgine-safe-bottom) + 6px);
       font:11px/1.2 ui-monospace,monospace; color:#fff; opacity:.7; text-shadow:0 0 2px #000,0 1px 2px #000; pointer-events:none}
-    #status {position:absolute; inset:44% 10% auto; text-align:center}
+    #status {position:absolute; inset:44% 10% auto; text-align:center; pointer-events:none}
   </style>
 </head>
 <body>
   <canvas aria-label="Game"></canvas>
-  <main></main>
+  <rgine-ui><main></main></rgine-ui>
   <output id="status">Open this game over HTTP or HTTPS. If you opened index.html directly, serve this folder and open its server URL.</output>
   <script type="module" src="./player.js"></script>
 </body>

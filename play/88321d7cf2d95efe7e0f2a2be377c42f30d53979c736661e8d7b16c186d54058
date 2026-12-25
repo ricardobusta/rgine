@@ -1,5 +1,5 @@
 <style>
-main{pointer-events:auto;box-sizing:border-box;height:100%;display:flex;flex-direction:column;justify-content:space-between;gap:10px;padding:18px 4vw 30px;background:radial-gradient(ellipse at top,#34406e,#141830 72%);color:#f6f3ff;font:500 15px/1.4 system-ui,sans-serif;--g:min(11.5vw,22vh);--r:min(9vw,14.5vh)}
+main{box-sizing:border-box;height:100%;display:flex;flex-direction:column;justify-content:space-between;gap:10px;padding:18px 4vw 30px;background:radial-gradient(ellipse at top,#34406e,#141830 72%);color:#f6f3ff;font:500 15px/1.4 system-ui,sans-serif;--g:min(9.2vw,16.5vh);--gap:calc((92vw - 9*var(--g))/8)}
 .bar{display:flex;align-items:center;justify-content:space-between}
 h1{margin:0;font:800 24px/1 system-ui}
 h2{margin:0 0 9px;font:700 13px/1 system-ui;letter-spacing:.14em;text-transform:uppercase;color:#b7bfe6}
@@ -11,15 +11,14 @@ h2{margin:0 0 9px;font:700 13px/1 system-ui;letter-spacing:.14em;text-transform:
 .hero p{margin:0 0 14px;max-width:44ch;color:#d5daf2}
 .hero button{padding:10px 26px;border:0;border-radius:22px;background:var(--ink);color:#1b1f3a;font:700 15px system-ui;cursor:pointer}
 .hero .art{width:27vh;height:27vh}
-.row{display:flex;justify-content:space-between;gap:12px}
-.card{position:relative;padding:0;border:0;background:none;color:#f6f3ff;text-align:center;cursor:pointer;font:600 13px/1.2 system-ui;width:var(--g)}
+/* Both rows share the same columns, so every cover has the same size and place. */
+.row{display:flex;gap:10px var(--gap)}
+.card{position:relative;display:flex;flex-direction:column;align-items:center;padding:0;border:0;background:none;color:#f6f3ff;flex:none;text-align:center;cursor:pointer;font:600 13px/1.2 system-ui;width:var(--g)}
 .card .art{width:var(--g);height:var(--g);background:#232a4c}
 .card span{display:block;margin-top:9px}
 .card em{display:block;font:500 11px/1.2 system-ui;color:#b7bfe6}
 .card .ring{position:absolute;top:-5px;left:-5px;width:calc(var(--g) + 4px);height:calc(var(--g) + 4px);border:3px solid #fff2c9;border-radius:6px}
-.retro .card{width:var(--r);font-size:12px}
-.retro .card .art{width:var(--r);height:var(--r);image-rendering:pixelated}
-.retro .card .ring{width:calc(var(--r) + 4px);height:calc(var(--r) + 4px)}
+.retro .card .art{image-rendering:pixelated}
 .retro .card span strong{color:#ffe08a}
 .label{display:flex;justify-content:space-between}
 .label p{margin:0;font:600 12px/1 system-ui;color:#b7bfe6}
@@ -27,8 +26,9 @@ h2{margin:0 0 9px;font:700 13px/1 system-ui;letter-spacing:.14em;text-transform:
 .keys{position:absolute;right:4vw;bottom:9px;font:500 12px/1 system-ui;color:#b7bfe6}
 button:focus-visible{outline:3px solid #fff2c9;outline-offset:3px}
 @media(pointer:coarse){.keys{display:none}}
-@media(max-height:520px){.stage{display:none}main{--g:min(13.4vw,28vh);--r:min(9vw,20vh);padding-top:10px;gap:6px}.card em{display:none}}
-@media(max-aspect-ratio:1/1){.stage,.keys{display:none}main{--g:min(28vw,15vh);--r:min(28vw,11vh);justify-content:flex-start;gap:18px}.row{flex-wrap:wrap;justify-content:space-around;gap:12px 8px}.card em{display:none}}
+@media(max-height:520px){.stage{display:none}main{--g:min(9.2vw,25vh);padding-top:10px;gap:6px}.card em{display:none}}
+@media(max-aspect-ratio:1/1){.stage,.keys{display:none}main{--g:min(21vw,12vh);--gap:calc((92vw - 4*var(--g))/3);justify-content:flex-start;gap:18px}.row{flex-wrap:wrap}.card em{display:none}}
+@media(max-aspect-ratio:1/1) and (max-height:620px){main{--g:min(21vw,9vh);padding:10px 4vw;gap:10px}.row{gap:6px var(--gap)}.card{font-size:10px}.card span{margin-top:4px}}
 </style>
 <div class="bar"><h1 data-l10n="sample_title">Rgine Gallery</h1><button class="settings" data-action="settings" data-l10n="settings">Settings</button></div>
 <div class="stage">
@@ -51,13 +51,13 @@ button:focus-visible{outline:3px solid #fff2c9;outline-offset:3px}
 </div>
 <div class="grid">
 <div class="games"><h2 data-l10n="games">Games</h2><div class="row">
-<button class="card" data-action="1"><div class="ring" data-visible="pick0"></div><div class="art" data-image="cover-sunwake"></div><span>Sunwake</span></button>
-<button class="card" data-action="2" data-capture><div class="ring" data-visible="pick1"></div><div class="art" data-image="cover-target-run"></div><span>Target Run</span></button>
-<button class="card" data-action="3"><div class="ring" data-visible="pick2"></div><div class="art" data-image="cover-lantern-isles"></div><span>Lantern Isles</span></button>
-<button class="card" data-action="4"><div class="ring" data-visible="pick3"></div><div class="art" data-image="cover-rush-hour"></div><span>Rush Hour</span></button>
-<button class="card" data-action="5"><div class="ring" data-visible="pick4"></div><div class="art" data-image="cover-verdant-walk"></div><span>Verdant Reach</span></button>
-<button class="card" data-action="6"><div class="ring" data-visible="pick5"></div><div class="art" data-image="cover-pocket-orchard"></div><span>Pocket Orchard</span></button>
-<button class="card" data-action="7" data-capture><div class="ring" data-visible="pick6"></div><div class="art" data-image="cover-ember-depths"></div><span>Ember Depths</span></button>
+<button class="card" data-action="1"><div class="ring" data-visible="pick0"></div><div class="art" data-image="cover-sunwake"></div><span>Sunwake</span><em data-l10n="genre_puzzle">Puzzle</em></button>
+<button class="card" data-action="2" data-capture><div class="ring" data-visible="pick1"></div><div class="art" data-image="cover-target-run"></div><span>Target Run</span><em data-l10n="genre_shooting">Shooting</em></button>
+<button class="card" data-action="3"><div class="ring" data-visible="pick2"></div><div class="art" data-image="cover-lantern-isles"></div><span>Lantern Isles</span><em data-l10n="genre_platformer_3d">3D Platformer</em></button>
+<button class="card" data-action="4"><div class="ring" data-visible="pick3"></div><div class="art" data-image="cover-rush-hour"></div><span>Rush Hour</span><em data-l10n="genre_strategy">Strategy</em></button>
+<button class="card" data-action="5"><div class="ring" data-visible="pick4"></div><div class="art" data-image="cover-verdant-walk"></div><span>Verdant Reach</span><em data-l10n="genre_exploration">Exploration</em></button>
+<button class="card" data-action="6"><div class="ring" data-visible="pick5"></div><div class="art" data-image="cover-pocket-orchard"></div><span>Pocket Orchard</span><em data-l10n="genre_farming">Farming</em></button>
+<button class="card" data-action="7" data-capture><div class="ring" data-visible="pick6"></div><div class="art" data-image="cover-ember-depths"></div><span>Ember Depths</span><em data-l10n="genre_fps">FPS</em></button>
 </div></div>
 <div class="retro"><div class="label"><h2 data-l10n="retro">Retro</h2><p><span data-l10n="stages_cleared">Stages cleared</span> <span data-bind="completionCount">0</span> / 9</p></div><div class="row">
 <button class="card" data-action="retro_1"><div class="ring" data-visible="pick7"></div><div class="art" data-image="cover-jump"></div><span><strong data-visible="done1">✓ </strong>Cloudstep</span><em data-l10n="genre_platformer">Platformer</em></button>

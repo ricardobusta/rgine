@@ -3,6 +3,7 @@ import {openSaves} from "./saves.js";
 import {errorWindow} from "./errors.js";
 import {queuePointer, validateControls, virtualControls} from "./controls.js";
 import {soundMemory} from "./sounds.js";
+import {scaleHud, setUiScale} from "./ui-scale.js";
 import {openMedia, plaintextAddress, prepare, preload, transfer} from "./stream.js";
 
 const canvas = document.querySelector("canvas");
@@ -16,7 +17,7 @@ safeProbe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;box-sizi
     "var(--rgine-safe-bottom) var(--rgine-safe-left)";
 document.body.append(safeProbe);
 const allowedTags = new Set("div section span button strong em br p h1 h2 h3 small label output style".split(" "));
-const allowedAttributes = new Set("style class data-action data-bind data-capture data-release data-visible data-move data-stick data-deadzone data-floating data-button data-look data-l10n data-locale data-presentation data-prompt data-player data-controls data-fake-reward data-fake-review data-service-diagnostic data-safe-area data-image data-opacity data-reference data-shift aria-label aria-live role".split(" "));
+const allowedAttributes = new Set("style class data-action data-bind data-capture data-release data-visible data-move data-stick data-deadzone data-floating data-button data-look data-l10n data-locale data-presentation data-prompt data-player data-controls data-fake-reward data-fake-review data-service-diagnostic data-safe-area data-image data-opacity data-reference data-shift data-selectable aria-label aria-live role".split(" "));
 const OPEN_CONTROLS = "open controls";
 const fakeRewardStatuses = new Set(["accepted", "confirmed", "cancelled", "closed", "failed", "unavailable"]);
 const fakeReviewStatuses = new Set(["accepted", "cancelled", "closed", "failed", "unavailable"]);
@@ -362,6 +363,7 @@ async function start() {
             canvas.height = size(canvas.clientHeight, Math.min(ratio, 2));
         }
         pixelRatio = ratio;
+        setUiScale(game.ui_scale(viewport.width, viewport.height));
         const hudScale = pixelViews ? ratio : canvas.width / Math.max(1, canvas.clientWidth);
         game.set_hud_insets(...safe.map(value => Math.round(value * hudScale)), hudScale);
     }
@@ -764,6 +766,7 @@ async function start() {
                 if (content.querySelector("[data-opacity],[data-reference],[data-shift]")) {
                     throw Error(`The HUD of ${scene} uses data-opacity, data-reference or data-shift with markup or CSS the engine canvas does not support`);
                 }
+                if (game.ui_scale(1, 1) !== undefined) scaleHud(content);
                 hud.append(content);
             }
             showImages();
@@ -893,6 +896,8 @@ async function start() {
             meter?.beforeRender(scene);
             advancePreload();
             streamSpriteTexture();
+            // The display refreshes at its own rate, so show the time since the last tick.
+            game.show_between(accumulated * 60);
             game.draw(canvas.width, canvas.height);
             meter?.end(now);
         } catch (error) {
@@ -917,6 +922,7 @@ async function start() {
                 JSON.stringify(project.localization) !== JSON.stringify(candidate.localization);
             const paths = candidate.stream.documents.filter(name=>candidate.files[name]!==project.files[name] ||
                 !project.stream.documents.includes(name));
+            const scaled = game.ui_scale(1, 1) !== undefined;
             preloading?.controller.abort();
             preloading = undefined;
             reloading=true;
@@ -933,7 +939,7 @@ async function start() {
             }
             meter.reset();
             document.title = project.name;
-            if (changed) scene = undefined;
+            if (changed || scaled !== (game.ui_scale(1, 1) !== undefined)) scene = undefined;
             else showImages();
             const frame = JSON.parse(game.snapshot());
             show(frame);

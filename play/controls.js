@@ -16,7 +16,9 @@ export function validateControls(root, actions) {
     }
 }
 
-// CSS pixels from the anchor of a floating stick to its full strength.
+import {uiScale} from "./ui-scale.js";
+
+// Authored pixels from the anchor of a floating stick to its full strength.
 const FLOATING_RADIUS = 44;
 
 export function virtualControls(hud, action, activateAudio) {
@@ -24,15 +26,16 @@ export function virtualControls(hud, action, activateAudio) {
     function drag(contact, event) {
         const el = contact.el;
         const rect = el.getBoundingClientRect();
+        const scale = uiScale();
         const place = [event.clientX - rect.left, event.clientY - rect.top];
         const floating = el.dataset.floating !== undefined;
         if (floating && !contact.anchor) {
             contact.anchor = place;
-            el.style.setProperty("--anchor-x", place[0] + "px");
-            el.style.setProperty("--anchor-y", place[1] + "px");
+            el.style.setProperty("--anchor-x", place[0] / scale + "px");
+            el.style.setProperty("--anchor-y", place[1] / scale + "px");
         }
         const middle = contact.anchor ?? [rect.width / 2, rect.height / 2];
-        const radius = floating ? FLOATING_RADIUS : Math.max(1, Math.min(rect.width, rect.height) * .32);
+        const radius = floating ? FLOATING_RADIUS * scale : Math.max(1, Math.min(rect.width, rect.height) * .32);
         const x = (place[0] - middle[0]) / radius;
         const y = (place[1] - middle[1]) / radius;
         const distance = Math.hypot(x,y);
@@ -42,8 +45,8 @@ export function virtualControls(hud, action, activateAudio) {
         const power = Math.max(0, length - zone) / (1 - zone);
         contact.x = power * dx;
         contact.y = -power * dy;
-        el.style.setProperty("--stick-x", dx * length * radius + "px");
-        el.style.setProperty("--stick-y", dy * length * radius + "px");
+        el.style.setProperty("--stick-x", dx * length * radius / scale + "px");
+        el.style.setProperty("--stick-y", dy * length * radius / scale + "px");
     }
     function release(id) {
         const contact = contacts.get(id);

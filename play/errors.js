@@ -71,7 +71,8 @@ export function errorWindow({isRelease, describe, onOpen, onResume, onQuit, onEr
             "padding:var(--rgine-safe-top) var(--rgine-safe-right) var(--rgine-safe-bottom) var(--rgine-safe-left)";
         const card = document.createElement("div");
         card.style.cssText = "box-sizing:border-box;width:min(720px,94vw);max-height:94vh;overflow:auto;padding:20px;" +
-            "border-radius:10px;border-top:6px solid #e5484d;background:#14172a;color:white;font:15px/1.45 system-ui";
+            "border-radius:10px;border-top:6px solid #e5484d;background:#14172a;color:white;font:15px/1.45 system-ui;" +
+            "user-select:text;-webkit-user-select:text";
         const title = document.createElement("h1");
         title.style.cssText = "margin:0 0 8px;font-size:20px";
         title.textContent = live ? "This edit was not applied"
@@ -91,7 +92,7 @@ export function errorWindow({isRelease, describe, onOpen, onResume, onQuit, onEr
         area.value = entry.details;
         area.setAttribute("aria-label", "Error details");
         area.style.cssText = "box-sizing:border-box;width:100%;height:min(260px,34vh);margin-bottom:12px;padding:8px;resize:vertical;" +
-            "border:0;border-radius:6px;background:#090d1f;color:#cfd6f5;font:12px/1.4 monospace;white-space:pre;user-select:text";
+            "border:0;border-radius:6px;background:#090d1f;color:#cfd6f5;font:12px/1.4 monospace;white-space:pre";
         const note = document.createElement("p");
         note.style.cssText = "margin:0 0 12px;color:#aeb6da";
         note.hidden = resumable;
