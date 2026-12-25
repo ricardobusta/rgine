@@ -1,0 +1,16 @@
+[package]
+name = "bench-bevy"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# The 3D set of Bevy without audio, gamepads and windows.
+bevy = { version = "=0.20.1", default-features = false, features = ["std", "default_app", "multi_threaded", "3d_bevy_render"] }
+bevy_rapier3d = { version = "=0.37.0", default-features = false, features = ["dim3"] }
+
+[profile.release]
+lto = "thin"
+strip = "debuginfo"
+
+[workspace]
