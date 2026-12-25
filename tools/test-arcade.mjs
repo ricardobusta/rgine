@@ -145,6 +145,8 @@ try {
                 await openSample(page,"retro_"+i,step);
                 await step(1);
                 await shot(i);
+                // A `data-look` element would turn the view with the movement keys.
+                assert.equal(await page.locator("[data-look]").count(),0);
                 if(i===1){
                     await play(replays.jump,3);
                     await page.waitForFunction(()=>document.querySelector("canvas").dataset.audio==="running",null,{polling:50});

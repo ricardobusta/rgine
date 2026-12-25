@@ -24,7 +24,7 @@ duplicates and preserving the order of first completion.
 | --- | --- | --- |
 | 1 | Cloudstep · `jump` | Three long levels with moving and crumbling platforms, springs, checkpoints and three hidden stars each. Land on enemies to beat them. |
 | 2 | Cargo Cove · `push` | Ten rooms of crates and pads, with ice in the middle of the way. Space undoes the last move, and the result compares your moves with the shortest known solution. |
-| 3 | Prism Rush · `aim` | Break every prism in three temples. Sentries glow red before they fire, and the Great Prism guards the last temple. Hold Space or the mouse button to fire, and drag or capture the mouse to aim. |
+| 3 | Prism Rush · `aim` | Break every prism in three temples. Sentries glow red before they fire, and the Great Prism guards the last temple. Move with WASD, click once to aim with the mouse, and hold the mouse button or Space to fire. |
 | 4 | Twin Posts · `command` | Five island maps. Click or tap one of your posts, then a neighbour, to send half of its soldiers. Camps train them, towers shoot, and holding both gold posts wins. |
 | 5 | Pine Circuit · `drive` | Three races of three laps, seen from above. Accelerate with W or Space and steer with A/D. Arrows on the road give speed, and grass, puddles and ice take it. |
 | 6 | Foxglove · `quest` | Explore a forest, a lake and ruins for three keys, stronger strikes and hidden hearts. The king of the slimes waits behind the last gate. |
