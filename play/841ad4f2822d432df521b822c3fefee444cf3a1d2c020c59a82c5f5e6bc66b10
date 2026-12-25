@@ -248,6 +248,22 @@ dependencies = []
 path = "game/ember-depths/assets/models/brute-walk-7.rgm"
 dependencies = []
 
+[assets.bullseye-0]
+path = "game/target-run/assets/models/bullseye-0.rgm"
+dependencies = []
+
+[assets.bullseye-1]
+path = "game/target-run/assets/models/bullseye-1.rgm"
+dependencies = []
+
+[assets.bullseye-2]
+path = "game/target-run/assets/models/bullseye-2.rgm"
+dependencies = []
+
+[assets.bullseye-3]
+path = "game/target-run/assets/models/bullseye-3.rgm"
+dependencies = []
+
 [assets.burst-0]
 path = "game/pocket-arcade/assets/models/burst-0.rgm"
 dependencies = []

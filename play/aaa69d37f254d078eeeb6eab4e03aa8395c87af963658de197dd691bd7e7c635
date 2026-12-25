@@ -38,7 +38,7 @@ button{color:inherit;font:inherit;cursor:pointer}
 <div data-visible="playing">
 <div class="hint">WASD / Arrows · Space &nbsp; <span data-bind="help"></span></div>
 <div class="touch-help" data-bind="help"></div>
-<div class="cross" data-look="jump" data-visible="aim">+</div>
+<div class="cross" data-visible="aim">+</div>
 <div class="touch"><div data-stick="move" data-visible="fixed" aria-label="Move"></div><button data-visible="press" data-button="hold" data-action="touch_jump">A</button><button data-visible="drive" data-button="hold" data-action="touch_jump">Gas</button></div>
 </div>
 <div class="win" data-visible="done"><h2 data-bind="result"></h2><p data-bind="summary"></p><div class="row"><button class="ui" data-action="start" data-visible="more">Next level</button><button class="ui" data-action="restart">Retry</button><button class="ui" data-action="Escape">Arcade</button></div></div>

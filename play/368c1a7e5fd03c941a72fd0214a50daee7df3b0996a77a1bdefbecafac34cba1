@@ -24,7 +24,7 @@ fn fresh(saves, best, level) {
         slots.push(#{id:m.id, kind:m.kind, on:false, x:0.0, y:0.0, z:0.0, way:1, stop:0.0, wait:0, hp:0, hurt:0, gone:0, pace:0});
     }
     #{saves:saves, best:best, slots:slots, clock:0, wave:0, since:-90, sent:0, score:0, combo:1, streak:0,
-      shots:0, hits:0, beaten:0, escaped:0, cooldown:0, paused:false, over:false, newBest:false,
+      shots:0, hits:0, beaten:0, escaped:0, cooldown:0, paused:false, over:false, newBest:false, fallen:#{},
       notice:"", noticeEnd:0, stars:0}
 }
 
@@ -45,7 +45,7 @@ fn send_out(s, level, line) {
     s
 }
 
-// What the shot meets first: #{slot} for a monster, #{block:true} for wood or #{}.
+// What the shot meets first: #{slot} for a monster, #{bullseye}, #{block:true} for wood or #{}.
 fn trace(s, level, from, ray) {
     let result = #{};
     if ray[2] > -0.05 { return result; }
@@ -57,7 +57,12 @@ fn trace(s, level, from, ray) {
         for o in level.obstacles {
             if o.z != rail { continue; }
             let away = x - obstacle_x(o, clock);
-            if away.abs() < o.half && y > o.low && y < o.high { result.block = true; return result; }
+            if away.abs() < o.half && y > o.low && y < o.high {
+                let up = y - 1.02;
+                if "bullseye" in o && !(o.bullseye in s.fallen) && away * away + up * up < 0.17 { result.bullseye = o.bullseye; }
+                else { result.block = true; }
+                return result;
+            }
         }
         reach = (rail - 1.2 - from[2]) / ray[2];
         x = from[0] + ray[0] * reach;
@@ -100,6 +105,7 @@ fn update(s, event) {
             s = send_out(s, level, wave[s.sent]);
             s.sent += 1;
         }
+        for id in s.fallen.keys() { s.fallen[id] += 1; }
         let busy = false;
         for i in 0..s.slots.len() {
             let m = s.slots[i];
@@ -150,6 +156,12 @@ fn update(s, event) {
                     }
                 }
                 s.slots[slot] = m;
+            } else if "bullseye" in found {
+                // Each one pays once a wave.
+                let points = 25 * s.combo;
+                s.fallen[found.bullseye] = 0;
+                s.hits += 1; s.streak += 1; s.score += points; s.notice = "Bullseye!  +" + points;
+                sound = "coin-sound";
             } else {
                 s.streak = 0;
                 s.notice = if "block" in found { sound = "wood"; "Blocked" } else { "Miss" };
@@ -160,7 +172,7 @@ fn update(s, event) {
 
         // The next wave starts when the range is empty.
         if s.sent == wave.len() && !busy {
-            if s.wave + 1 < level.waves.len() { s.wave += 1; s.sent = 0; s.since = -120; }
+            if s.wave + 1 < level.waves.len() { s.wave += 1; s.sent = 0; s.since = -120; s.fallen = #{}; }
             else {
                 s.over = true; sound = "awaken";
                 s.stars = if s.escaped <= 2 && s.hits * 100 >= s.shots * 75 { 3 } else if s.escaped <= 10 { 2 } else if s.beaten > 0 { 1 } else { 0 };
@@ -192,7 +204,16 @@ fn update(s, event) {
             else { m.pace / (if m.kind == "brute" { 7 } else { 4 }) % 8 };
     }
     for o in level.obstacles {
-        poses[o.id] = [obstacle_x(o, s.clock), o.y, o.z, 180.0];
+        let x = obstacle_x(o, s.clock);
+        poses[o.id] = [x, o.y, o.z, 180.0];
+        if "bullseye" in o {
+            // A hit knocks it off the plank and into the grass.
+            let fall = s.fallen.get(o.bullseye);
+            let t = if fall == () { 0.0 } else { min(fall, 24).to_float() };
+            s.hidden[o.bullseye] = fall != () && fall > 60;
+            poses[o.bullseye] = [x, max(0.12, 1.02 + t * 0.03 - t * t * 0.0033), o.z + 0.1 + t * 0.025, 180.0];
+            frames[o.bullseye] = min(3, t.to_int() / 6);
+        }
     }
     // Hold the crossbow in front of the view. It kicks back after a shot.
     let flat = max(0.01, (ray[0] * ray[0] + ray[2] * ray[2]).sqrt());
