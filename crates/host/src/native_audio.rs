@@ -135,7 +135,7 @@ fn music(session: &Session) -> Option<MusicTrack<'_>> {
         .as_ref()?;
     Some(MusicTrack {
         id: &music.asset,
-        bytes: session.assets.payload(&music.asset)?,
+        bytes: session.assets.shared_payload(&music.asset)?,
         gain: music.gain,
         paused: session.frame.suspended,
     })

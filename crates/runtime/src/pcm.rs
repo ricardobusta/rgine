@@ -10,8 +10,6 @@ pub(crate) struct Pcm<'a> {
     #[cfg(not(target_arch = "wasm32"))]
     pub bits: u16,
     #[cfg(not(target_arch = "wasm32"))]
-    pub stride: usize,
-    #[cfg(not(target_arch = "wasm32"))]
     pub data: &'a [u8],
     #[cfg(target_arch = "wasm32")]
     _data: &'a [u8],
@@ -86,8 +84,6 @@ pub(crate) fn parse_wav(bytes: &[u8], max_frames: usize) -> Result<Pcm<'_>> {
         channels,
         #[cfg(not(target_arch = "wasm32"))]
         bits,
-        #[cfg(not(target_arch = "wasm32"))]
-        stride,
         #[cfg(not(target_arch = "wasm32"))]
         data,
         #[cfg(target_arch = "wasm32")]

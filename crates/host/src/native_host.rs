@@ -543,6 +543,8 @@ impl NativeHost {
         };
         let saved = match (&game.frame.checkpoint, &mut self.checkpoint) {
             (Some(payload), Some(checkpoint)) => checkpoint.save(payload),
+            // The write of an earlier tick may have failed since.
+            (None, Some(checkpoint)) => checkpoint.take_failure().map_or(Ok(()), Err),
             _ => Ok(()),
         };
         let mut played = Ok(());
@@ -617,6 +619,11 @@ impl NativeHost {
                 self.step_lifecycle(None)?;
                 self.commit(audio)?;
             }
+        }
+        // The system may end the process as soon as this returns.
+        let stored = self.checkpoint.as_mut().map(NativeCheckpoint::finish);
+        if let Some(Err(error)) = stored {
+            self.environment(UNSAVED, "saves", &error);
         }
         Ok(())
     }

@@ -6,14 +6,74 @@ use anyhow::Context;
 use anyhow::{Result, ensure};
 #[cfg(feature = "audio-device")]
 use std::sync::{
-    Arc,
     atomic::{AtomicUsize, Ordering},
     mpsc::{self, SyncSender, TrySendError},
 };
+use std::{ops::Range, sync::Arc};
+
+/// Stereo samples of a voice.
+#[derive(Clone)]
+enum Samples {
+    Decoded(Vec<[f32; 2]>),
+    /// PCM frames in the asset itself. The mixer decodes each one when it plays,
+    /// so a long track starts at once and is not copied.
+    Asset {
+        bytes: Arc<[u8]>,
+        data: Range<usize>,
+        frame: FrameFormat,
+    },
+}
+
+impl Samples {
+    fn len(&self) -> usize {
+        match self {
+            Self::Decoded(samples) => samples.len(),
+            Self::Asset { data, frame, .. } => data.len() / frame.stride(),
+        }
+    }
+
+    #[inline]
+    fn get(&self, index: usize) -> [f32; 2] {
+        match self {
+            Self::Decoded(samples) => samples[index],
+            Self::Asset { bytes, data, frame } => {
+                let start = data.start + index * frame.stride();
+                frame.decode(&bytes[start..start + frame.stride()])
+            }
+        }
+    }
+}
+
+/// Unsigned 8-bit or signed little-endian 16-bit PCM, mono or stereo.
+#[derive(Clone, Copy)]
+struct FrameFormat {
+    bits: u16,
+    channels: u16,
+}
+
+impl FrameFormat {
+    fn stride(self) -> usize {
+        usize::from(self.bits / 8) * usize::from(self.channels)
+    }
+
+    #[inline]
+    fn decode(self, frame: &[u8]) -> [f32; 2] {
+        let sample = |channel: usize| -> f32 {
+            if self.bits == 8 {
+                (f32::from(frame[channel]) - 128.0) / 128.0
+            } else {
+                let i = channel * 2;
+                f32::from(i16::from_le_bytes([frame[i], frame[i + 1]])) / 32768.0
+            }
+        };
+        let left = sample(0);
+        [left, if self.channels == 2 { sample(1) } else { left }]
+    }
+}
 
 #[derive(Clone)]
 struct Voice {
-    samples: Vec<[f32; 2]>,
+    samples: Samples,
     cursor: f64,
     step: f64,
     left: f32,
@@ -28,7 +88,7 @@ struct Voice {
 pub struct MusicTrack<'a> {
     /// The track restarts when this changes.
     pub id: &'a str,
-    pub bytes: &'a [u8],
+    pub bytes: &'a Arc<[u8]>,
     pub gain: f32,
     pub paused: bool,
 }
@@ -59,7 +119,18 @@ impl MusicState {
 }
 
 fn music_voice(track: &MusicTrack, output_rate: u32) -> Result<Voice> {
-    let (rate, samples) = decode_wav(track.bytes, crate::pcm::MAX_WAV_FRAMES)?;
+    let pcm = crate::pcm::parse_wav(track.bytes, crate::pcm::MAX_WAV_FRAMES)?;
+    let rate = pcm.rate;
+    let frame = FrameFormat {
+        bits: pcm.bits,
+        channels: pcm.channels,
+    };
+    let start = pcm.data.as_ptr() as usize - track.bytes.as_ptr() as usize;
+    let samples = Samples::Asset {
+        data: start..start + pcm.data.len(),
+        bytes: track.bytes.clone(),
+        frame,
+    };
     let [left, right] = stereo_gains(track.gain, 0.);
     Ok(Voice {
         samples,
@@ -212,7 +283,7 @@ impl AudioMixer {
         }
         let [left, right] = stereo_gains(gain, pan);
         self.voices.push(Voice {
-            samples,
+            samples: Samples::Decoded(samples),
             cursor: 0.0,
             step: f64::from(rate) * f64::from(pitch) / f64::from(self.rate),
             left,
@@ -326,8 +397,8 @@ impl AudioMixer {
                     (index + 1).min(length - 1)
                 };
                 let fraction = (voice.cursor - index as f64) as f32;
-                let a = voice.samples[index];
-                let b = voice.samples[next];
+                let a = voice.samples.get(index);
+                let b = voice.samples.get(next);
                 let left = a[0] + (b[0] - a[0]) * fraction;
                 let right = a[1] + (b[1] - a[1]) * fraction;
                 frame[0] += left * voice.left * self.master_gain;
@@ -343,7 +414,8 @@ impl AudioMixer {
             .retain(|voice| voice.music || voice.cursor < voice.samples.len() as f64);
     }
 
-    /// Bytes of decoded samples in the active voices.
+    /// Bytes of decoded samples in the active voices. A music track counts as if
+    /// it were decoded, as browsers do, so a budget means the same everywhere.
     pub fn decoded_bytes(&self) -> usize {
         self.voices.iter().map(|v| v.samples.len() * 8).sum()
     }
@@ -548,7 +620,7 @@ impl AudioOutput {
         self.reserve(samples.len() * 8)?;
         let [left, right] = stereo_gains(gain, pan);
         let voice = Voice {
-            samples,
+            samples: Samples::Decoded(samples),
             cursor: 0.0,
             step: f64::from(rate) * f64::from(pitch) / f64::from(self.rate),
             left,
@@ -786,25 +858,15 @@ fn decode_wav(bytes: &[u8], max_frames: usize) -> Result<(u32, Vec<[f32; 2]>)> {
         rate,
         channels,
         bits,
-        stride,
         data,
         frames,
     } = crate::pcm::parse_wav(bytes, max_frames)?;
-    let bytes_per_sample = usize::from(bits / 8);
+    let format = FrameFormat { bits, channels };
     let mut output = Vec::with_capacity(frames);
-    for frame in data.chunks_exact(stride) {
-        let sample = |channel: usize| -> f32 {
-            let i = channel * bytes_per_sample;
-            if bits == 8 {
-                (f32::from(frame[i]) - 128.0) / 128.0
-            } else {
-                f32::from(i16::from_le_bytes([frame[i], frame[i + 1]])) / 32768.0
-            }
-        };
-        let left = sample(0);
-        let right = if channels == 2 { sample(1) } else { left };
-        output.push([left, right]);
-    }
+    output.extend(
+        data.chunks_exact(format.stride())
+            .map(|frame| format.decode(frame)),
+    );
     Ok((rate, output))
 }
 
@@ -814,7 +876,7 @@ mod tests {
 
     #[test]
     fn music_loops_pauses_and_survives_other_voices() -> Result<()> {
-        let clip = wav(16_000, 16, 1, &[8192, 16384]);
+        let clip = wav(16_000, 16, 1, &[8192, 16384]).into();
         let track = MusicTrack {
             id: "theme",
             bytes: &clip,
@@ -844,7 +906,7 @@ mod tests {
         // A track that cannot play fails once and leaves silence.
         let broken = MusicTrack {
             id: "broken",
-            bytes: b"RIFF",
+            bytes: &Arc::from(*b"RIFF"),
             ..track
         };
         assert!(mixer.sync_music(Some(broken)).is_err());
@@ -863,7 +925,7 @@ mod tests {
     #[cfg(feature = "audio-device")]
     #[test]
     fn device_counts_music_that_finds_no_free_voice() -> Result<()> {
-        let clip = wav(16_000, 16, 1, &[8192, 16384]);
+        let clip = wav(16_000, 16, 1, &[8192, 16384]).into();
         let track = MusicTrack {
             id: "theme",
             bytes: &clip,
@@ -995,6 +1057,36 @@ mod tests {
     }
 
     #[test]
+    fn music_sounds_like_the_decoded_clip_in_every_format() -> Result<()> {
+        for (bits, channels) in [(8, 1), (8, 2), (16, 1), (16, 2)] {
+            let clip: Arc<[u8]> = wav(
+                8_000,
+                bits,
+                channels,
+                &[3000, -20_000, 9000, 700, 32_000, -512],
+            )
+            .into();
+            let (mut music, mut effect) =
+                (AudioMixer::new(12_000, 1)?, AudioMixer::new(12_000, 1)?);
+            music.sync_music(Some(MusicTrack {
+                id: "theme",
+                bytes: &clip,
+                gain: 0.5,
+                paused: false,
+            }))?;
+            effect.play_wav(&clip, 0.5, 0.)?;
+            assert_eq!(music.decoded_bytes(), effect.decoded_bytes());
+            // The last sample blends into the start of the loop.
+            let mut blocks = [[[0.; 2]; 3]; 2];
+            music.render(&mut blocks[0]);
+            effect.render(&mut blocks[1]);
+            assert_ne!(blocks[0], [[0.; 2]; 3]);
+            assert_eq!(blocks[0], blocks[1], "{bits} bits, {channels} channels");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn mixes_resamples_pans_limits_and_releases_voices() -> Result<()> {
         let mut mixer = AudioMixer::new(16_000, 2)?;
         mixer.play_wav(&wav(8_000, 16, 1, &[16384, 0, -16384, 0]), 1.0, 0.0)?;
@@ -1075,7 +1167,7 @@ mod tests {
         let decoded = AtomicUsize::new(240);
         let dropped = AtomicUsize::new(0);
         let voice = |spatial_id| Voice {
-            samples: vec![[0.5; 2]; 10],
+            samples: Samples::Decoded(vec![[0.5; 2]; 10]),
             cursor: 0.,
             step: 1.,
             left: 0.,

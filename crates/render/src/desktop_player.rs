@@ -310,6 +310,7 @@ fn probe(
             && let Some(checkpoint) = &mut checkpoint
         {
             checkpoint.save(payload)?;
+            checkpoint.finish()?;
         }
         if let Some(audio) = &mut audio {
             let session = game.session().context("missing packaged session")?;

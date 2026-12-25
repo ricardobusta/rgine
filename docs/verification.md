@@ -1172,6 +1172,22 @@ the conversion of the result remains, as does the one of the event.
 All 31 gallery scenarios gave the same report before and after. So did 150,000
 random scripts in both interpreters, including errors and operation counts.
 
+### Music and checkpoint writes
+
+Measured on 2026-12-25 on the same machine, release build.
+
+| Work on the simulation thread | Before | After |
+| --- | --- | --- |
+| Start three minutes of 44.1 kHz stereo music | 21 ms | 2 us |
+| Start the largest gallery sound, 220 KB | 93 us | unchanged |
+| Store a checkpoint of 0.2 KB | 343 us, up to 698 us | on its own thread |
+| Store a checkpoint of 151 KB | 479 us, up to 976 us | on its own thread |
+
+Music plays from the bytes of its asset instead of a decoded copy. Sounds stay
+decoded, because their cost is small. The disk was a virtual one, so writes on a
+phone or a hard disk need their own measurement. Leaving the game still waits for
+the last checkpoint. A write that fails shows the notice in a later tick.
+
 ### Interpreting native GPU timings
 
 `gpuTimingScope: render_passes` spans the first render pass through the end of the main pass. Older geometry-only profiles use a different scope. Timestamp readback waits for GPU completion after each batch of up to 2,048 frames. The wait contributes to elapsed wall time and is excluded from CPU submission samples. Coverage is the fraction of measured frames with a positive interval. The profiler counts submitted triangles including reflected meshes, water and sprites. Render targets are excluded from GPU asset bytes.

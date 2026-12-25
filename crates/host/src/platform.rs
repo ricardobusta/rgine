@@ -62,6 +62,23 @@ pub trait SaveSlots {
     /// end of the process. After an error the old one is still intact. A record
     /// with a newer version must be refused.
     fn replace(&mut self, slot: &str, version: u32, payload: &Value) -> Result<()>;
+
+    /// The same, but this may return before the record is stored, so that a slow
+    /// disk does not hold a frame. A newer record of the slot may take its place.
+    /// Dropping the slots stores what is left.
+    fn replace_later(&mut self, slot: &str, version: u32, payload: &Value) -> Result<()> {
+        self.replace(slot, version, payload)
+    }
+
+    /// Why an earlier `replace_later` failed, once.
+    fn take_failure(&mut self) -> Option<anyhow::Error> {
+        None
+    }
+
+    /// Wait until every record is stored.
+    fn finish(&mut self) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// A finger on a touch screen. The system chooses `id` and may reuse it after

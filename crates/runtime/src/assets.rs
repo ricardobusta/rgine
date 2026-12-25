@@ -609,6 +609,11 @@ impl Residency {
     }
 
     pub fn payload(&self, id: &str) -> Option<&[u8]> {
+        self.shared_payload(id).map(|data| &**data)
+    }
+
+    /// The same bytes, for a user that keeps them after the lease ends.
+    pub fn shared_payload(&self, id: &str) -> Option<&Arc<[u8]>> {
         match self.live.get(id)? {
             Resident::Bytes(data) => Some(data),
             _ => None,
