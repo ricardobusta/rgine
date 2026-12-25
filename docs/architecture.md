@@ -89,29 +89,45 @@ label ignores the pointer and appears in every scene. Other exports omit it.
 
 ### Installed engines
 
-Each engine checkout keeps its own builds in `target`, and Cargo never deletes
-old ones. `rgine engines` shows and frees that space. It searches the folder that
-holds the running engine, up to four levels deep, and follows the engine links of
-games and Git worktrees. Pass `--search FOLDER` once per folder to look elsewhere.
+One file per user lists every known engine checkout and the projects that use each
+one. It is `tools/engines.json` in the Rgine data folder: `~/Library/Application
+Support/Rgine` on macOS, `~/.local/share/rgine` on Linux and `%LOCALAPPDATA%\Rgine`
+on Windows. Each command that opens a project updates it, and so does `rgine engines
+list`, which also searches for engines and games that never ran this version.
+
+A project is **active** when its folder exists and Rgine ran in it in the last 90
+days. A project found for the first time counts from that day. It uses the engine
+that it links, or else the last one that ran in it. It also uses an engine at its
+pinned commit or inside its folder. The `use` of each engine in the file is:
+
+| `use` | Meaning |
+| --- | --- |
+| `active` | At least one active project uses it |
+| `inactive` | Only inactive projects use it, including those whose folder is gone |
+| `none` | No known project uses it |
+
+When a project changes its engine version, the command names the engines left without
+an active project. Rgine never removes one on its own.
 
 | Command | Result |
 | --- | --- |
-| `rgine engines list` | Path, version, size and games of each engine, and the pin of each game |
-| `rgine engines clean [ENGINE...]` | Deletes intermediate Cargo files. Built programs, web players and other files in `target` stay, so linked games keep working. The next build takes longer |
-| `rgine engines remove ENGINE` | Deletes a checkout that no game needs |
+| `rgine engines list` | Version, size and projects of each engine, and whether it can be removed or why not |
+| `rgine engines prune` | Deletes the engines without projects. `--include-inactive` adds the inactive ones |
+| `rgine engines remove ENGINE` | Deletes one engine under the same rules |
+| `rgine engines clean [ENGINE...]` | Deletes intermediate Cargo files, which Cargo never does. Built programs, web players and other files in `target` stay, so linked games keep working. The next build takes longer |
+| `rgine engines forget GAME` | Takes a deleted or moved game out of the file |
 
-`clean` and `remove` only show the plan until you add `--apply`. `clean` skips a
-folder while Cargo builds in it.
+`prune`, `remove` and `clean` only show the plan until you add `--apply`. `clean`
+skips a folder while Cargo builds in it. `prune` and `remove` keep the running engine
+and any engine with uncommitted, ignored or stashed files or with commits that exist
+nowhere else. They also stop when a folder or game setting could not be read.
+Removing a worktree keeps its branch, and `git worktree add` restores the version.
 
-A game needs an engine that it links, that has its pinned commit, or that is inside
-its folder. `remove` also refuses the running engine, a checkout with uncommitted,
-ignored or stashed files, commits that exist nowhere else, and a search that could
-not read every folder or game setting. Removing a worktree keeps its branch.
-The search cannot see games in other folders, so include them with `--search`.
-
-Link games with the same pin to one checkout, and use a Git worktree for another
-version. These commands are only in the CLI, because an MCP session is limited to
-one project.
+The search covers the folder that holds the running engine, up to four levels deep,
+and Git worktrees. Pass `--search FOLDER` once per folder for a game elsewhere that
+never ran this version. Pins in older commits of a game do not count. Link games with
+the same pin to one checkout, and use a Git worktree for another version. These
+commands are only in the CLI, because an MCP session is limited to one project.
 
 ### Gallery on GitHub Pages
 

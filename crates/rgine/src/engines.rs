@@ -1,5 +1,7 @@
 //! Engine checkouts on this computer: what each one uses, which games need it,
 //! and removal of what no game needs.
+mod installed;
+
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
@@ -10,6 +12,7 @@ use std::{
 };
 
 use crate::toolchain::{git_text, local_engine_path, project_pin, source_checkout_default};
+pub use installed::remember;
 
 /// Folders below a search root that can hold a game or an engine.
 const SEARCH_DEPTH: usize = 4;
@@ -31,7 +34,8 @@ pub struct Options {
 
 #[derive(Subcommand)]
 enum Request {
-    /// List the engines with their size and the games that need each one.
+    /// List the engines with their size and the projects that use each one, and update the
+    /// installed engines file.
     List,
     /// Free the space of intermediate build files. Built programs and web players stay,
     /// so games keep working. The next build of that engine takes longer.
@@ -42,9 +46,23 @@ enum Request {
         #[arg(long)]
         apply: bool,
     },
-    /// Delete an engine that no game needs.
+    /// Delete every engine that no project uses and that holds no unsaved work.
+    Prune {
+        /// Also delete engines that only inactive projects use.
+        #[arg(long)]
+        include_inactive: bool,
+        /// Delete the engines. Without it the command only shows the plan.
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Take a deleted or moved game out of the installed engines file.
+    Forget { game: PathBuf },
+    /// Delete an engine that no project uses.
     Remove {
         engine: PathBuf,
+        /// Delete it even if inactive projects use it.
+        #[arg(long)]
+        include_inactive: bool,
         /// Delete the engine. Without it the command only shows the plan.
         #[arg(long)]
         apply: bool,
@@ -62,7 +80,19 @@ struct Game {
     path: PathBuf,
     pin: Option<String>,
     linked: Option<PathBuf>,
+    /// The engine that last ran in the game, when it links none.
+    ran: Option<PathBuf>,
     problem: Option<String>,
+    last_used: String,
+    active: bool,
+}
+
+/// What decides if an engine can go.
+struct Survey<'a> {
+    games: &'a [Game],
+    unreadable: &'a [PathBuf],
+    running: &'a Path,
+    include_inactive: bool,
 }
 
 #[derive(Default)]
@@ -73,10 +103,25 @@ struct Usage {
 }
 
 pub fn run(options: Options) -> Result<Value> {
-    run_from(options, &source_checkout_default())
+    let file = installed::file().context("no user data folder for the installed engines file")?;
+    run_from(options, &source_checkout_default(), &file)
 }
 
-fn run_from(options: Options, running: &Path) -> Result<Value> {
+fn run_from(options: Options, running: &Path, file: &Path) -> Result<Value> {
+    if let Request::Forget { game } = &options.command {
+        let game = game.canonicalize().unwrap_or_else(|_| game.clone());
+        installed::update(file, |installed| {
+            let known = installed.projects.len();
+            installed.projects.retain(|project| project.path != game);
+            ensure!(
+                installed.projects.len() < known,
+                "{} is not in the installed engines file",
+                game.display()
+            );
+            Ok(())
+        })?;
+        return Ok(json!({"forgotten":game}));
+    }
     let running = running.canonicalize().unwrap_or_else(|_| running.into());
     let roots = if options.search.is_empty() {
         vec![default_root(&running)]
@@ -97,13 +142,41 @@ fn run_from(options: Options, running: &Path) -> Result<Value> {
     if is_engine(&running) {
         found.engines.insert(running.clone());
     }
-    let games = found
-        .games
-        .iter()
-        .map(|path| game(path))
-        .collect::<Vec<_>>();
+    let known = installed::read(file)?;
+    for project in &known.projects {
+        if project.path.is_dir() {
+            search(&project.path, 0, &mut found);
+        }
+    }
+    let mut games = Vec::new();
+    for path in &found.games {
+        let known = known.projects.iter().find(|project| project.path == *path);
+        games.push(game(path, known));
+    }
+    for project in &known.projects {
+        if !found.games.contains(&project.path) {
+            // It could be on a disk that is not connected, so it only becomes inactive.
+            games.push(Game {
+                path: project.path.clone(),
+                pin: project.commit.clone(),
+                linked: None,
+                ran: project.engine.clone(),
+                problem: None,
+                last_used: project.last_used.clone(),
+                active: false,
+            });
+        }
+    }
+    for engine in &known.engines {
+        if is_engine(&engine.path) {
+            found.engines.insert(engine.path.clone());
+        }
+    }
     // A game can link an engine outside the searched folders.
-    for linked in games.iter().filter_map(|game| game.linked.as_ref()) {
+    for linked in games
+        .iter()
+        .flat_map(|game| game.linked.iter().chain(&game.ran))
+    {
         if is_engine(linked) {
             found.engines.insert(linked.clone());
         }
@@ -112,27 +185,48 @@ fn run_from(options: Options, running: &Path) -> Result<Value> {
         found.engines.extend(worktrees(&engine));
     }
 
+    let include_inactive = matches!(
+        options.command,
+        Request::Prune {
+            include_inactive: true,
+            ..
+        } | Request::Remove {
+            include_inactive: true,
+            ..
+        }
+    );
+    let survey = Survey {
+        games: &games,
+        unreadable: &found.unreadable,
+        running: &running,
+        include_inactive,
+    };
+    let engines = found.engines;
     let mut report = match options.command {
-        Request::List => list(&found.engines, &games, &running),
-        Request::Clean { engines, apply } => {
-            let engines = if engines.is_empty() {
-                found.engines
+        Request::List => list(&engines, &survey),
+        Request::Clean {
+            engines: chosen,
+            apply,
+        } => {
+            let chosen = if chosen.is_empty() {
+                engines.clone()
             } else {
-                engines
+                chosen
                     .iter()
                     .map(|path| checkout(path))
                     .collect::<Result<_>>()?
             };
-            clean(&engines, apply)
+            clean(&chosen, apply)
         }
-        Request::Remove { engine, apply } => remove(
-            &checkout(&engine)?,
-            &games,
-            &found.unreadable,
-            &running,
-            apply,
-        ),
+        Request::Prune { apply, .. } => prune(&engines, &survey, apply),
+        Request::Remove { engine, apply, .. } => remove(&checkout(&engine)?, &survey, apply),
+        Request::Forget { .. } => unreachable!("handled before the search"),
     }?;
+    installed::update(file, |installed| {
+        installed.replace(&engines, &games);
+        Ok(())
+    })?;
+    report["installedEnginesFile"] = json!(file);
     report["searched"] = json!(roots);
     report["unreadable"] = json!(found.unreadable);
     Ok(report)
@@ -209,7 +303,7 @@ fn search(path: &Path, depth: usize, found: &mut Found) {
     }
 }
 
-fn game(path: &Path) -> Game {
+fn game(path: &Path, known: Option<&installed::Project>) -> Game {
     let pin = project_pin(path);
     let linked = local_engine_path(path);
     let problem = pin
@@ -224,7 +318,11 @@ fn game(path: &Path) -> Game {
             .ok()
             .flatten()
             .map(|path| path.canonicalize().unwrap_or(path)),
+        ran: known.and_then(|project| project.engine.clone()),
         problem,
+        // A game that was never seen before counts from today.
+        last_used: known.map_or_else(installed::today, |project| project.last_used.clone()),
+        active: known.is_none_or(|project| installed::recent(&project.last_used)),
     }
 }
 
@@ -244,12 +342,8 @@ fn commit(engine: &Path) -> Option<String> {
     git_text(engine, &["rev-parse", "--verify", "HEAD^{commit}"]).ok()
 }
 
-/// Why each game needs the engine.
-fn needed_by(
-    engine: &Path,
-    commit: Option<&str>,
-    games: &[Game],
-) -> BTreeMap<PathBuf, &'static str> {
+/// Why each game uses the engine.
+fn used_by(engine: &Path, commit: Option<&str>, games: &[Game]) -> BTreeMap<PathBuf, &'static str> {
     games
         .iter()
         .filter_map(|game| {
@@ -257,6 +351,8 @@ fn needed_by(
                 "inside the game"
             } else if game.linked.as_deref() == Some(engine) {
                 "linked"
+            } else if game.linked.is_none() && game.ran.as_deref() == Some(engine) {
+                "last ran in it"
             } else if game.pin.is_some() && game.pin.as_deref() == commit {
                 "pinned commit"
             } else {
@@ -267,7 +363,7 @@ fn needed_by(
         .collect()
 }
 
-fn list(engines: &BTreeSet<PathBuf>, games: &[Game], running: &Path) -> Result<Value> {
+fn list(engines: &BTreeSet<PathBuf>, survey: &Survey) -> Result<Value> {
     let mut commits = BTreeSet::new();
     let mut total = 0;
     let mut reclaimable = 0;
@@ -277,31 +373,44 @@ fn list(engines: &BTreeSet<PathBuf>, games: &[Game], running: &Path) -> Result<V
         let usage = usage(engine);
         total += usage.total;
         reclaimable += usage.reclaimable;
-        let needed = needed_by(engine, commit.as_deref(), games);
+        let used = used_by(engine, commit.as_deref(), survey.games);
+        let active = used.keys().any(|path| {
+            let mut games = survey.games.iter();
+            games.any(|game| game.active && game.path == *path)
+        });
+        let kept = removable(engine, survey)
+            .err()
+            .map(|error| format!("{error:#}"));
         rows.push((
             usage.total,
             json!({
                 "path":engine,
                 "version":version(engine, commit.as_deref()),
                 "commit":commit,
-                "running":engine == running,
+                "running":engine == survey.running,
+                "use":if active { "active" } else if used.is_empty() { "none" } else { "inactive" },
+                "removable":kept.is_none(),
+                "keptBecause":kept,
                 "size":size(usage.total),
                 "cleanFrees":size(usage.reclaimable),
-                "neededBy":needed.iter().map(|(game, reason)| json!({"game":game,"reason":reason})).collect::<Vec<_>>(),
+                "usedBy":used.iter().map(|(game, reason)| json!({"game":game,"reason":reason})).collect::<Vec<_>>(),
             }),
         ));
         commits.extend(commit);
     }
     rows.sort_by_key(|(bytes, _)| std::cmp::Reverse(*bytes));
-    let games = games
+    let games = survey
+        .games
         .iter()
         .map(|game| {
             json!({
                 "path":game.path,
                 "pinnedCommit":game.pin,
                 "pinInstalled":game.pin.as_ref().map(|pin| commits.contains(pin)),
-                "linkedEngine":game.linked,
+                "engine":game.linked.as_ref().or(game.ran.as_ref()),
                 "problem":game.problem,
+                "lastUsed":game.last_used,
+                "active":game.active,
             })
         })
         .collect::<Vec<_>>();
@@ -471,32 +580,32 @@ fn file_space(metadata: &fs::Metadata, _: &mut HashSet<(u64, u64)>) -> u64 {
     metadata.len()
 }
 
-fn remove(
-    engine: &Path,
-    games: &[Game],
-    unreadable: &[PathBuf],
-    running: &Path,
-    apply: bool,
-) -> Result<Value> {
+/// The commit of an engine that is safe to delete, or the reason to keep it.
+fn removable(engine: &Path, survey: &Survey) -> Result<String> {
     ensure!(
-        engine != running,
-        "this command runs from {}; use another engine to remove it",
+        engine != survey.running,
+        "this command runs from {}",
         engine.display()
     );
     let commit =
         commit(engine).context("only an engine with its own Git checkout can be removed")?;
-    let needed = needed_by(engine, Some(&commit), games);
+    let used = used_by(engine, Some(&commit), survey.games);
+    let used = survey
+        .games
+        .iter()
+        .filter(|game| game.active || !survey.include_inactive)
+        .filter_map(|game| Some((&game.path, used.get(&game.path)?)))
+        .collect::<Vec<_>>();
     ensure!(
-        needed.is_empty(),
-        "games need this engine: {}",
-        needed
-            .iter()
+        used.is_empty(),
+        "projects use this engine: {}",
+        used.iter()
             .map(|(game, reason)| format!("{} ({reason})", game.display()))
             .collect::<Vec<_>>()
             .join(", ")
     );
     // An unreadable setting or folder could hide a game that needs this engine.
-    if let Some(game) = games.iter().find(|game| game.problem.is_some()) {
+    if let Some(game) = survey.games.iter().find(|game| game.problem.is_some()) {
         bail!(
             "cannot tell which engine {} needs: {}",
             game.path.display(),
@@ -504,12 +613,33 @@ fn remove(
         );
     }
     ensure!(
-        unreadable.is_empty(),
+        survey.unreadable.is_empty(),
         "cannot search {} for games",
-        unreadable[0].display()
+        survey.unreadable[0].display()
     );
+    unsaved_work(engine, engine.join(".git").is_file())?;
+    Ok(commit)
+}
+
+fn prune(engines: &BTreeSet<PathBuf>, survey: &Survey, apply: bool) -> Result<Value> {
+    let mut removed = Vec::new();
+    let mut kept = Vec::new();
+    let mut freed = 0;
+    for engine in engines {
+        match remove(engine, survey, apply) {
+            Ok(report) => {
+                freed += report["frees"]["bytes"].as_u64().unwrap_or_default();
+                removed.push(report);
+            }
+            Err(error) => kept.push(json!({"path":engine,"reason":format!("{error:#}")})),
+        }
+    }
+    Ok(json!({"applied":apply, "removes":removed, "keeps":kept, "frees":size(freed)}))
+}
+
+fn remove(engine: &Path, survey: &Survey, apply: bool) -> Result<Value> {
+    let commit = removable(engine, survey)?;
     let linked = engine.join(".git").is_file();
-    unsaved_work(engine, linked)?;
     let frees = usage(engine).total;
     if apply {
         if linked {
@@ -683,12 +813,21 @@ mod tests {
                     command,
                 },
                 &self.main,
+                &self.file(),
             )
+        }
+
+        fn file(&self) -> PathBuf {
+            self.root.join("data/engines.json")
         }
 
         fn remove(&self, engine: &str, apply: bool) -> Result<Value> {
             let engine = self.root.join(engine);
-            self.run(Request::Remove { engine, apply })
+            self.run(Request::Remove {
+                engine,
+                include_inactive: false,
+                apply,
+            })
         }
 
         fn rejects(&self, engine: &str, message: &str) {
@@ -697,12 +836,12 @@ mod tests {
             assert!(self.root.join(engine).exists());
         }
 
-        fn needed(&self, engine: &str) -> Value {
+        fn used(&self, engine: &str) -> Value {
             let path = self.root.join(engine);
             let report = self.run(Request::List).unwrap();
             let engines = report["engines"].as_array().unwrap();
             let row = engines.iter().find(|row| row["path"] == json!(path));
-            row.unwrap()["neededBy"].clone()
+            row.unwrap()["usedBy"].clone()
         }
     }
 
@@ -711,7 +850,7 @@ mod tests {
         let fixture = fixture();
         let game = fixture.root.join("games/puzzle");
         write(game.join("game.toml"), "");
-        assert_eq!(fixture.needed("old"), json!([]));
+        assert_eq!(fixture.used("old"), json!([]));
 
         let old = fixture.root.join("old");
         let commit = commit(&old).unwrap();
@@ -721,23 +860,159 @@ mod tests {
                 "format = 1\nrepository = \"https://example.invalid/rgine.git\"\ncommit = \"{commit}\"\n"
             ),
         );
-        assert_eq!(fixture.needed("old")[0]["reason"], "pinned commit");
-        fixture.rejects("old", "games need this engine");
+        assert_eq!(fixture.used("old")[0]["reason"], "pinned commit");
+        fixture.rejects("old", "projects use this engine");
 
         let link = toml::Value::String(old.display().to_string());
         write(
             game.join(".rgine/local.toml"),
             &format!("engine_path = {link}\n"),
         );
-        assert_eq!(fixture.needed("old")[0]["reason"], "linked");
+        assert_eq!(fixture.used("old")[0]["reason"], "linked");
 
         git(
             &fixture.main,
             &["clone", "-q", ".", "../games/puzzle/.rgine/engine"],
         );
         let own = "games/puzzle/.rgine/engine";
-        assert_eq!(fixture.needed(own)[0]["reason"], "inside the game");
-        fixture.rejects(own, "games need this engine");
+        assert_eq!(fixture.used(own)[0]["reason"], "inside the game");
+        fixture.rejects(own, "projects use this engine");
+    }
+
+    fn pin(game: &Path, engine: &Path) {
+        let commit = commit(engine).unwrap();
+        write(game.join("game.toml"), "");
+        write(
+            game.join("rgine.lock"),
+            &format!(
+                "format = 1\nrepository = \"https://example.invalid/rgine.git\"\ncommit = \"{commit}\"\n"
+            ),
+        );
+    }
+
+    #[test]
+    fn a_known_game_outside_the_search_keeps_its_engine() {
+        let fixture = fixture();
+        let elsewhere = tempdir().unwrap();
+        let game = elsewhere.path().canonicalize().unwrap().join("game");
+        pin(&game, &fixture.root.join("old"));
+        installed::record(&fixture.file(), &game, &fixture.main).unwrap();
+        fixture.rejects("old", "pinned commit");
+
+        // The game could be on a disk that is not connected.
+        fs::rename(&game, game.with_extension("away")).unwrap();
+        fixture.rejects("old", "pinned commit");
+        fixture.run(Request::Forget { game }).unwrap();
+        fixture.remove("old", true).unwrap();
+        assert!(
+            !fs::read_to_string(fixture.file())
+                .unwrap()
+                .contains("/old\"")
+        );
+    }
+
+    #[test]
+    fn a_damaged_file_stops_every_removal_and_is_not_replaced() {
+        let fixture = fixture();
+        write(fixture.file(), "not a list");
+        let prune = Request::Prune {
+            include_inactive: true,
+            apply: true,
+        };
+        assert!(fixture.run(prune).is_err());
+        assert!(fixture.root.join("old").exists());
+        assert!(installed::record(&fixture.file(), &fixture.root, &fixture.main).is_err());
+        assert_eq!(fs::read_to_string(fixture.file()).unwrap(), "not a list");
+    }
+
+    #[test]
+    fn the_file_shows_engines_that_only_inactive_projects_use() {
+        let fixture = fixture();
+        let game = fixture.root.join("game");
+        pin(&game, &fixture.root.join("old"));
+        let engine = |use_: &str| {
+            fixture.run(Request::List).unwrap();
+            let file: Value =
+                serde_json::from_str(&fs::read_to_string(fixture.file()).unwrap()).unwrap();
+            let engines = file["engines"].as_array().unwrap().clone();
+            let old = engines
+                .iter()
+                .find(|row| row["path"] == json!(fixture.root.join("old")));
+            assert_eq!(old.unwrap()["use"], use_);
+        };
+        engine("active");
+        let today = installed::today();
+        let old = fs::read_to_string(fixture.file())
+            .unwrap()
+            .replace(&today, "2020-01-31");
+        fs::write(fixture.file(), old).unwrap();
+        engine("inactive");
+        fixture.rejects("old", "pinned commit");
+        let prune = Request::Prune {
+            include_inactive: true,
+            apply: true,
+        };
+        fixture.run(prune).unwrap();
+        assert!(!fixture.root.join("old").exists());
+    }
+
+    #[test]
+    fn changing_the_version_of_a_game_reports_engines_left_unused() {
+        let fixture = fixture();
+        let game = fixture.root.join("game");
+        let old = fixture.root.join("old");
+        pin(&game, &old);
+        fixture.run(Request::List).unwrap();
+        let record = || installed::record(&fixture.file(), &game, &fixture.main).unwrap();
+        record();
+        assert!(record().is_empty());
+        pin(&game, &fixture.main);
+        assert_eq!(record(), [old]);
+        assert!(record().is_empty());
+    }
+
+    #[test]
+    fn prune_removes_only_what_the_list_calls_removable() {
+        let fixture = fixture();
+        git(
+            &fixture.main,
+            &["worktree", "add", "-q", "-b", "used", "../used"],
+        );
+        git(
+            &fixture.root.join("used"),
+            &["commit", "-qm", "third", "--allow-empty"],
+        );
+        git(
+            &fixture.main,
+            &["worktree", "add", "-q", "-b", "edited", "../edited", "old"],
+        );
+        write(fixture.root.join("edited/notes.md"), "draft");
+        pin(&fixture.root.join("game"), &fixture.root.join("used"));
+
+        let report = fixture.run(Request::List).unwrap();
+        let rows = report["engines"].as_array().unwrap();
+        let removable = rows.iter().filter(|row| row["removable"] == true);
+        let paths = removable.map(|row| &row["path"]).collect::<Vec<_>>();
+        assert_eq!(paths, [&json!(fixture.root.join("old"))]);
+
+        fixture
+            .run(Request::Prune {
+                include_inactive: false,
+                apply: false,
+            })
+            .unwrap();
+        assert!(fixture.root.join("old").exists());
+        let done = fixture
+            .run(Request::Prune {
+                include_inactive: false,
+                apply: true,
+            })
+            .unwrap();
+        assert_eq!(done["keeps"].as_array().unwrap().len(), 3);
+        assert!(!fixture.root.join("old").exists());
+        for kept in ["engine", "used", "edited"] {
+            assert!(fixture.root.join(kept).exists());
+        }
     }
 
     #[test]

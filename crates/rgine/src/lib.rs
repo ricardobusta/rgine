@@ -265,6 +265,10 @@ pub fn main() -> Result<()> {
         return Ok(());
     }
     let workspace = Workspace::open(&args.project)?;
+    // A first link has no earlier engine to compare with.
+    if !matches!(&args.command, Command::Link { .. }) || workspace.0.join("rgine.lock").is_file() {
+        engines::remember(&workspace.0);
+    }
     if let Command::ExplainError { text, symbols } = &args.command {
         let text = match text {
             Some(path) => std::fs::read_to_string(path)?,
@@ -303,6 +307,7 @@ pub fn main() -> Result<()> {
             args.allow_engine_override,
             &std::env::current_exe()?,
         )?;
+        engines::remember(&workspace.0);
         println!("{}", serde_json::to_string_pretty(&result)?);
         return Ok(());
     }
