@@ -54,7 +54,7 @@ try{
         assert.equal(await text("basket0"),"3","a tap on the middle tree should pick three apples");
         await press("claim");
         assert.equal(await text("basket0"),"8");
-        await step(420);
+        await step(180);
         await press("sell_1");
         assert.equal(await text("credits"),"37","the first guest pays ten coins for two apples");
         assert.equal(await text("doneText"),"1 / 20");
@@ -124,6 +124,7 @@ try{
         await page.evaluate(()=>window.advance(1));
         await openSample(page,6,ticks=>page.evaluate(n=>window.advance(n),ticks));
         assert.equal(await text("credits"),"77");
+        await press("gift");
         await page.locator('[data-fake-reward="confirmed"]').click();
         await page.evaluate(()=>window.advance(1));
         assert.equal(await text("credits"),"77",
