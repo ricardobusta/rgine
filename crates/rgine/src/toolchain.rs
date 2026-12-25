@@ -73,7 +73,7 @@ fn run_git(directory: &Path, args: &[&str]) -> Result<Output> {
     Ok(output)
 }
 
-fn git_text(directory: &Path, args: &[&str]) -> Result<String> {
+pub(crate) fn git_text(directory: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(run_git(directory, args)?.stdout)?
         .trim()
         .to_owned())
@@ -225,7 +225,15 @@ fn read_lock(project: &Path) -> Result<EngineLock> {
     Ok(lock)
 }
 
-fn local_engine_path(project: &Path) -> Result<Option<PathBuf>> {
+/// The commit in `rgine.lock`, when the project has one.
+pub(crate) fn project_pin(project: &Path) -> Result<Option<String>> {
+    if fs::symlink_metadata(project.join("rgine.lock")).is_err() {
+        return Ok(None);
+    }
+    Ok(Some(read_lock(project)?.commit))
+}
+
+pub(crate) fn local_engine_path(project: &Path) -> Result<Option<PathBuf>> {
     let path = project.join(".rgine/local.toml");
     match fs::symlink_metadata(&path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),

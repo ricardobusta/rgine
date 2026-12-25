@@ -87,6 +87,8 @@ Keep the game and engine in separate repositories. For local development, siblin
 
 From the engine checkout, `rgine --project ../game link --engine-path .` creates the pin and local Codex MCP configuration. Use `--update-pin` only when intentionally upgrading the engine commit. A dirty checkout needs the explicit `--allow-engine-override` flag for development work. Mark local browser playtests with `export --development`; release exports require the exact clean commit in `rgine.lock`.
 
+`rgine engines list` shows every engine checkout on this computer, its size and the games that need it. `rgine engines clean --apply` frees the space of old builds without breaking those games. See [installed engines](docs/architecture.md#installed-engines).
+
 Run `tools/check` for formatting, license review, Clippy, runtime contracts, and MCP integration. Use `tools/build-web` to build the portable browser runtime. For local iteration, `rgine export --development` writes to `.rgine/builds/web` by default; add `--itch` to create `.rgine/builds/itch-html5.zip` with `index.html` at the ZIP root. See the [web and itch.io target](docs/architecture.md#graphics-and-export-targets) and [license policy](docs/architecture.md#dependency-licenses) before adding a dependency.
 
 Run `python3 tools/build-manager.py ../game` to browse and launch built games

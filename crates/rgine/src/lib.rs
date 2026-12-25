@@ -3,6 +3,7 @@ mod android_export;
 mod build;
 mod cook;
 mod desktop_export;
+mod engines;
 mod export;
 mod import;
 mod jobs;
@@ -169,6 +170,8 @@ enum Command {
         #[arg(long)]
         update_pin: bool,
     },
+    /// List, clean or remove the engine checkouts on this computer.
+    Engines(engines::Options),
     /// Run a fixed-step replay with assertions.
     Test {
         /// Replay against target-specific cooked files, using the native simulation.
@@ -248,6 +251,10 @@ pub fn main() -> Result<()> {
             "{}",
             serde_json::to_string_pretty(&android_device::run(request)?)?
         );
+        return Ok(());
+    }
+    if let Command::Engines(options) = args.command {
+        println!("{}", serde_json::to_string_pretty(&engines::run(options)?)?);
         return Ok(());
     }
     if let Command::Verify { package } = &args.command {
@@ -342,7 +349,7 @@ pub fn main() -> Result<()> {
     };
     let mut enforce = false;
     let result = match args.command {
-        Command::AndroidDevice(_) | Command::New(_) => unreachable!(),
+        Command::AndroidDevice(_) | Command::New(_) | Command::Engines(_) => unreachable!(),
         Command::Create(options) => scaffold::create(&workspace, options)?,
         Command::Move(options) => scaffold::move_file(&workspace, options)?,
         Command::Validate => {

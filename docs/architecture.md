@@ -87,6 +87,32 @@ still pins the full commit, because two commits can share a number.
 of a build profile, shows the version in the bottom-left corner of the page. The
 label ignores the pointer and appears in every scene. Other exports omit it.
 
+### Installed engines
+
+Each engine checkout keeps its own builds in `target`, and Cargo never deletes
+old ones. `rgine engines` shows and frees that space. It searches the folder that
+holds the running engine, up to four levels deep, and follows the engine links of
+games and Git worktrees. Pass `--search FOLDER` once per folder to look elsewhere.
+
+| Command | Result |
+| --- | --- |
+| `rgine engines list` | Path, version, size and games of each engine, and the pin of each game |
+| `rgine engines clean [ENGINE...]` | Deletes intermediate Cargo files. Built programs, web players and other files in `target` stay, so linked games keep working. The next build takes longer |
+| `rgine engines remove ENGINE` | Deletes a checkout that no game needs |
+
+`clean` and `remove` only show the plan until you add `--apply`. `clean` skips a
+folder while Cargo builds in it.
+
+A game needs an engine that it links, that has its pinned commit, or that is inside
+its folder. `remove` also refuses the running engine, a checkout with uncommitted,
+ignored or stashed files, commits that exist nowhere else, and a search that could
+not read every folder or game setting. Removing a worktree keeps its branch.
+The search cannot see games in other folders, so include them with `--search`.
+
+Link games with the same pin to one checkout, and use a Git worktree for another
+version. These commands are only in the CLI, because an MCP session is limited to
+one project.
+
 ### Gallery on GitHub Pages
 
 `tools/publish-gallery.py` makes a release export of the [Rgine Gallery](../samples/gallery/README.md)

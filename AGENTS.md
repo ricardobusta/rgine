@@ -67,6 +67,9 @@ open questions and assumptions in [the interview](docs/interview.md).
   game's `rgine.lock`. Never silently switch revisions or substitute a global
   install. Record explicit overrides and dirty state in development. Release
   builds require the exact clean pin. Ship only the selected runtime and modules.
+- Do not clone an engine for each version or game. Reuse the checkout with that pin,
+  or add a Git worktree. Check `rgine engines list` when you finish, and remove the
+  worktrees that you created. See [installed engines](docs/architecture.md#installed-engines).
 - Treat CLI and MCP as first-class interfaces. Follow [the MCP contract](docs/mcp.md).
   Expose discoverable schemas, examples, diagnostics and project instructions.
   Keep source edits scoped, revision-checked, transactional and recoverable.
