@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 import plistlib
+import re
 from pathlib import Path
 import shutil
 import sqlite3
@@ -1436,6 +1437,7 @@ targets = ["android"]
     // A distinct authored comment for the packaging probe.
     if event.phase == "enter" { state.count = 0; }
     if "begin" in event.input.actions { state.count += 1; }
+    if "retry" in event.input.actions { broken_rule(); }
     #{state: state}
 }
 """
@@ -1474,6 +1476,57 @@ targets = ["android"]
         path.write_bytes(packed_script)
         self.assertEqual(self.invoke("test", "--scenario", "probe", "--target", "android")
                          ["snapshot"]["state"], authored)
+        path.write_bytes(plain_script)
+
+        # Release requires the exact clean engine and a host receipt from it.
+        self.invoke("link")
+        output = self.root / ".rgine/builds/release"
+        released = self.invoke("export", "--target", "android", "--output", output)
+        self.assertEqual((released["buildProfile"], released["signature"]),
+                         ("release", "unsigned"))
+        self.assertEqual(released["protection"]["scripts"], "rhai-compact")
+        with zipfile.ZipFile(output / "Game.apk") as apk:
+            names = set(apk.namelist())
+            release_index = json.loads(apk.read("assets/rgine/project.json"))
+            release_script = apk.read("assets/rgine/" + release_index["files"]["stage.rhai"])
+            self.assertEqual(release_index["buildProfile"], "release")
+            self.assertEqual(release_index["signature"], "unsigned")
+            self.assertEqual(release_index["protection"], released["protection"])
+            self.assertFalse(any(name.endswith(("archive.json", "stage.rhai", ".map"))
+                                 for name in names))
+            self.assertNotIn(plain_script, [apk.read(name) for name in names])
+        self.assertLess(len(release_script), len(plain_script))
+        self.assertNotIn(b"A distinct authored comment", release_script)
+        self.assertEqual(path.read_bytes(), plain_script)
+        release_archive = Path(released["symbols"])
+        self.assertFalse(str(release_archive).startswith(str(output)))
+        self.assertEqual((release_archive / "scripts/stage.rhai").read_bytes(), plain_script)
+        self.assertTrue((release_archive / "librgine_render.so").is_file())
+        self.assertTrue(json.loads((release_archive / "archive.json").read_text())
+                        ["scripts"]["stage.rhai"])
+        signer = max((Path(os.environ["ANDROID_HOME"]) / "build-tools").iterdir()) / "apksigner"
+        self.assertNotEqual(subprocess.run([signer, "verify", output / "Game.apk"],
+                                           capture_output=True).returncode, 0)
+
+        # The test runner executes the exact compact script bytes from the APK.
+        path.write_bytes(release_script)
+        (self.root / "probe.json").write_text(json.dumps({"seed":17,"steps":[
+            {"input":{"actions":["retry"]},"expect":{"/tick":1}}]}))
+        failed = subprocess.run([CLI, "--project", self.root, "test", "--scenario", "probe",
+                                 "--target", "android"], cwd=ROOT, text=True,
+                                capture_output=True, timeout=180)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("broken_rule", failed.stderr)
+        position = re.search(r"stage\.rhai:(\d+):(\d+)", failed.stderr)
+        self.assertIsNotNone(position, failed.stderr)
+        copied = (f"RG-SCRIPT: {position.group(0)}: broken_rule failed\n"
+                  f"Build: {released['buildId']} (release)\n")
+        explained = subprocess.run([CLI, "--project", self.root, "explain-error",
+                                    "--symbols", release_archive], input=copied, text=True,
+                                   capture_output=True, timeout=30, check=True)
+        script = json.loads(explained.stdout)["script"]
+        self.assertEqual((script["path"], script["line"], script["function"]),
+                         ("stage.rhai", 5, "update"))
 
     def test_m2_1_mobile_export_interfaces(self):
         self.manifest += '''
