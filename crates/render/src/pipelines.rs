@@ -187,7 +187,12 @@ impl Renderer {
             Some(materials) => materials,
             none => {
                 let copy = shaders::module(&self.device, project, shaders::SCENE_COPY)?;
-                none.insert(materials::Materials::new(&self.device, self.format, &copy))
+                none.insert(materials::Materials::new(
+                    &self.device,
+                    self.format,
+                    self.tier,
+                    &copy,
+                ))
             }
         };
         materials.compile(&self.device, project, names)

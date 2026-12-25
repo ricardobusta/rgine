@@ -33,7 +33,8 @@ async function checkImages(backend) {
             const ctx = new OffscreenCanvas(canvas.width, canvas.height).getContext("2d");
             ctx.drawImage(canvas, 0, 0);
             const row = ctx.getImageData(0, canvas.height / 2, canvas.width, 1).data;
-            return {row:Array.from(row), targets:JSON.parse(game.render_stats()).gpuTargetBytes};
+            const stats = JSON.parse(game.render_stats());
+            return {row:Array.from(row), targets:stats.gpuTargetBytes, tier:stats.renderingTier};
         };
         return game.backend();
     }, backend === "Gl");
@@ -43,6 +44,7 @@ async function checkImages(backend) {
     const pixel = ({row}, x) => row.slice(x * 4, x * 4 + 3);
     const near = (a, b) => a.every((value, i) => Math.abs(value - b[i]) <= 2);
     const outside = await frame();
+    assert.equal(outside.tier, backend === "Gl" ? "portable" : "standard");
     const inside = await frame("dive");
     const again = await frame("rise");
     // The Vulkan player shows these colours for the first and the last wall.

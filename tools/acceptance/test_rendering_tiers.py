@@ -1,5 +1,6 @@
 """A project's rendering tier: what it may export to and what it draws with."""
 import json
+from pathlib import Path
 import tomllib
 
 from project import ProjectCase
@@ -43,6 +44,34 @@ class RenderingTiers(ProjectCase):
             self.invoke("cook", "--target", target, reject="game.toml requires advanced")
         self.require("unknown")
         self.invoke("validate", reject="unknown variant")
+
+    def test_m3_7_shaders_of_other_tiers_stay_out(self):
+        self.copy_project("fixtures/materials")
+        manifest, shaders = self.root / "game.toml", self.root / "shaders"
+        text = manifest.read_text(encoding="utf8")
+        plain = (shaders / "glow.wgsl").read_text(encoding="utf8")
+        for name in ("mid", "high"):
+            (shaders / f"{name}.wgsl").write_text(plain, encoding="utf8")
+        tiers = "".join(f'[materials.water.tiers.{tier}]\nshader = "shaders/{name}.wgsl"\n'
+                        for tier, name in (("standard", "mid"), ("advanced", "high")))
+        manifest.write_text(text + tiers, encoding="utf8")
+
+        def packed(target):
+            report = self.invoke("cook", "--target", target)
+            files = json.loads(Path(report["index"]).read_text())["files"]
+            return {name for name in files if name.startswith("shaders/")}
+
+        self.assertEqual(packed("web"), {"shaders/water.wgsl", "shaders/mid.wgsl"})
+        self.assertEqual(packed("linux"), {"shaders/water.wgsl", "shaders/mid.wgsl", "shaders/high.wgsl"})
+        self.invoke("move", "shaders/mid.wgsl", "shaders/middle.wgsl")
+        self.assertEqual(packed("web"), {"shaders/water.wgsl", "shaders/middle.wgsl"})
+
+        (shaders / "high.wgsl").write_text(plain + "\nfn broken() -> f32 { return missing; }\n", encoding="utf8")
+        line = plain.count("\n") + 2
+        self.invoke("validate", reject=f"shaders/high.wgsl:{line}:")
+        (shaders / "high.wgsl").write_text(plain, encoding="utf8")
+        manifest.write_text('tier = "standard"\n' + text + tiers, encoding="utf8")
+        self.invoke("validate", reject="the standard tier needs no shader of its own")
 
     def test_m3_8_pixel_view_is_the_same_on_every_tier(self):
         self.copy_project("fixtures/views")

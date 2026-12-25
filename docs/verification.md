@@ -924,6 +924,8 @@ The colour image adds 3.5 MiB at that size. These times do not predict a phone, 
 ## Rendering tiers
 
 - `m3_8_rendering_tier_exports` checks the default tier, a `standard` web package, and that `advanced` is refused for web, itch.io, Android and iOS before any file is written.
+- `m3_7_shaders_of_other_tiers_stay_out` checks which material shaders a package contains, that a moved shader keeps its reference, and that a broken one names its line. The ignored test `each_tier_draws_with_its_own_shader` compares the images of the three tiers.
+- `tools/test-materials.mjs` checks that Chrome uses `standard` on WebGPU and `portable` on WebGL2.
 - `m3_8_pixel_view_is_the_same_on_every_tier` captures the Two Views fixture on each tier and compares the files byte for byte.
 
 On 2026-12-25 both passed on Linux with the lavapipe software adapter. macOS, Windows and mobile have not been run.

@@ -1180,7 +1180,8 @@ impl Project {
         start.extend(self.manifest.tests.values().cloned());
         start.extend(self.manifest.shaders.iter().map(|name| shader_path(name)));
         start.extend(self.manifest.fonts.iter().map(|name| font_path(name)));
-        start.extend(self.manifest.materials.values().map(|m| m.shader.clone()));
+        let materials = self.manifest.materials.values();
+        start.extend(materials.flat_map(|m| m.shaders(self.manifest.tier).map(|(_, s)| s.clone())));
         start.extend(self.scenes.values().map(|s| s.script.clone()));
         let documents = start.clone();
         for id in &self.scenes[&self.manifest.entry].required {
@@ -1355,15 +1356,16 @@ impl Project {
         check_names(manifest.materials.keys())?;
         for (id, material) in &manifest.materials {
             material
-                .validate()
+                .validate(manifest.tier)
                 .with_context(|| format!("game.toml: material {id}"))?;
-            let source = load(&material.shader)?;
-            ensure!(
-                source.len() <= crate::material::MAX_SHADER_BYTES
-                    && std::str::from_utf8(&source).is_ok(),
-                "{}: expected UTF-8 text up to 256 KiB",
-                material.shader
-            );
+            for (_, shader) in material.shaders(manifest.tier) {
+                let source = load(shader)?;
+                ensure!(
+                    source.len() <= crate::material::MAX_SHADER_BYTES
+                        && std::str::from_utf8(&source).is_ok(),
+                    "{shader}: expected UTF-8 text up to 256 KiB"
+                );
+            }
         }
         for (target, budget) in &manifest.budgets {
             ensure!(
@@ -2184,6 +2186,9 @@ impl Project {
                 .filter_map(|entity| entity.components.custom_material.as_ref())
                 .any(|custom| custom.id == *key)
         });
+        for material in manifest.materials.values_mut() {
+            material.tiers.retain(|tier, _| *tier <= target.tier());
+        }
         manifest.prefabs.retain(|key, _| {
             self.scenes.values().any(|scene| {
                 scene

@@ -402,6 +402,19 @@ fn move_references(manifest: &mut DocumentMut, moved: &BTreeMap<String, String>)
             field(asset, "path", moved);
         }
     }
+    if let Some(materials) = manifest
+        .get_mut("materials")
+        .and_then(Item::as_table_like_mut)
+    {
+        for (_, material) in materials.iter_mut() {
+            field(material, "shader", moved);
+            let tiers = material.as_table_like_mut();
+            let tiers = tiers.and_then(|m| m.get_mut("tiers")?.as_table_like_mut());
+            for (_, tier) in tiers.into_iter().flat_map(|t| t.iter_mut()) {
+                field(tier, "shader", moved);
+            }
+        }
+    }
     if let Some(sources) = manifest
         .get_mut("model_import")
         .and_then(Item::as_table_like_mut)

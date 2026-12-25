@@ -224,7 +224,7 @@ work that requires source fixtures, a product decision or physical hardware.
 | M3.4 | Shadow, reflection and atmosphere reference scenes | Add reproducible light and probe bakes, area light and GI captures, and measured post-processing passes |
 | M3.5 | Mesh instancing and distance LOD checks | Add occlusion rejection and camera reappearance checks, static and dynamic batching parity, and draw/upload counters |
 | M3.6 | Bounded transient presentation cues | Add authored GPU particle and VFX fixtures, backend fallback, bounds and lifetime checks, and GPU timing |
-| M3.7 | The [materials fixture](verification.md#game-material-shaders) with ignored GPU tests in `materials.rs`, `tools/test-materials.mjs` for both browser backends and a rejected shader, the `visit` replay and the `m3_7` cases for packages and error lines | Fallbacks between tiers, once M3.8 adds tiers. Copy cost on phones |
+| M3.7 | The [materials fixture](verification.md#game-material-shaders) with ignored GPU tests in `materials.rs`, `tools/test-materials.mjs` for both browser backends and a rejected shader, the `visit` replay and the `m3_7` cases for packages, shaders per tier and error lines | Copy cost on phones |
 | M3.8 | A unit test for tier selection, `m3_8_rendering_tier_exports` for the setting and refused exports, `m3_8_pixel_view_is_the_same_on_every_tier` for captures, and the capabilities in `tools/test-mcp.py` | Device coverage, precomputed lighting captures on web and mobile, and dynamic lighting captures on desktop |
 | M3.9 | Reference scenes for GGX lighting and directional shadows | Smooth normal, normal map, multiple material, tone mapping and local shadow captures, with import coverage and tier substitutes |
 

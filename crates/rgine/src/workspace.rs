@@ -138,7 +138,8 @@ impl Workspace {
                 .manifest
                 .materials
                 .values()
-                .any(|material| material.shader == path);
+                .flat_map(|material| material.shaders(project.manifest.tier))
+                .any(|(_, shader)| shader == path);
         ensure!(
             used_by_game,
             "source path is not an editable script, material shader or UI asset"

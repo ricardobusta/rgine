@@ -1026,9 +1026,16 @@ fn material(surface: Surface) -> vec4<f32> {
 - **View volumes.** `view_volumes` still change the whole image while the camera is inside one. A shader that repeats the same tint should compare `frame.camera` with the box, passed as parameters, to avoid applying it twice.
 - **Cost of the copy.** One extra colour image per camera, at the size of that camera, and one full-screen draw per frame. The depth image must also be stored between two passes, which matters on tile-based phone GPUs. Nothing is copied in a scene without a reading material, or while its reading surfaces are outside the camera's view. The image is created by the first visible reading surface, stays until the scene changes and counts in `gpuTargetBytes`.
 - **Limits.** Custom materials work on static RGM meshes, without `material`, `pbr` or `water`. They cast and receive no shadows, stay out of planar reflections and outlines, and take no lights unless the shader computes them. A material has at most 16 parameters of finite numbers. Scripts cannot change parameters yet. Names that start with `rg_`, entry points, bindings and pipeline overrides belong to the engine.
-- **Portability.** Every shader is checked against the portable tier, so one source runs on Metal, Vulkan, Direct3D, WebGPU and WebGL2 and needs no fallback.
+- **Portability.** `shader` is checked against the project's lowest [tier](#rendering-tiers). With the default tier, one source runs on Metal, Vulkan, Direct3D, WebGPU and WebGL2 and needs no fallback.
+- **Better devices.** A material can add a shader for a higher tier. A device uses the best one that it reaches, and `shader` is the fallback for the rest. All of them share the parameters. `reads_scene` and `blend` can be set again and otherwise stay the same. A tier that every device of the project already has cannot have its own shader, because `shader` would never draw.
+
+  ```toml
+  [materials.pool.tiers.standard]
+  shader = "shaders/pool-standard.wgsl"
+  reads_scene = false
+  ```
 - **Errors.** `rgine` checks shaders whenever it loads a project, so checks, edits, captures, the live preview and exports fail with `shaders/pool.wgsl:12:5` and the reason. The preview keeps the last working revision. A browser or driver can still reject a shader that passed. The player then reports `RG-SHADER` with the file in its error window, and the line where the driver names one. After the player resumes, that surface is not drawn.
-- **Packaging.** Exports include the source files of the materials that shipped scenes use. Players compile them when a scene first needs them. The web player compiles them all while it loads.
+- **Packaging.** Exports include the source files of the materials that shipped scenes use, without the ones for tiers that the target cannot reach. Players compile them when a scene first needs them. The web player compiles them all while it loads.
 
 Scene `vertical_fov` sets the camera's vertical field of view in degrees and defaults to 65. `min_horizontal_fov` can still widen it on narrow screens.
 

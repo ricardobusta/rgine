@@ -3,7 +3,7 @@
 //! The engine puts its own declarations before the game's source, so that a
 //! line number minus the length of that part is the line in the game's file.
 use super::*;
-use rgine_runtime::{Blend, Defect, MAX_MATERIAL_PARAMS, Project, ShaderMaterial};
+use rgine_runtime::{Blend, Defect, MAX_MATERIAL_PARAMS, Project, ShaderMaterial, Tier};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -41,6 +41,7 @@ struct Compiled {
 }
 
 pub(super) struct Materials {
+    tier: Tier,
     format: wgpu::TextureFormat,
     inputs: wgpu::BindGroupLayout,
     image: wgpu::BindGroupLayout,
@@ -174,6 +175,7 @@ impl Materials {
     pub fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
+        tier: Tier,
         copy: &wgpu::ShaderModule,
     ) -> Self {
         let texture = |filterable| wgpu::BindingType::Texture {
@@ -224,6 +226,7 @@ impl Materials {
             multiview: None,
         });
         Self {
+            tier,
             format,
             inputs,
             image,
@@ -249,7 +252,7 @@ impl Materials {
         self.pending.clear();
         self.compiled.retain(|name, _| declared.contains_key(name));
         for name in names {
-            let material = &declared[name];
+            let material = &declared[name].on(self.tier);
             let prelude = shaders::source(project, shaders::MATERIAL)?;
             let (text, lines) = compose(prelude, material, game_source(project, material)?);
             let source = blake3::hash(text.as_bytes());
@@ -607,15 +610,23 @@ fn on_screen(matrix: Mat4, low: Vec3, high: Vec3) -> bool {
 /// Check every game shader of a project without a graphics device.
 #[cfg(any(test, feature = "embedded-shaders"))]
 pub fn validate(project: &Project) -> Result<()> {
+    let lowest = project.manifest.tier;
     for material in project.manifest.materials.values() {
-        check_source(material, game_source(project, material)?)
-            .map_err(|message| Defect::new(Defect::SHADER, message))?;
+        for (tier, _) in material.shaders(lowest) {
+            let look = material.on(tier);
+            check_source(&look, game_source(project, &look)?, tier)
+                .map_err(|message| Defect::new(Defect::SHADER, message))?;
+        }
     }
     Ok(())
 }
 
 #[cfg(any(test, feature = "embedded-shaders"))]
-fn check_source(material: &ShaderMaterial, source: &str) -> std::result::Result<(), String> {
+fn check_source(
+    material: &ShaderMaterial,
+    source: &str,
+    tier: Tier,
+) -> std::result::Result<(), String> {
     use naga::{back::glsl, front::wgsl, valid};
     let prelude = shaders::embedded(shaders::MATERIAL).expect("tools contain every shader");
     let path = &material.shader;
@@ -679,6 +690,9 @@ fn check_source(material: &ShaderMaterial, source: &str) -> std::result::Result<
             return Err(format!(
                 "{path}: scene_color needs reads_scene = true in game.toml"
             ));
+        }
+        if tier > Tier::Portable {
+            continue;
         }
         // WebGL2 has the smallest shading language of the portable backends.
         let options = glsl::Options {
@@ -888,12 +902,51 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    #[ignore = "requires an offscreen graphics adapter"]
+    fn each_tier_draws_with_its_own_shader() -> Result<()> {
+        let sheet = |text: String| {
+            text + "\n[materials.water.tiers.standard]\nshader = \"shaders/glow.wgsl\"\n\
+                    reads_scene = false\nblend = \"alpha\"\n"
+        };
+        let draw = |tier: Option<Tier>| -> Result<_> {
+            let mut project = project(&[("game.toml", &sheet)])?;
+            validate(&project)?;
+            if let Some(tier) = tier {
+                project.manifest.force_tier(tier)?;
+            }
+            row(&start(project)?)
+        };
+        let base = row(&start(project(&[])?)?)?;
+        assert_eq!(draw(Some(Tier::Portable))?, base);
+        let standard = draw(Some(Tier::Standard))?;
+        assert_ne!(standard, base);
+        // A tier without a shader of its own uses the one below it.
+        assert_eq!(draw(Some(Tier::Advanced))?, standard);
+        assert_eq!(draw(None)?, standard);
+        Ok(())
+    }
+
+    #[test]
+    fn higher_tiers_accept_shaders_that_webgl2_lacks() {
+        let material: ShaderMaterial =
+            serde_json::from_value(serde_json::json!({"shader":"shaders/a.wgsl"})).unwrap();
+        let source = "fn material(surface: Surface) -> vec4<f32> {
+            return vec4<f32>(f32(textureNumLevels(rg_atlas)) / 32.);
+        }";
+        let error = check_source(&material, source, Tier::Portable).unwrap_err();
+        assert!(error.contains("not supported on WebGL2"), "{error}");
+        assert_eq!(check_source(&material, source, Tier::Standard), Ok(()));
+    }
+
     fn check(source: &str) -> String {
         let material: ShaderMaterial = serde_json::from_value(serde_json::json!({
             "shader":"shaders/a.wgsl", "params":{"level":0.5, "tint":[1,1,1]}
         }))
         .expect("material");
-        check_source(&material, source).err().unwrap_or_default()
+        check_source(&material, source, Tier::Portable)
+            .err()
+            .unwrap_or_default()
     }
 
     #[test]
