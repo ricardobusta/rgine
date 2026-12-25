@@ -253,7 +253,7 @@ def main():
     sheet.rect(1, 1, 98, 6, "3a3654")
     sheet.save("command")
     scene = base("command", "posts", "Twin Posts", "Hold both gold posts", "Pick a post, then where to go",
-                 sounds=["turn", "shot", "splat", "light-sound", "oops", "hop"], levels=levels)
+                 sounds=["turn", "shot", "splat", "light-sound", "oops", "march"], levels=levels)
     scene["atlas"] = "command-art"
     scene["data"]["art"] = [ox, oy]
     scene["free_mouse"] = True

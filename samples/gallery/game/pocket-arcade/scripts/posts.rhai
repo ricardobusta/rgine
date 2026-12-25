@@ -195,7 +195,7 @@ fn update(s, e) {
             if s.pick >= 0 && s.posts[s.pick][3] != 1 { s.pick = -1; }
             if s.pick == act { s.pick = -1; }
             else if s.pick >= 0 && l.roads.joined(s.pick, act) {
-                if s.send(s.pick, act) { sound = "hop"; } else { sound = "oops"; s.pick = -1; }
+                if s.send(s.pick, act) { sound = "march"; } else { sound = "oops"; s.pick = -1; }
             }
             else if s.posts[act][3] == 1 { s.pick = act; sound = "pop"; }
             else if s.pick >= 0 { s.say("No road leads there"); s.pick = -1; }

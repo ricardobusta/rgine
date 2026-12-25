@@ -4,6 +4,10 @@ One project with seven games and nine small Retro games behind a menu. Use it to
 try the engine and check features together, including scene changes, saves and
 asset release from one game to the next. All content is original to the engine.
 
+Browse the [17 music loops](audio.md) and [64 sound effects](sounds.md)
+to listen, replace a WAV or reuse a cue. In the browser, press an arrow
+key to hear the menu theme or select a game to start its music.
+
 From the engine checkout, build once and open the URL printed by preview.
 
 ```sh

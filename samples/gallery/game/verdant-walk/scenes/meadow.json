@@ -19,7 +19,8 @@
   "sky": [[0.068,0.36,0.73],[0.98,0.91,0.72]],
   "atmosphere": { "scattering": 0.78, "clouds": 0.45 },
   "fog": [8,47],
-  "required": ["sanctuary", "cliffs", "flowers", "ui-meadow", "falls"],
+  "music": {"asset": "music-meadow", "gain": 0.31},
+  "required": ["sanctuary", "cliffs", "flowers", "ui-meadow", "falls", "grass-a", "grass-b", "grass-c"],
   "entities": [
     { "id": "land", "position": [0,0,0], "components": { "asset":"sanctuary", "pbr":{"roughness":0.91,"relief":0.023} } },
     { "id": "distant-ridge", "position": [0,0,0], "components": { "asset":"cliffs" } },

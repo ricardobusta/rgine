@@ -130,12 +130,12 @@ fn update(s, e) {
                 if s.undo.len() > 200 { s.undo.shift(); }
                 s.x = a; s.y = b; s.way = [dx, dy]; s.wait = 9; s.moves += 1; s.pushed = box;
                 if box >= 0 {
-                    s.boxes[box] = [u, v]; sound = "wood";
+                    s.boxes[box] = [u, v]; sound = "crate-slide";
                     if [u, v] in s.gaps {
                         // The crate fills the gap and becomes part of the quay.
                         s.boxes.remove(box); s.pushed = -1;
                         s.gaps = s.gaps.filter(|g| g != [u, v]);
-                        tiles.push(#{layer:"ground", cell:[atX + u, atY + v], tile:l.fill}); sound = "hop";
+                        tiles.push(#{layer:"ground", cell:[atX + u, atY + v], tile:l.fill}); sound = "splash";
                     } else if [u, v] in l.pads { sound = "light-sound"; }
                 }
             }

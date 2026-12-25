@@ -42,6 +42,8 @@ fn update(state, event) {
     }
 
     let pick = if "pick" in state { state.pick } else { 0 };
+    let returned = event.phase == "enter" && "saves" in state;
+    let previous = pick;
     let wait = if "wait" in state { max(0, state.wait - 1) } else { 0 };
     let x = event.input.movement[0];
     let y = event.input.movement[1];
@@ -66,5 +68,5 @@ fn update(state, event) {
     // The settings return to the same choice.
     if "settings" in actions { return #{state:#{saves:saves, pick:pick}, scene:"settings", checkpoint:checkpoint}; }
     if open != () { return #{state:#{saves:saves}, scene:open, checkpoint:checkpoint}; }
-    #{state:state, checkpoint:checkpoint}
+    #{state:state, checkpoint:checkpoint, sound:if returned { "menu-back" } else if pick != previous { "menu-tick" } else { () }}
 }

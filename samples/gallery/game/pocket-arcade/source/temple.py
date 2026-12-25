@@ -232,7 +232,7 @@ def temple(number, spec):
              "prisms": [[*floats(p[:2]), *p[2:]] for p in prisms], "sentries": [[*floats(p[:2]), p[2]] for p in sentries], "hearts": floats(hearts),
              "gates": [{**d, "at": floats(d["at"])} for d in doors], "great": floats(middle(find("G")[0]))}
     id = f"aim-{number + 1}" if number else "aim"
-    scene = base("aim", "prism", "Prism Rush", "Break every prism", "Move • Aim • Fire", sounds=["zap", "shot", "splat", "boom", "oops", "door", "light-sound", "awaken"],
+    scene = base("aim", "prism", "Prism Rush", "Break every prism", "Move • Aim • Fire", sounds=["zap", "shot", "splat", "boom", "oops", "door", "light-sound", "awaken", "shatter"],
                  scene={"spawn": [start[0], .9, start[1]], "move_speed": 6.6, "min_horizontal_fov": 88, "ambient": spec["sky"][1], "sky": spec["sky"], "fog": spec["fog"]},
                  levels=[{"name": t["name"]} for t in TEMPLES], scenes=["aim", "aim-2", "aim-3"], index=number, temple=level)
     scene.update(id=id, fixed_camera=False)

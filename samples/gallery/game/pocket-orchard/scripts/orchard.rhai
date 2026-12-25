@@ -92,12 +92,12 @@ fn tend(i) {
         return true;
     }
     if plot[0] < 0 || this.digging { this.picker = i; this.sound = "turn"; return false; }
-    if this.pick(i) > 0 { this.sound = "hop"; return true; }
+    if this.pick(i) > 0 { this.sound = "orchard-pick"; return true; }
     if this.water == 0 { this.say("The can is empty. It refills soon"); this.sound = "oops"; return false; }
     this.water -= 1;
     this.plots[i][1] += this.rules.fruits[plot[0]].time * 45;
     this.rain = #{plot:i, time:50};
-    this.sound = "water-sound";
+    this.sound = "water-plot";
     true
 }
 
@@ -110,7 +110,7 @@ fn plant(kind) {
     this.plots[i] = [kind, 0];
     this.picker = -1;
     this.digging = false;
-    this.sound = "turn";
+    this.sound = "plant-seed";
     this.say("Planted. It bears " + names()[kind] + " soon");
     true
 }
@@ -147,7 +147,7 @@ fn sell(slot) {
     let x = this.guests[slot].x;
     for n in 0..4 { this.throw_fruit(4, [x, 1.6, -6.2], [x + (n - 1).to_float() * 0.7 - 0.35, 3.8, -5.4], n * 4); }
     this.cheer = 70;
-    this.sound = "coin-sound";
+    this.sound = "sale";
     this.say("Sold for " + order.coins + " coins");
     for kind in 1..4 {
         if this.rules.fruits[kind].orders == this.done { this.say("New tree: " + names()[kind] + "!"); this.sound = "light-sound"; }
@@ -403,7 +403,7 @@ fn update(state, event) {
         if "claim" in actions {
             let count = 0;
             for i in 0..9 { count += state.pick(i); }
-            if count > 0 { state.sound = "hop"; state.say("Picked " + count + " fruits"); save = true; }
+            if count > 0 { state.sound = "orchard-pick"; state.say("Picked " + count + " fruits"); save = true; }
             else { state.say("Nothing is ripe yet"); state.sound = "oops"; }
         }
         if "upgrade" in actions && state.clear_plot() { save = true; }

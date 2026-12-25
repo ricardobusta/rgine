@@ -216,7 +216,8 @@ def build():
             thing["at"] = decimals(thing["at"])
     scene = {
         "version": 1, "id": "depths", "script": "game/ember-depths/scripts/depths.rhai",
-        "required": ["ui-depths", "shot", "blast", "zap", "boom", "splat", "oops", "coin-sound", "light-sound", "door", "awaken"],
+        "music": {"asset": "music-depths", "gain": 0.18},
+        "required": ["ui-depths", "bolt-a", "bolt-b", "bolt-hit", "blast", "zap", "boom", "splat", "oops", "coin-sound", "key-ring", "door", "lift", "awaken"],
         "spawn": start, "fixed_camera": False, "move_speed": 7.5, "min_horizontal_fov": 92,
         "ambient": [.05, .03, .04], "sky": [[.02, .012, .02], [.05, .025, .03]], "fog": [14, 60],
         "data": {

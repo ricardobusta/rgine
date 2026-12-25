@@ -5,14 +5,24 @@
  "fixed_camera": true,
  "vertical_fov": 48,
  "min_horizontal_fov": 50,
+ "music": {
+  "asset": "music-isles",
+  "gain": 0.14
+ },
  "required": [
   "ui-isles",
   "hop",
   "coin-sound",
   "boing",
-  "light-sound",
   "oops",
-  "awaken"
+  "awaken",
+  "grass-a",
+  "grass-b",
+  "grass-c",
+  "wood",
+  "wick-one",
+  "wick-two",
+  "wick-three"
  ],
  "cameras": [
   {

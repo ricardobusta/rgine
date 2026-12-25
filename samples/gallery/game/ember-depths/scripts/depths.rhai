@@ -289,8 +289,8 @@ fn update(s, event) {
                 s.ammo[s.gun] -= 1;
                 s.kick = 8; s.noise = 20;
                 if s.gun == 0 {
-                    s.cooldown = 9; s.cue = "shot";
-                    if s.strike(from, ray, 14) { s.cue = "splat"; }
+                    s.cooldown = 9; s.cue = "bolt-fire";
+                    if s.strike(from, ray, 14) { s.cue = "bolt-hit"; }
                 } else if s.gun == 1 {
                     s.cooldown = 42; s.cue = "blast";
                     for i in 0..8 {
@@ -340,7 +340,7 @@ fn update(s, event) {
             let a = item.at[0] - s.x; let b = item.at[1] - s.z;
             if a * a + b * b < 1.3 {
                 let text = s.take(item.kind);
-                if text != "" { s.taken[i] = true; s.say(text, 110); s.cue = if item.kind.starts_with("key") { "light-sound" } else { "coin-sound" }; }
+                if text != "" { s.taken[i] = true; s.say(text, 110); s.cue = if item.kind.starts_with("key") { "key-ring" } else { "coin-sound" }; }
             }
         }
         for door in level.doors {
@@ -363,7 +363,7 @@ fn update(s, event) {
 
         // The gate closes behind the player and the lift leaves.
         if s.lift > 0 || s.x > 39.4 && s.x < 44.6 && s.z < 5.4 {
-            if s.lift == 0 { s.cue = "door"; active["lift-lock"] = true; s.say("Going up", 100); }
+            if s.lift == 0 { s.cue = "lift"; active["lift-lock"] = true; s.say("Going up", 100); }
             s.lift += 1;
             if s.lift > 80 {
                 s.won = true; s.cue = "awaken";

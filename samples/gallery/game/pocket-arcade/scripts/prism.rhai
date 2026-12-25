@@ -204,7 +204,7 @@ fn update(s, e) {
                     if far >= 0.0 && far < reach + 0.9 { reach = far; what = "guard"; which = i; at = [gx + cos(t) * 1.9, gy, gz + sin(t) * 1.9]; }
                 }
             }
-            if what == "prism" { s.prisms[which] = false; s.broken += 1; s.burst(at); sound = "splat"; }
+            if what == "prism" { s.prisms[which] = false; s.broken += 1; s.burst(at); sound = "shatter"; }
             if what == "sentry" { s.sentries[which][0] -= 1; s.sentries[which][2] = 8; s.burst(at); sound = "splat"; if s.sentries[which][0] == 0 { sound = "boom"; } }
             if what == "guard" { s.guards[which] = false; s.burst(at); sound = "splat"; }
             if what == "great" {

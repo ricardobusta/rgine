@@ -155,6 +155,7 @@ def write_scene(name, scene):
 def base(name, script, title, goal, help, **more):
     return {"version": 1, "id": name, "script": f"game/pocket-arcade/scripts/{script}.rhai",
             "view_style": {"kind": "pixel", "width": 256, "height": 224, "lock": "expand"},
+            "music": {"asset": "music-" + name, "gain": 0.17},
             "required": [f"ui-{name}", "pop", "clear", *more.pop("sounds", [])],
             "fixed_camera": True, **more.pop("scene", {}),
             "data": {"mode": name, "title": title, "goal": goal, "help": help, **more}}

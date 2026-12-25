@@ -138,15 +138,15 @@ fn update(s, event) {
         if ("interact" in actions || "jump" in actions) && s.cooldown == 0 {
             s.shots += 1;
             s.cooldown = 14;
-            sound = "shot";
+            sound = "range-miss";
             let found = trace(s, level, from, ray);
             let slot = found.get("slot");
             if slot != () {
                 let m = s.slots[slot];
-                sound = "splat";
+                sound = "range-hit";
                 m.hp -= 1; m.hurt = 12;
                 if m.kind == "owl" {
-                    m.gone = 1; s.score = max(0, s.score - 30); s.streak = 0; s.notice = "Not the owl!  -30";
+                    sound = "range-owl"; m.gone = 1; s.score = max(0, s.score - 30); s.streak = 0; s.notice = "Not the owl!  -30";
                 } else {
                     s.hits += 1; s.streak += 1;
                     if m.hp > 0 { s.notice = if m.hp == 1 { "One more!" } else { "Two more!" }; }
@@ -161,10 +161,10 @@ fn update(s, event) {
                 let points = 25 * s.combo;
                 s.fallen[found.bullseye] = 0;
                 s.hits += 1; s.streak += 1; s.score += points; s.notice = "Bullseye!  +" + points;
-                sound = "coin-sound";
+                sound = "range-bell";
             } else {
                 s.streak = 0;
-                s.notice = if "block" in found { sound = "wood"; "Blocked" } else { "Miss" };
+                s.notice = if "block" in found { sound = "range-board"; "Blocked" } else { "Miss" };
             }
             s.combo = min(5, 1 + s.streak / 4);
             s.noticeEnd = s.clock + 45;

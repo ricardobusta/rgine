@@ -2,13 +2,21 @@
  "version": 1,
  "id": "range",
  "script": "game/target-run/scripts/range.rhai",
+ "music": {
+  "asset": "music-range",
+  "gain": 0.14
+ },
  "required": [
   "ui-range",
-  "shot",
-  "wood",
-  "splat",
-  "awaken",
-  "coin-sound"
+  "range-miss-a",
+  "range-miss-b",
+  "range-board-a",
+  "range-board-b",
+  "range-hit-a",
+  "range-hit-b",
+  "range-bell",
+  "range-owl",
+  "awaken"
  ],
  "spawn": [
   0,

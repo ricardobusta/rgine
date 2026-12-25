@@ -211,7 +211,7 @@ def main():
             sheet.oval(round(7 + r * math.cos(k * 1.26)), round(7 + r * math.sin(k * 1.26)), 2 - i // 2, 2 - i // 2, tint)
     overlay(sheet, x0, y0 + 96, [[(x / 16, y / 16) for x, y in curve(c["points"], 8)] for c in CIRCUITS], [c["ground"][0] for c in CIRCUITS])
     sheet.save("drive")
-    scene = base("drive", "circuit", "Pine Circuit", "Finish first", "Steer • Gas", sounds=["turn", "boing", "oops", "light-sound", "hop"], levels=levels)
+    scene = base("drive", "circuit", "Pine Circuit", "Finish first", "Steer • Gas", sounds=["oops", "count-in", "race-start", "rev", "splash", "skid", "lap"], levels=levels)
     scene["atlas"] = "drive-art"
     scene["data"]["car"] = [x0, y0]
     write_scene("drive", scene)

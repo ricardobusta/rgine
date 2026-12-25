@@ -42,7 +42,7 @@ The levels are data in the scene files, written by the generators in `source/`. 
 | --- | --- |
 | `cloudstep.py`, `cargo.py` with `cargo_rooms.py`, `temple.py`, `posts.py`, `circuit.py`, `foxglove.py`, `steps.py`, `ridge.py`, `grove.py` | The nine games, in the order of the table above |
 | `foxes.py` | The fox and its animations in Sky Steps and Grove Quest |
-| `mini3d.py`, `sounds.py` | Small shared meshes and the two jingles |
+| `mini3d.py` | Small shared meshes |
 | `pixels.py`, `tracks.py` | Drawing and race track helpers of the others |
 
 For a quick reload check, edit `data.goal` in [leap.json](scenes/leap.json) while Sky Steps is running. The HUD changes without a restart.

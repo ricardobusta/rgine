@@ -222,7 +222,7 @@ def chapter(number, spec):
     land = {"name": spec["name"], "wide": wide, "deep": deep, "rows": [sum(1 << c for c in range(wide) if rows[r][c] in "#W~XY") for r in range(deep)],
             "high": [sum(1 << c for c in range(wide) if rows[r][c] in "#WXY") for r in range(deep)], "start": spots("@")[0], "exit": [float(ex), float(ez)],
             "foes": foes, "gates": gates, "chests": spots("c"), "shrines": spots("S"), "gems": spots("o"), "hearts": spots("h")}
-    scene = base("grove", "grove", "Grove Quest", "Find the key", "Move • Strike", sounds=["hop", "splat", "oops", "coin-sound", "light-sound", "door", "shot", "boom", "awaken"],
+    scene = base("grove", "grove", "Grove Quest", "Find the key", "Move • Strike", sounds=["splat", "oops", "coin-sound", "light-sound", "door", "shot", "boom", "awaken", "spin", "swing", "key-ring"],
                  scene={"min_horizontal_fov": 58, "ambient": spec["sky"][1], "sky": spec["sky"], "fog": [22, 60],
                         "lighting": {"ambient": spec["shade"], "sunlight": spec["sun"], "direction": [-.45, .8, .5]}},
                  levels=[{"name": c["name"]} for c in CHAPTERS], scenes=["grove", "grove-2", "grove-3"], index=number, land=land)

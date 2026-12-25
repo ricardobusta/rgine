@@ -111,7 +111,7 @@ fn update(s, event) {
             }
         }
         if s.ground >= 0 {
-            if was < 0 && s.vy < -0.12 { s.landed = 8; }
+            if was < 0 && s.vy < -0.12 { s.landed = 8; sound = "grass-step"; }
             s.vy = 0.0;
         }
         if s.y < -9.0 { s = respawn(s); sound = "oops"; }
@@ -134,7 +134,7 @@ fn update(s, event) {
                 s.lit[i] = true; s.lights += 1; s.home = [l[0], l[1], l[2] + 1.0];
                 s.notice = if s.lights == 3 { "The lighthouse is open" } else { "Lantern lit" };
                 s.noticeEnd = s.clock + 150;
-                sound = "light-sound";
+                sound = ["wick-one", "wick-two", "wick-three"][s.lights - 1];
             }
         }
         if !s.won && s.lights == 3 && near(s, wall[0], wall[1], wall[2] + 2.2, 1.3) {
@@ -156,7 +156,7 @@ fn update(s, event) {
         frames[id] = s.clock / 4 % 8;
         if run && s.beetles[i] && s.hurt == 0 && near(s, x, b[1] + 0.1, b[2], 0.72) {
             if s.vy < -0.02 || old.y > b[1] + 0.3 {
-                s.beetles[i] = false; s.hidden[id] = true; s.vy = 0.17; s.ground = -1; s.air = 7; sound = "boing";
+                s.beetles[i] = false; s.hidden[id] = true; s.vy = 0.17; s.ground = -1; s.air = 7; sound = "wood";
             } else {
                 s.hurt = 60; s.vy = 0.13; s.ground = -1; s.air = 7; sound = "oops";
                 s.vx = if s.x > x { 0.2 } else { -0.2 };

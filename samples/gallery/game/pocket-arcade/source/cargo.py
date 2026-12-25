@@ -188,7 +188,7 @@ def build():
                        "pads": order(p["pads"]), "gaps": order(p["gaps"]), "boxes": order(p["boxes"]),
                        "start": list(p["start"]), "par": len(p["moves"])})
     scene = base("push", "cargo", "Cargo Cove", "Push every crate onto a mark", "Move • Undo",
-                 sounds=["wood", "hop", "light-sound"], levels=levels)
+                 sounds=["light-sound", "crate-slide", "splash"], levels=levels)
     scene["atlas"] = "push-art"
     scene["tilemap"] = {"tile_size": [T, T], "cell_size": [T, T], "chunk_size": 16, "layers": [tilemap(T, T, 48, rows)]}
     write_scene("push", scene)

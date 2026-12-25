@@ -58,8 +58,10 @@ def main():
     scene = {
         "version": 1, "id": "orchard", "script": "game/pocket-orchard/scripts/orchard.rhai", "fixed_camera": True, "free_mouse": True,
         "vertical_fov": 34, "min_horizontal_fov": 32,
-        "required": ["ui-orchard", "hop", "coin-sound", "light-sound", "oops", "turn", "water-sound", "caw", "awaken",
-                     *(f"fruit-{name}" for name, *_ in FRUITS), "fruit-coin", "fruit-water"],
+        "music": {"asset": "music-orchard", "gain": 0.2},
+        "required": ["ui-orchard", "light-sound", "oops", "turn", "water-sound", "caw", "awaken",
+                     *(f"fruit-{name}" for name, *_ in FRUITS), "fruit-coin", "fruit-water",
+                     "orchard-pick-a", "orchard-pick-b", "orchard-pick-c", "water-short", "plant-seed", "sale"],
         "ambient": [.85, .92, 1], "sky": [[.3, .62, .92], [.66, .87, .96]], "fog": [40, 130],
         "lighting": {"ambient": [.55, .57, .62], "sunlight": [1, .88, .66], "direction": [-.55, .8, .45],
                      "shadows": {"center": [0, 0, -.5], "radius": 13, "resolution": 2048, "strength": .6}},

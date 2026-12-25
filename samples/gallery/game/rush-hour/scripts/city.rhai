@@ -127,7 +127,7 @@ fn step() {
         else if !inside {
             this.open = this.want;
             if this.open == 2 { this.walk = 375; }
-            this.sound = "whistle";
+            if this.sound == () { this.sound = "relay"; }
         }
     }
     // The people keep arriving. A green light calms a street down.
@@ -145,8 +145,7 @@ fn step() {
     for n in 0..4 {
         for car in this.roads[n] {
             if car.kind == "ambulance" && car.at < 0.0 {
-                if car.at < -65.0 && this.sound == () { this.sound = "siren"; }
-                if this.clock > this.noticeEnd { this.notify("Ambulance on " + ["Harbor Street", "Garden Avenue"][n / 2]); this.sound = "siren"; }
+                if this.clock > this.noticeEnd && this.sound == () { this.notify("Ambulance on " + ["Harbor Street", "Garden Avenue"][n / 2]); this.sound = "siren"; }
             }
         }
     }

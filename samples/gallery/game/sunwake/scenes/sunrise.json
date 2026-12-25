@@ -9,6 +9,10 @@
   "script": "game/sunwake/scripts/sunrise.rhai",
   "fixed_camera": true,
   "min_horizontal_fov": 72,
+  "music": {
+   "asset": "music-sunwake",
+   "gain": 0.21
+  },
   "required": [
     "ui-sunrise",
     "awaken"

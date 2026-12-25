@@ -8,7 +8,11 @@
   "height": 224,
   "lock": "expand"
  },
- "required": ["ui-aim", "pop", "clear", "zap", "shot", "splat", "boom", "oops", "door", "light-sound", "awaken"],
+ "music": {
+  "asset": "music-aim",
+  "gain": 0.17
+ },
+ "required": ["ui-aim", "pop", "clear", "zap", "shot", "splat", "boom", "oops", "door", "light-sound", "awaken", "shatter"],
  "fixed_camera": false,
  "spawn": [10.5, 0.9, 37.5],
  "move_speed": 6.6,

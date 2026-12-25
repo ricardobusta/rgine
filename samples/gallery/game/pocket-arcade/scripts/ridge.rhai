@@ -141,8 +141,8 @@ fn update(s, e) {
     let step = e.phase == "step";
     if step { s.clock += 1; }
     let race = s.clock > 200;
-    if step && s.clock in [50, 100, 150] { sound = "turn"; }
-    if step && s.clock == 201 { sound = "boing"; }
+    if step && s.clock in [50, 100, 150] { sound = "count-in"; }
+    if step && s.clock == 201 { sound = "race-start"; }
     let poses = #{}; let frames = #{track:s.at};
 
     if step && race {
@@ -189,7 +189,7 @@ fn update(s, e) {
         let ground = p[4] - max(0.0, s.offset.abs() - 4.2) * 0.2;
         if s.air {
             s.vy -= 0.012; s.y += s.vy;
-            if s.y <= ground { s.air = false; if s.vy < -0.16 { sound = "hop"; for k in 0..3 { s.dust(s.x + (k - 1) * 0.7, ground, s.z); } } s.y = ground; s.vy = 0.0; }
+            if s.y <= ground { s.air = false; if s.vy < -0.16 { sound = "suspension"; for k in 0..3 { s.dust(s.x + (k - 1) * 0.7, ground, s.z); } } s.y = ground; s.vy = 0.0; }
         } else {
             let climb = ground - s.y;
             if climb < s.vy - 0.02 && speed > 0.3 && s.vy > 0.02 { s.air = true; s.vy = s.vy * 1.25 + 0.03; s.y += s.vy; }
@@ -199,7 +199,7 @@ fn update(s, e) {
         s.rise += ((if s.air { max(-0.25, min(0.25, s.vy * 1.6)) } else { road }) - s.rise) * 0.2;
         if (off || sideways.abs() > 0.13) && speed > 0.12 && !s.air && s.clock % 5 == 0 { s.dust(s.x - fx, s.y, s.z - fz); }
         let part = ((s.along % n) + n) % n;
-        for b in l.boosts { if (part - b[0]).abs() < 0.6 && (s.offset - b[1]).abs() < 2.1 && !s.air && s.boost < 40 { s.boost = 60; sound = "light-sound"; } }
+        for b in l.boosts { if (part - b[0]).abs() < 0.6 && (s.offset - b[1]).abs() < 2.1 && !s.air && s.boost < 40 { s.boost = 60; sound = "rev"; } }
         for i in 0..l.coins.len() {
             let c = l.coins[i];
             if (part - c[0]).abs() < 0.4 && (s.offset - c[1]).abs() < 1.3 && s.taken.get(i.to_string()) != s.lap {
@@ -239,7 +239,7 @@ fn update(s, e) {
             s.x += dx / far * (1.75 - far) * 0.6; s.z += dz / far * (1.75 - far) * 0.6;
             s.vx += dx / far * 0.05; s.vz += dz / far * 0.05;
             if s.along < r.along { s.vx *= 0.94; s.vz *= 0.94; } else { r.v *= 0.93; }
-            if s.wait == 0 { s.wait = 25; sound = "oops"; }
+            if s.wait == 0 { s.wait = 25; sound = "skid"; }
         }
         s.cars[i] = r;
         poses["rival-" + i] = [r.x, p[4], r.z, atan(p[2] + q[2], -(p[3] + q[3])) * 57.29578];
@@ -251,7 +251,7 @@ fn update(s, e) {
         s.rank = 1;
         for r in s.cars { if r.along > s.along { s.rank += 1; } }
         let lap = max(1, min(l.laps, (s.along / n).floor().to_int() + 1));
-        if lap > s.lap { s.lap = lap; s.say(if lap == l.laps { "Final lap!" } else { "Lap " + lap }); sound = "pop"; }
+        if lap > s.lap { s.lap = lap; s.say(if lap == l.laps { "Final lap!" } else { "Lap " + lap }); sound = "lap"; }
         if s.along >= (l.laps * n).to_float() {
             if s.rank == 1 { checkpoint = s.win(s.time); sound = "clear"; s.summary = "Time " + clock_text(s.time) + ", best " + clock_text(s.best); }
             else { s.lost = true; s.reason = "You came " + place(s.rank); s.summary = "Only the winner moves on. Coins make your car faster."; sound = "oops"; }

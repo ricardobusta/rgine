@@ -110,7 +110,7 @@
     {"input":{"look":[11.29,-1.89]},"expect":{"/target":"altar"}},
     {"input":{"actions":["interact"]},"expect":{"/state/joining":2}},
     {"ticks":148,"expect":{"/scene":"court"}},
-    {"ticks":1,"expect":{"/scene":"sunrise","/checkpoint/games/sunwake/complete":true,"/assets/live":4}},
+    {"ticks":1,"expect":{"/scene":"sunrise","/checkpoint/games/sunwake/complete":true,"/assets/live":5,"/music/asset":"music-sunwake"}},
     {"input":{"actions":["start"]},"expect":{"/scene":"sunwake-title","/state/label":"Begin crossing"}},
     {"input":{"actions":["start"]},"expect":{"/scene":"hall"}},
     {"input":{"actions":["restart"]},"expect":{"/scene":"hall","/checkpoint/games/sunwake/hall":false}}

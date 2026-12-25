@@ -148,10 +148,10 @@ fn update(s, e) {
         }
         if landed >= 0 {
             let pad = l.pads[landed]; let id = landed.to_string();
-            if !s.ground && s.vy < -0.2 { s.dust(s.p, s.r, pad[1]); }
+            if !s.ground && s.vy < -0.2 { s.dust(s.p, s.r, pad[1]); sound = "wood"; }
             s.y = pad[1]; s.vy = 0.0; s.ground = true; s.jumping = false; s.on = landed;
             if pad[3] == 3 && (s.p - pad[0]).abs() < 0.75 { s.vy = 0.385; s.ground = false; s.air = 9; s.bounce = s.clock; sound = "boing"; }
-            if pad[3] == 2 && s.falls.get(id) == () { s.falls[id] = s.clock; sound = "wood"; }
+            if pad[3] == 2 && s.falls.get(id) == () { s.falls[id] = s.clock; sound = "crumble"; }
             if pad[3] == 4 && landed > s.home { s.home = landed; s.flags[id] = true; s.life = min(3, s.life + 1); s.say("Checkpoint"); sound = "light-sound"; }
             if pad[3] == 5 {
                 checkpoint = s.win(s.time); sound = "clear";

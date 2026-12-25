@@ -8,6 +8,10 @@
   "height": 224,
   "lock": "expand"
  },
+ "music": {
+  "asset": "music-jump",
+  "gain": 0.17
+ },
  "required": ["ui-jump", "pop", "clear", "hop", "boing", "oops", "coin-sound", "light-sound", "splat"],
  "fixed_camera": true,
  "data": {

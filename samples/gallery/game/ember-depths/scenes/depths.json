@@ -2,17 +2,24 @@
  "version": 1,
  "id": "depths",
  "script": "game/ember-depths/scripts/depths.rhai",
+ "music": {
+  "asset": "music-depths",
+  "gain": 0.18
+ },
  "required": [
   "ui-depths",
-  "shot",
+  "bolt-a",
+  "bolt-b",
+  "bolt-hit",
   "blast",
   "zap",
   "boom",
   "splat",
   "oops",
   "coin-sound",
-  "light-sound",
+  "key-ring",
   "door",
+  "lift",
   "awaken"
  ],
  "spawn": [

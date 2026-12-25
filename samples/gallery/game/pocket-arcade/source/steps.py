@@ -167,7 +167,7 @@ def tower(number, spec):
         entity(f"dust-{i}", "dust-0", ["dust-1", "dust-2"])
     numbers = lambda rows: [[round(float(v), 3) for v in row] for row in rows]
     id = f"leap-{number + 1}" if number else "leap"
-    scene = base("leap", "steps", "Sky Steps", "Climb to the door", "Move • Jump, hold for higher", sounds=["hop", "boing", "oops", "coin-sound", "light-sound", "splat", "wood"],
+    scene = base("leap", "steps", "Sky Steps", "Climb to the door", "Move • Jump, hold for higher", sounds=["hop", "boing", "oops", "coin-sound", "light-sound", "crumble", "wood"],
                  scene={"min_horizontal_fov": 64, "ambient": spec["sky"][1], "sky": spec["sky"], "fog": [30, 110],
                         "lighting": {"ambient": spec["shade"], "sunlight": spec["sun"], "direction": [.5, .8, .6]}},
                  levels=[{"name": t["name"]} for t in TOWERS], scenes=["leap", "leap-2", "leap-3"], index=number,

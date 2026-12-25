@@ -24,6 +24,7 @@ web m1_5_newer_checkpoint_survives_restart
 web m1_5_checkpoint_upgraded_during_play_survives_restart
 quick m2_10_activation_updates_collision_and_target
 quick m2_15_seeded_audio_variation
+quick gallery_scores
 web m2_15_browser_audio_variation
 model-tools m2_16_blender_models
 quick m2_18_named_build_profiles

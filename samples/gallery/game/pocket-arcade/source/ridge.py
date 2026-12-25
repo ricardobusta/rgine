@@ -222,7 +222,7 @@ def main():
     entities += [entity(f"rival-{i}", racer(i + 1)[0], racer(i + 1)[1:]) for i in range(3)]
     entities += [entity(f"shade-{i}", "shade") for i in range(4)] + [entity(f"coin-{i}", "race-coin") for i in range(10)]
     entities += [entity(f"dust-{i}", "dust-0", ["dust-1", "dust-2"]) for i in range(8)]
-    scene = base("kart", "ridge", "Ridge Rush", "Finish first", "Steer • Gas", sounds=["turn", "boing", "oops", "light-sound", "coin-sound", "hop"], levels=list(levels),
+    scene = base("kart", "ridge", "Ridge Rush", "Finish first", "Steer • Gas", sounds=["oops", "coin-sound", "count-in", "race-start", "suspension", "rev", "skid", "lap"], levels=list(levels),
                  scene={"min_horizontal_fov": 74, "ambient": [.95, .5, .36], "sky": [[.16, .2, .5], [.95, .56, .42]], "fog": [70, 200],
                         "lighting": {"ambient": [.52, .46, .58], "sunlight": [.62, .5, .36], "direction": [-.6, .75, .4]}})
     scene["atlas"] = "kart-art"

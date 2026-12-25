@@ -111,6 +111,7 @@ Decided on 2026-12-23: the implementation of M2.21 to M2.24 is finished, and the
 - [x] **Mac, WebGPU.** The blended animations passed in Chrome on WebGPU and WebGL2 on 2026-12-23. M1.7.
 - [x] **Mac, browser audio.** The varied sound cues passed in a packaged browser game on 2026-12-23. M2.15.
 - [ ] **Native audio.** Listen to the varied sound cues on a device with a native player. M2.15.
+- [ ] **Gallery audio.** The [catalog](../samples/gallery/sounds.md) covers 64 effects and the [score sheet](../samples/gallery/audio.md) covers 17 loops. All 31 authored replays passed with 558 assertions. Chrome started each score and returned to one menu loop on WebGPU and WebGL2. Installed native playback and device memory checks remain open.
 - [ ] **Windows.** Every failure probe in both profiles, and `explain-error` for a script error. A panic stack still needs a debugger with the archived `.pdb` file, so decide whether to support it in the command. M2.21 to M2.24.
 - [ ] **iOS and Android devices.** Every failure probe with touch, copying the text, the crash notice after the system closes a running game, and `explain-error` for a script error and a panic. M2.21 to M2.24.
 - [ ] **Controllers.** One physical controller and one joystick on macOS, Windows, Linux, iOS and Android, and the native controls menu on a touch device. M2.26.

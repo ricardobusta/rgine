@@ -1,9 +1,9 @@
 {
   "seed": 7,
   "steps": [
-    {"expect":{"/scene":"menu","/assets/live":17,"/state/pick0":true}},
-    {"input":{"movement":[1,0]},"expect":{"/state/pick":1}},
-    {"input":{"movement":[1,0]},"ticks":13,"expect":{"/state/pick":1}},
+    {"expect":{"/scene":"menu","/assets/live":20,"/state/pick0":true,"/music/asset":"music-menu"}},
+    {"input":{"movement":[1,0]},"expect":{"/state/pick":1,"/sound":"menu-tick"}},
+    {"input":{"movement":[1,0]},"ticks":13,"expect":{"/state/pick":1,"/sound":null}},
     {"input":{"movement":[1,0]},"expect":{"/state/pick":2}},
     {"input":{"movement":[0,-1]},"expect":{"/state/pick":2}},
     {"input":{"movement":[0,0]}},
@@ -11,18 +11,18 @@
     {"input":{"movement":[0,0]}},
     {"input":{"movement":[0,1]},"expect":{"/state/pick":2}},
     {"input":{"movement":[0,0]}},
-    {"input":{"actions":["settings"]},"expect":{"/scene":"settings","/assets/live":1}},
-    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/state/pick":2,"/assets/live":17}},
+    {"input":{"actions":["settings"]},"expect":{"/scene":"settings","/assets/live":3,"/sound":"turn","/music/asset":"music-menu"}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/state/pick":2,"/sound":"menu-back","/assets/live":20}},
     {"input":{"actions":["start"]},"expect":{"/scene":"isles"}},
     {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/state/pick":0}},
     {"input":{"actions":["1"]},"expect":{"/scene":"sunwake-title"}},
     {"input":{"actions":["start"]},"expect":{"/scene":"hall"}},
     {"input":{"actions":["restart"]},"expect":{"/scene":"hall","/checkpoint/games/sunwake/hall":false}},
-    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/assets/live":17,"/state/saves":{"sunwake":{"version":2,"hall":false,"parts":[false,false,false],"complete":false}}}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/assets/live":20,"/state/saves":{"sunwake":{"version":2,"hall":false,"parts":[false,false,false],"complete":false}}}},
     {"input":{"actions":["2"]},"expect":{"/scene":"range","/state/best":0}},
-    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/assets/live":17}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/assets/live":20}},
     {"input":{"actions":["4"]},"expect":{"/scene":"city"}},
-    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/assets/live":17}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/assets/live":20}},
     {"input":{"actions":["6"],"calendar":1000},"expect":{"/scene":"orchard"}},
     {"input":{"calendar":1000}},
     {"input":{"actions":["claim"],"calendar":1010},"expect":{"/state/basket":[6,0,0,0]}},
@@ -32,8 +32,8 @@
     {"input":{"actions":["6"],"calendar":1015},"expect":{"/state/basket":[6,0,0,0],"/state/plots/0":[0,1300]}},
     {"input":{"actions":["Escape"],"calendar":1015}},
     {"input":{"actions":["7"]},"expect":{"/scene":"depths"}},
-    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/assets/live":17}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/assets/live":20}},
     {"input":{"actions":["retro_9"]},"expect":{"/scene":"grove","/viewport/width":426,"/viewport/height":240}},
-    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/assets/live":17,"/viewport/width":1280}}
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/assets/live":20,"/viewport/width":1280}}
   ]
 }

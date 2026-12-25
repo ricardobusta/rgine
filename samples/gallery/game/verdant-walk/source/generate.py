@@ -4,7 +4,6 @@ from pathlib import Path
 from random import Random
 import json
 import struct
-import wave
 
 SAMPLE = Path(__file__).resolve().parents[1]
 rng = Random(73)
@@ -284,21 +283,6 @@ def waterfall():
                 p = (x+side*width*(1+.48*t), top-(top+.24)*t*t, -9.62 + 1.45*speed*t)
                 falls.vertex(p,scale((.17,.54,.63),speed),((i+(side+1)/2)/32,t))
     falls.save("cascade")
-
-    # Seeded filtered noise gives the interaction a short rush of water.
-    rate = 22050
-    samples = bytearray()
-    low = high = 0.
-    for i in range(rate*5):
-        noise = rand(-1,1)
-        low += .028*(noise-low)
-        high += .31*(noise-high)
-        gain = min(1, i/(rate*.28), (rate*5-i)/(rate*.9))
-        gain *= .84 + .09*sin(i*3/rate) + .07*sin(i*7/rate)
-        samples.extend(struct.pack("<h",int((low*.64 + high*.24)*gain*26000)))
-    with wave.open(str(SAMPLE / "assets/audio/falls.wav"), "wb") as out:
-        out.setparams((1,2,rate,0,"NONE",""))
-        out.writeframes(samples)
 
 
 def deck():

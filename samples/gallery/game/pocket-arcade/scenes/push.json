@@ -8,7 +8,11 @@
   "height": 224,
   "lock": "expand"
  },
- "required": ["ui-push", "pop", "clear", "wood", "hop", "light-sound"],
+ "music": {
+  "asset": "music-push",
+  "gain": 0.17
+ },
+ "required": ["ui-push", "pop", "clear", "light-sound", "crate-slide", "splash"],
  "fixed_camera": true,
  "data": {
   "mode": "push",

@@ -179,7 +179,7 @@ fn update(s, e) {
         // Three strokes in a row end with a spin that reaches all around.
         if s.pressed && s.swing < 5 {
             s.combo = if s.rest > 0 { (s.combo + 1) % 3 } else { 0 };
-            s.swing = if s.combo == 2 { 22 } else { 15 }; s.rest = 34; s.hit = []; sound = "hop";
+            s.swing = if s.combo == 2 { 22 } else { 15 }; s.rest = 34; s.hit = []; sound = if s.combo == 2 { "spin" } else { "swing" };
             // Turn to the closest foe in front.
             let best = 2.6; let turn = ();
             for f in s.foes {
@@ -288,7 +288,7 @@ fn update(s, e) {
         for i in 0..l.shrines.len() {
             if near(l.shrines[i][0], l.shrines[i][1], s.x, s.z, 1.5) && (s.shrine != i || s.health < s.most) { s.shrine = i; s.home = [l.shrines[i][0], l.shrines[i][1] + 1.3]; s.health = s.most; s.say("The shrine heals you"); sound = "light-sound"; }
         }
-        if s.keyAt.len() > 0 && near(s.keyAt[0], s.keyAt[1], s.x, s.z, 1.1) { s["key" + s.keyAt[2]] = true; s.keyAt = []; s.say("You have the key"); sound = "light-sound"; }
+        if s.keyAt.len() > 0 && near(s.keyAt[0], s.keyAt[1], s.x, s.z, 1.1) { s["key" + s.keyAt[2]] = true; s.keyAt = []; s.say("You have the key"); sound = "key-ring"; }
         for i in 0..l.gates.len() {
             let g = l.gates[i];
             if !s.gates[i] || !near(g.at[0], g.at[1], s.x, s.z, 2.6) { continue; }

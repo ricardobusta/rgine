@@ -180,7 +180,7 @@ fn update(s, e) {
         let x = s.x / 256; let y = s.y / 256;
 
         // A stroke reaches in front of the fox. It also cuts bushes.
-        if s.pressed && s.swing == 0 { s.swing = 16; s.hit = []; sound = "hop"; }
+        if s.pressed && s.swing == 0 { s.swing = 16; s.hit = []; sound = "swing"; }
         let ax = x + [0, 0, 13, -13][s.face]; let ay = y + [13, -13, 0, 0][s.face];
         if s.swing > 8 {
             let cells = [];
@@ -288,7 +288,7 @@ fn update(s, e) {
 
         for i in 0..3 {
             let k = l.keys[i];
-            if !s["key" + (i + 1)] && near(x, y, k[0], k[1], 13) { s["key" + (i + 1)] = true; s.say(["Green key", "Blue key", "Red key"][i]); sound = "light-sound"; }
+            if !s["key" + (i + 1)] && near(x, y, k[0], k[1], 13) { s["key" + (i + 1)] = true; s.say(["Green key", "Blue key", "Red key"][i]); sound = "key-ring"; }
             if s.gates[i] && s["key" + (i + 1)] {
                 for g in l.gates[i] { if near(x, y, g[0] * 16 + 8, g[1] * 16 + 8, 22) { s.gates[i] = false; } }
                 if !s.gates[i] {

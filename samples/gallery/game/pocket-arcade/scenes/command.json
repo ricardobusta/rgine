@@ -8,7 +8,11 @@
   "height": 224,
   "lock": "expand"
  },
- "required": ["ui-command", "pop", "clear", "turn", "shot", "splat", "light-sound", "oops", "hop"],
+ "music": {
+  "asset": "music-command",
+  "gain": 0.17
+ },
+ "required": ["ui-command", "pop", "clear", "turn", "shot", "splat", "light-sound", "oops", "march"],
  "fixed_camera": true,
  "data": {
   "mode": "command",

@@ -8,7 +8,11 @@
   "height": 224,
   "lock": "expand"
  },
- "required": ["ui-kart", "pop", "clear", "turn", "boing", "oops", "light-sound", "coin-sound", "hop"],
+ "music": {
+  "asset": "music-kart",
+  "gain": 0.17
+ },
+ "required": ["ui-kart", "pop", "clear", "oops", "coin-sound", "count-in", "race-start", "suspension", "rev", "skid", "lap"],
  "fixed_camera": true,
  "min_horizontal_fov": 74,
  "ambient": [0.95, 0.5, 0.36],

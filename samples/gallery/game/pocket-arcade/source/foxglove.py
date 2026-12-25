@@ -455,7 +455,7 @@ def build():
         "shrines": spots("S"), "gems": spots("o"), "houses": [[34 * T, 46 * T], [45 * T, 42 * T]], "foes": foes,
     }
     scene = base("quest", "foxglove", "Foxglove", "Three keys, three gates, one king", "Move • Strike",
-                 sounds=["hop", "splat", "oops", "coin-sound", "light-sound", "door", "shot", "boom", "wood"], levels=[level])
+                 sounds=["splat", "oops", "coin-sound", "light-sound", "door", "shot", "boom", "wood", "swing", "key-ring"], levels=[level])
     scene["atlas"] = "quest-art"
     scene["tilemap"] = {"tile_size": [T, T], "cell_size": [T, T], "chunk_size": 16,
                         "layers": [tilemap(T, T, WIDE + 2 * side, ground), tilemap(T, T, WIDE + 2 * side, crowns, phase="foreground", id="crowns")]}

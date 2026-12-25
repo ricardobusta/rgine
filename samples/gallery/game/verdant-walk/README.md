@@ -24,7 +24,7 @@ target/debug/rgine --project samples/gallery preview --port 8733
 
 The six images in `texture-sources/` are original AI-generated sources. Run `python3 samples/gallery/game/verdant-walk/source/build_materials.py` with Pillow to pack one 1024 × 1024 tile per material into the 3072 × 2048 atlas. RGM2 mesh UVs repeat the grass and soil tiles every two world units. Five additional filtered levels reduce shimmer at grazing angles.
 
-Run `python3 samples/gallery/game/verdant-walk/source/generate.py` to regenerate the meshes and sound using the Python standard library. The generator reads oak positions and water height from `meadow.json`. Regenerate after changing them to update the static ground shading and pond mesh.
+Run `python3 samples/gallery/game/verdant-walk/source/generate.py` to regenerate the meshes using the Python standard library. The generator reads oak positions and water height from `meadow.json`. Regenerate after changing them to update the static ground shading and pond mesh.
 
 ## Rendering scope
 

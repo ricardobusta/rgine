@@ -6,10 +6,12 @@
  "free_mouse": true,
  "vertical_fov": 34,
  "min_horizontal_fov": 32,
+ "music": {
+  "asset": "music-orchard",
+  "gain": 0.2
+ },
  "required": [
   "ui-orchard",
-  "hop",
-  "coin-sound",
   "light-sound",
   "oops",
   "turn",
@@ -21,7 +23,13 @@
   "fruit-orange",
   "fruit-cherry",
   "fruit-coin",
-  "fruit-water"
+  "fruit-water",
+  "orchard-pick-a",
+  "orchard-pick-b",
+  "orchard-pick-c",
+  "water-short",
+  "plant-seed",
+  "sale"
  ],
  "ambient": [
   0.85,

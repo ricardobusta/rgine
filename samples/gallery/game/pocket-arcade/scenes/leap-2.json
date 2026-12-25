@@ -8,7 +8,11 @@
   "height": 224,
   "lock": "expand"
  },
- "required": ["ui-leap-2", "pop", "clear", "hop", "boing", "oops", "coin-sound", "light-sound", "splat", "wood"],
+ "music": {
+  "asset": "music-leap",
+  "gain": 0.17
+ },
+ "required": ["ui-leap-2", "pop", "clear", "hop", "boing", "oops", "coin-sound", "light-sound", "crumble", "wood"],
  "fixed_camera": true,
  "min_horizontal_fov": 64,
  "ambient": [1, 0.56, 0.34],

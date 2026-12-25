@@ -137,8 +137,8 @@ fn update(s, e) {
     let step = e.phase == "step";
     if step { s.clock += 1; }
     let race = s.clock > 200;
-    if step && s.clock in [50, 100, 150] { sound = "turn"; }
-    if step && s.clock == 201 { sound = "boing"; }
+    if step && s.clock in [50, 100, 150] { sound = "count-in"; }
+    if step && s.clock == 201 { sound = "race-start"; }
 
     if step && race {
         if !s.done { s.time += 1; }
@@ -179,8 +179,8 @@ fn update(s, e) {
             s.heading += max(-0.03, min(0.03, cross * 0.2));
         }
         s.along = at[0]; s.offset = at[1]; s.seg = at[0].floor().to_int();
-        for p in l.boosts { if (p[0] - s.x).abs() < 13.0 && (p[1] - s.y).abs() < 13.0 && s.boost < 30 { s.boost = 50; sound = "light-sound"; } }
-        for p in l.puddles { if (p[0] - s.x).abs() < 12.0 && (p[1] - s.y).abs() < 9.0 && s.slip == 0 { s.slip = 45; sound = "hop"; } }
+        for p in l.boosts { if (p[0] - s.x).abs() < 13.0 && (p[1] - s.y).abs() < 13.0 && s.boost < 30 { s.boost = 50; sound = "rev"; } }
+        for p in l.puddles { if (p[0] - s.x).abs() < 12.0 && (p[1] - s.y).abs() < 9.0 && s.slip == 0 { s.slip = 45; sound = "splash"; } }
 
         // Rivals follow the road, brake for corners and swerve around other cars.
         for i in 0..3 {
@@ -218,7 +218,7 @@ fn update(s, e) {
             s.x += dx / far * (15.0 - far) * 0.6; s.y += dy / far * (15.0 - far) * 0.6;
             s.vx += dx / far * 0.35; s.vy += dy / far * 0.35;
             if s.along < r.along { s.vx *= 0.94; s.vy *= 0.94; } else { r.v *= 0.93; }
-            if s.wait == 0 { s.wait = 25; sound = "oops"; }
+            if s.wait == 0 { s.wait = 25; sound = "skid"; }
         }
         s.cars[i] = r;
     }
@@ -227,7 +227,7 @@ fn update(s, e) {
         s.rank = 1;
         for r in s.cars { if r.along > s.along { s.rank += 1; } }
         let lap = max(1, min(l.laps, (s.along / n).floor().to_int() + 1));
-        if lap > s.lap { s.lap = lap; s.say(if lap == l.laps { "Final lap!" } else { "Lap " + lap }); sound = "pop"; }
+        if lap > s.lap { s.lap = lap; s.say(if lap == l.laps { "Final lap!" } else { "Lap " + lap }); sound = "lap"; }
         if s.along >= (l.laps * n).to_float() {
             if s.rank == 1 { checkpoint = s.win(s.time); sound = "clear"; s.summary = "Time " + clock_text(s.time) + ", best " + clock_text(s.best); }
             else { s.lost = true; s.reason = "You came " + place(s.rank); s.summary = "Only the winner moves on. Use the arrows on the road."; sound = "oops"; }

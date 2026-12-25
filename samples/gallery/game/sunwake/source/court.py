@@ -152,6 +152,7 @@ def scene(solids):
     return {
         "id": "court", "version": 1, "spawn": [0, .9, 11.4], "script": "game/sunwake/scripts/sanctuary.rhai",
         "fixed_camera": False, "min_horizontal_fov": 64, "move_speed": 4.5,
+        "music": {"asset": "music-sunwake", "gain": 0.21},
         "required": ["ui-court", "chime", "turn", "light-sound"],
         "data": {
             "source": {"at": [float(v) for v in SOURCE], "way": [0, -1], "yaw": 0.0},

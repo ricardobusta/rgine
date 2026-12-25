@@ -8,7 +8,11 @@
   "height": 224,
   "lock": "expand"
  },
- "required": ["ui-drive", "pop", "clear", "turn", "boing", "oops", "light-sound", "hop"],
+ "music": {
+  "asset": "music-drive",
+  "gain": 0.17
+ },
+ "required": ["ui-drive", "pop", "clear", "oops", "count-in", "race-start", "rev", "splash", "skid", "lap"],
  "fixed_camera": true,
  "data": {
   "mode": "drive",

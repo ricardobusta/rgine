@@ -196,6 +196,13 @@ and overrides. Preserve the older direct character actions only for projects
 without an explicit input table. Controller preference storage and physical
 device compatibility remain separate validation work.
 
+**Gallery sound direction.** Use natural effects with recognizable materials
+and original instrumental music for every playable demo. Document each sound
+so it can be replaced or reused. The [gallery](../samples/gallery/audio.md)
+uses a separate loop per game and one for the menu. The 32 kHz PCM16 files
+keep stereo music and mono effects portable across the current players.
+Compare device playback and download costs before reducing the rate further.
+
 **Native spatial audio updates.** Submit a spatial cue while its streamed bytes
 are available on the starting tick. Send the bounded set of active voice IDs and
 listener gains each committed tick so the mixer updates motion and retires

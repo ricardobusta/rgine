@@ -72,7 +72,10 @@ try {
             assert.equal(await page.locator("canvas").getAttribute("data-backend"),backend==="webgl2"?"Gl":"BrowserWebGpu");
             const startupDecode=await page.evaluate(()=>decoding);
             assert.equal(startupDecode.active,0);
-            assert(startupDecode.results.every(([path])=>path.startsWith("game/menu/assets/textures/cover-")),"the menu decodes only its covers");
+            const menuAudio=["menu-back","menu-tick","music-menu"].map(id=>index.assets[id].path);
+            assert(startupDecode.results.every(([path])=>path.startsWith("game/menu/assets/textures/cover-") ||
+                menuAudio.includes(path)),"only menu art and audio may decode at startup");
+            assert.deepEqual(index.stream.bootstrap.filter(path=>path.endsWith(".wav")).sort(),menuAudio.sort());
             assert.deepEqual(new Set(requests),expected);
             assert.equal(requests.length,expected.size,"duplicate startup fetches");
             for(const path of [models+track,models+"racer-0-0.rgm",art,arcade+"assets/textures/jump.png",
@@ -86,9 +89,11 @@ try {
             const play=n=>page.locator(`.grid [data-action="retro_${n}"]`).click();
             await openSample(page,"retro_2");
             await page.getByText("Cargo Cove",{exact:true}).waitFor();
+            await page.locator('canvas[data-music="music-push"]').waitFor();
             assert.deepEqual(await page.evaluate(()=>decoding.results.filter(([path])=>!path.includes("/cover-"))),[[art,index.files[art],"Uint8Array",480*232*4]]);
             await page.keyboard.press("Escape");
             await menu.waitFor();
+            await page.locator('canvas[data-music="music-menu"]').waitFor();
             await page.evaluate(()=>{decoding.hold=true;});
             await play(1);
             await page.waitForFunction(()=>decoding.held);

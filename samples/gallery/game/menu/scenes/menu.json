@@ -3,6 +3,7 @@
   "version": 1,
   "script": "game/menu/scripts/menu.rhai",
   "fixed_camera": true,
+  "music": {"asset": "music-menu", "gain": 0.17},
   "required": [
     "ui-menu",
     "cover-sunwake",
@@ -20,6 +21,8 @@
     "cover-quest",
     "cover-leap",
     "cover-kart",
-    "cover-grove"
+    "cover-grove",
+    "menu-tick",
+    "menu-back"
   ]
 }

@@ -1,6 +1,6 @@
 version = 1
 name = "Rgine Gallery"
-description = "Six games and nine small Retro games in one project. Choose a cover in the menu. Escape returns to it."
+description = "Seven games and nine small Retro games in one project. Choose a cover in the menu. Escape returns to it."
 entry = "menu"
 save_id = "rgine.gallery"
 actions = ["1", "2", "3", "4", "5", "6", "7", "retro_1", "retro_2", "retro_3", "retro_4", "retro_5", "retro_6", "retro_7", "retro_8", "retro_9", "level_prev", "level_next", "touch_jump", "settings", "Escape", "start", "restart", "interact", "jump", "p", "claim", "upgrade", "service_request", "review_request", "next", "shift_1", "shift_2", "shift_3", "sell_1", "sell_2", "sell_3", "dig", "bees", "gift", "close"]
@@ -788,3 +788,99 @@ walker-h-far-3 = { path = "game/rush-hour/assets/models/walker-h-far-3.rgm" }
 ui-city = { path = "game/rush-hour/ui/city.html" }
 ui-city-noon = { path = "game/rush-hour/ui/city.html" }
 ui-city-evening = { path = "game/rush-hour/ui/city.html" }
+
+# Recorded effects and scores. See sounds.md and audio.md.
+menu-back = { path = "game/menu/assets/audio/menu-back.wav" }
+orchard-pick-a = { path = "game/pocket-orchard/assets/audio/orchard-pick-a.wav" }
+orchard-pick-b = { path = "game/pocket-orchard/assets/audio/orchard-pick-b.wav" }
+orchard-pick-c = { path = "game/pocket-orchard/assets/audio/orchard-pick-c.wav" }
+plant-seed = { path = "game/pocket-orchard/assets/audio/plant-seed.wav" }
+sale = { path = "game/pocket-orchard/assets/audio/sale.wav" }
+water-short = { path = "game/pocket-orchard/assets/audio/water-short.wav" }
+menu-tick = { path = "game/menu/assets/audio/menu-tick.wav" }
+relay = { path = "game/rush-hour/assets/audio/relay.wav" }
+grass-a = { path = "game/shared/assets/audio/grass-a.wav" }
+grass-b = { path = "game/shared/assets/audio/grass-b.wav" }
+grass-c = { path = "game/shared/assets/audio/grass-c.wav" }
+wick-one = { path = "game/lantern-isles/assets/audio/wick-one.wav" }
+wick-two = { path = "game/lantern-isles/assets/audio/wick-two.wav" }
+wick-three = { path = "game/lantern-isles/assets/audio/wick-three.wav" }
+key-ring = { path = "game/shared/assets/audio/key-ring.wav" }
+bolt-a = { path = "game/ember-depths/assets/audio/bolt-a.wav" }
+bolt-b = { path = "game/ember-depths/assets/audio/bolt-b.wav" }
+bolt-hit = { path = "game/ember-depths/assets/audio/bolt-hit.wav" }
+lift = { path = "game/ember-depths/assets/audio/lift.wav" }
+range-miss-a = { path = "game/target-run/assets/audio/range-miss-a.wav" }
+range-hit-a = { path = "game/target-run/assets/audio/range-hit-a.wav" }
+range-board-a = { path = "game/target-run/assets/audio/range-board-a.wav" }
+range-miss-b = { path = "game/target-run/assets/audio/range-miss-b.wav" }
+range-hit-b = { path = "game/target-run/assets/audio/range-hit-b.wav" }
+range-board-b = { path = "game/target-run/assets/audio/range-board-b.wav" }
+range-bell = { path = "game/target-run/assets/audio/range-bell.wav" }
+range-owl = { path = "game/target-run/assets/audio/range-owl.wav" }
+splash = { path = "game/pocket-arcade/assets/audio/splash.wav" }
+crate-slide = { path = "game/pocket-arcade/assets/audio/crate-slide.wav" }
+shatter = { path = "game/pocket-arcade/assets/audio/shatter.wav" }
+crumble = { path = "game/pocket-arcade/assets/audio/crumble.wav" }
+march = { path = "game/pocket-arcade/assets/audio/march.wav" }
+swing = { path = "game/pocket-arcade/assets/audio/swing.wav" }
+spin = { path = "game/pocket-arcade/assets/audio/spin.wav" }
+count-in = { path = "game/pocket-arcade/assets/audio/count-in.wav" }
+race-start = { path = "game/pocket-arcade/assets/audio/race-start.wav" }
+rev = { path = "game/pocket-arcade/assets/audio/rev.wav" }
+skid = { path = "game/pocket-arcade/assets/audio/skid.wav" }
+suspension = { path = "game/pocket-arcade/assets/audio/suspension.wav" }
+lap = { path = "game/pocket-arcade/assets/audio/lap.wav" }
+
+music-menu = { path = "game/menu/assets/audio/music-menu.wav" }
+music-sunwake = { path = "game/sunwake/assets/audio/music-sunwake.wav" }
+music-range = { path = "game/target-run/assets/audio/music-range.wav" }
+music-orchard = { path = "game/pocket-orchard/assets/audio/music-orchard.wav" }
+music-meadow = { path = "game/verdant-walk/assets/audio/music-meadow.wav" }
+music-city = { path = "game/rush-hour/assets/audio/music-city.wav" }
+music-jump = { path = "game/pocket-arcade/assets/audio/music-jump.wav" }
+music-push = { path = "game/pocket-arcade/assets/audio/music-push.wav" }
+music-aim = { path = "game/pocket-arcade/assets/audio/music-aim.wav" }
+music-command = { path = "game/pocket-arcade/assets/audio/music-command.wav" }
+music-drive = { path = "game/pocket-arcade/assets/audio/music-drive.wav" }
+music-quest = { path = "game/pocket-arcade/assets/audio/music-quest.wav" }
+music-leap = { path = "game/pocket-arcade/assets/audio/music-leap.wav" }
+music-kart = { path = "game/pocket-arcade/assets/audio/music-kart.wav" }
+music-grove = { path = "game/pocket-arcade/assets/audio/music-grove.wav" }
+music-isles = { path = "game/lantern-isles/assets/audio/music-isles.wav" }
+music-depths = { path = "game/ember-depths/assets/audio/music-depths.wav" }
+
+[audio_cues.orchard-pick]
+clips = ["orchard-pick-a", "orchard-pick-b", "orchard-pick-c"]
+volume = [0.78, 0.86]
+pitch = [0.98, 1.02]
+
+[audio_cues.water-plot]
+clips = ["water-sound", "water-short"]
+volume = [0.78, 0.86]
+pitch = [0.98, 1.02]
+
+[audio_cues.grass-step]
+clips = ["grass-a", "grass-b", "grass-c"]
+volume = [0.78, 0.86]
+pitch = [0.98, 1.02]
+
+[audio_cues.bolt-fire]
+clips = ["bolt-a", "bolt-b"]
+volume = [0.78, 0.86]
+pitch = [0.98, 1.02]
+
+[audio_cues.range-miss]
+clips = ["range-miss-a", "range-miss-b"]
+volume = [0.78, 0.86]
+pitch = [0.98, 1.02]
+
+[audio_cues.range-board]
+clips = ["range-board-a", "range-board-b"]
+volume = [0.78, 0.86]
+pitch = [0.98, 1.02]
+
+[audio_cues.range-hit]
+clips = ["range-hit-a", "range-hit-b"]
+volume = [0.78, 0.86]
+pitch = [0.98, 1.02]

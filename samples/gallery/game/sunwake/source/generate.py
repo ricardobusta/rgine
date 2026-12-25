@@ -1,9 +1,8 @@
-"""Rebuild the original Sunwake triangle streams and synthesized chimes."""
+"""Rebuild the original Sunwake triangle streams."""
 from pathlib import Path
 import math as m
 import random
 import struct
-import wave
 
 assets = Path(__file__).resolve().parents[1] / "assets"
 rng = random.Random(124)
@@ -139,16 +138,3 @@ for name,palette in [("dawn",["ff9c59","ffe39b","fff9d1","ff7851","db4562","ffb9
 ring(0,1.9,-5.7,1.35,1.35,["fff2b5"])
 ring(0,1.9,-5.65,1.19,.016,["ffb46e"])
 save("sun")
-
-for name,notes in [("chime",[523.25,784,1046.5]), ("awaken",[392,523.25,659.25,784,1046.5,1568])]:
-    frames=bytearray()
-    for i in range(44100):
-        sample=0
-        for n,f in enumerate(notes):
-            t=i/22050 - n*.11
-            if t>0:
-                sample += m.sin(t*tau*f)*min(1,t*120)*m.exp(-4*t)
-        frames.extend(struct.pack("<h",int(8100*sample)))
-    with wave.open(str(assets / "audio" / (name + ".wav")),"wb") as audio:
-        audio.setparams((1,2,22050,0,"NONE","NONE"))
-        audio.writeframes(frames)
