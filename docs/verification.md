@@ -1188,6 +1188,17 @@ decoded, because their cost is small. The disk was a virtual one, so writes on a
 phone or a hard disk need their own measurement. Leaving the game still waits for
 the last checkpoint. A write that fails shows the notice in a later tick.
 
+### Static geometry rebuilds
+
+A static object that appears or disappears makes the renderer rebuild the geometry
+of the scene. On the same machine with a software GPU, one such rebuild took 5.0 ms
+in the orchard (8.1 MB of vertices), 3.1 ms in the depths (4.8 MB), 1.3 ms in the
+grove (2.1 MB) and under 0.5 ms in the smallest scenes. The first 400 frames of
+`escape`, `grove`, `quest`, `crossing` and `growth` had none after a scene loaded,
+because objects that come and go are movable there. The rebuild is therefore
+unchanged. A game that hides static objects during play needs the renderer to skip
+their vertex ranges instead.
+
 ### Interpreting native GPU timings
 
 `gpuTimingScope: render_passes` spans the first render pass through the end of the main pass. Older geometry-only profiles use a different scope. Timestamp readback waits for GPU completion after each batch of up to 2,048 frames. The wait contributes to elapsed wall time and is excluded from CPU submission samples. Coverage is the fraction of measured frames with a positive interval. The profiler counts submitted triangles including reflected meshes, water and sprites. Render targets are excluded from GPU asset bytes.
