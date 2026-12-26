@@ -10,6 +10,21 @@ from project import CLI, ProjectCase, ROOT
 
 
 class Runtime(ProjectCase):
+    def test_m1_3_parallel_required_assets_join_before_commit(self):
+        self.manifest += ('\n[assets.first]\npath = "first.rgm"\n'
+                          '[assets.second]\npath = "second.rgm"\n')
+        self.scene["required"] = ["first", "second"]
+        (self.root / "first.rgm").write_bytes((ROOT / "fixtures/lod/coarse.rgm").read_bytes())
+        (self.root / "second.rgm").write_bytes((ROOT / "fixtures/lod/detail.rgm").read_bytes())
+        self.write()
+        authored = self.invoke("test", "--scenario", "probe")
+        packed = self.invoke("test", "--scenario", "probe", "--target", "web")
+        self.assertEqual(
+            {key: value for key, value in packed["snapshot"].items() if key != "appliedRevision"},
+            {key: value for key, value in authored["snapshot"].items() if key != "appliedRevision"})
+        self.assertEqual(packed["bundleStreaming"]["decodedFiles"], 2)
+        self.assertGreaterEqual(packed["bundleStreaming"]["workerCapacity"], 1)
+
     def test_m2_20_script_output_reaches_logs(self):
         self.script = '''fn helper(n) { debug(#{n:n}); }
 fn update(s,e) {

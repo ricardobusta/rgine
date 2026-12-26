@@ -1150,7 +1150,15 @@ fn finish_native(player: &mut rgine_runtime::BundlePlayer) -> Result<()> {
 #[test]
 fn native_worker_cancellation_retry_and_repeated_release() -> Result<()> {
     use rgine_runtime::BundlePlayer;
-    use std::{sync::mpsc, thread, time::Duration};
+    use std::{
+        sync::{
+            Mutex,
+            atomic::{AtomicUsize, Ordering},
+            mpsc,
+        },
+        thread,
+        time::Duration,
+    };
     let project = media_project(1)?;
     let index = stream_index(&project)?;
     let blobs: std::collections::HashMap<_, _> = project
@@ -1162,16 +1170,22 @@ fn native_worker_cancellation_retry_and_repeated_release() -> Result<()> {
     let (blocked, started) = mpsc::channel();
     let (release, gate) = mpsc::channel();
     let caller = thread::current().id();
-    let mut attempts = 0;
+    let attempts = AtomicUsize::new(0);
+    let gate = Mutex::new(gate);
     let mut player = BundlePlayer::open(&index, 7, move |hash| {
         if hash == first {
             assert_ne!(thread::current().id(), caller);
-            assert_eq!(thread::current().name(), Some("rgine-assets"));
-            attempts += 1;
-            if attempts == 1 {
+            assert!(
+                thread::current()
+                    .name()
+                    .unwrap_or("")
+                    .starts_with("rgine-assets")
+            );
+            let attempt = attempts.fetch_add(1, Ordering::Relaxed) + 1;
+            if attempt == 1 {
                 blocked.send(())?;
-                gate.recv_timeout(Duration::from_secs(5))?;
-            } else if attempts == 2 {
+                gate.lock().unwrap().recv_timeout(Duration::from_secs(5))?;
+            } else if attempt == 2 {
                 return Ok(vec![0; 76].into());
             }
         }
@@ -1310,10 +1324,11 @@ fn native_replay_cancellation_does_not_wait_for_stalled_startup() -> Result<()> 
     let (block, started) = mpsc::channel();
     let (release, gate) = mpsc::channel();
     let (finished, done) = mpsc::channel();
+    let gate = std::sync::Mutex::new(gate);
     let player = BundlePlayer::open(&index, 7, move |hash| {
         if hash == base {
             block.send(())?;
-            gate.recv_timeout(Duration::from_secs(5))?;
+            gate.lock().unwrap().recv_timeout(Duration::from_secs(5))?;
             finished.send(())?;
         }
         Ok(blobs[&hash].clone())

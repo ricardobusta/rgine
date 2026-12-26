@@ -20,7 +20,7 @@ try {
         await page.addInitScript(()=>{
             // Hold the game clock at the meadow spawn for a repeatable pixel comparison.
             window.requestAnimationFrame=callback=>{window.drawFrame=callback;};
-            const probe=window.probe={workers:0,active:0,bytes:0,paths:[],ticks:0,stalls:[]};
+            const probe=window.probe={workers:0,active:0,maxActive:0,capacity:navigator.hardwareConcurrency||2,bytes:0,paths:[],ticks:0,stalls:[]};
             let last=performance.now();
             const timer=setInterval(()=>{
                 const now=performance.now();
@@ -47,6 +47,7 @@ try {
                     super(...args);
                     probe.workers++;
                     probe.active++;
+                    probe.maxActive=Math.max(probe.maxActive,probe.active);
                     const start=performance.now();
                     this.addEventListener("message",event=>{
                         if(!event.data.batch)return;
@@ -78,6 +79,7 @@ try {
                 assert(probe.paths.includes("game/verdant-walk/assets/textures/materials.png") && probe.paths.includes("game/verdant-walk/assets/models/shore.rgm"));
                 assert(probe.bytes>3072*2048*4);
                 assert(probe.ticks>0,"the event loop must run while the worker decodes");
+                if(probe.capacity>1)assert(probe.maxActive>1,"independent decodes should overlap");
             }
             // An earlier timestamp draws again without advancing the simulation.
             await page.evaluate(()=>window.drawFrame(0));

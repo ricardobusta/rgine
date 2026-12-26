@@ -44,36 +44,55 @@ async function decodeBatch(paths, sources, signal, report) {
         if (!bytes) throw Error("Missing verified source for "+path);
         return [path,bytes];
     });
-    if (workersAvailable) {
-        let worker, abort;
+    if (workersAvailable && entries.length) {
+        const controller = new AbortController();
+        const stop = () => controller.abort(signal?.reason);
+        signal?.addEventListener("abort",stop,{once:true});
+        const count = Math.min(entries.length,navigator.hardwareConcurrency || 2);
+        const partitions = Array.from({length:count},()=>[]);
+        entries.forEach((entry,index)=>partitions[index%count].push(entry));
+        let decoded = 0;
+        const decodePart = async part => {
+            let worker, cancelled;
+            try {
+                controller.signal.throwIfAborted();
+                return await new Promise((resolve,reject)=>{
+                    worker = new Worker(new URL("./decode.js",import.meta.url),{type:"module",name:"rgine-decode"});
+                    cancelled = () => reject(controller.signal.reason);
+                    controller.signal.addEventListener("abort",cancelled,{once:true});
+                    worker.onmessage = ({data})=>{
+                        if (data.decoded) report?.(++decoded/entries.length);
+                        else if (data.error) reject(Object.assign(Error(data.error),{mediaError:true}));
+                        else resolve(data.batch);
+                    };
+                    worker.onerror = event=>{
+                        event.preventDefault();
+                        reject(Error(event.message || "Worker startup failed"));
+                    };
+                    worker.onmessageerror = ()=>{
+                        reject(Error("Worker message failed"));
+                    };
+                    // Preserve the verified inputs for startup/reload retries.
+                    worker.postMessage({module:decoder_module(),entries:part});
+                });
+            } finally {
+                if (cancelled) controller.signal.removeEventListener("abort",cancelled);
+                worker?.terminate();
+            }
+        };
         try {
-            const response = await new Promise((resolve,reject)=>{
-                worker = new Worker(new URL("./decode.js",import.meta.url),{type:"module",name:"rgine-decode"});
-                abort = ()=>reject(signal.reason);
-                signal?.addEventListener("abort",abort,{once:true});
-                worker.onmessage = ({data})=>{
-                    if (data.decoded) report?.(data.decoded/entries.length);
-                    else resolve(data);
-                };
-                worker.onerror = event=>{
-                    event.preventDefault();
-                    reject(Error(event.message || "Worker startup failed"));
-                };
-                worker.onmessageerror = ()=>reject(Error("Worker message failed"));
-                // Preserve the verified inputs for startup/reload retries.
-                worker.postMessage({module:decoder_module(),entries});
-            });
+            const batches = await Promise.all(partitions.map(decodePart));
             signal?.throwIfAborted();
-            if (response.error) throw Object.assign(Error(response.error),{mediaError:true});
-            return response.batch;
+            const results = new Map(batches.flatMap(batch=>Array.from(batch)));
+            return new Map(paths.map(path=>[path,results.get(path)]));
         } catch (error) {
+            stop();
             signal?.throwIfAborted();
             if (error.mediaError) throw error;
             workersAvailable = false;
             console.warn("Decoder worker unavailable, using local Wasm",error);
         } finally {
-            if (abort) signal?.removeEventListener("abort",abort);
-            worker?.terminate();
+            signal?.removeEventListener("abort",stop);
         }
     }
     return new Map(entries.map(([path,bytes])=>[path,decode_media(path,bytes)]));

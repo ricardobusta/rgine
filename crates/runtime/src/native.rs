@@ -36,17 +36,94 @@ struct Job {
     reply: SyncSender<Result<(Batch, Duration)>>,
 }
 
-type Reader = dyn FnMut(blake3::Hash) -> Result<Arc<[u8]>>;
+type Reader = dyn Fn(blake3::Hash) -> Result<Arc<[u8]>> + Send + Sync;
+
+// The OS schedules these short-lived workers. Keep the result order tied to
+// the request, not to the order in which reads or decodes finish.
+fn parallel_map<T: Send>(len: usize, work: impl Fn(usize) -> Result<T> + Sync) -> Result<Vec<T>> {
+    let workers = thread::available_parallelism().map_or(1, |count| count.get());
+    parallel_map_with_workers(len, workers, work)
+}
+
+fn parallel_map_with_workers<T: Send>(
+    len: usize,
+    available: usize,
+    work: impl Fn(usize) -> Result<T> + Sync,
+) -> Result<Vec<T>> {
+    fn run<T>(
+        len: usize,
+        next: &AtomicUsize,
+        sender: &mpsc::Sender<(usize, Result<T>)>,
+        work: &(impl Fn(usize) -> Result<T> + Sync),
+    ) {
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            if index >= len {
+                break;
+            }
+            let _ = sender.send((index, work(index)));
+        }
+    }
+    let workers = available.max(1).min(len);
+    if workers <= 1 {
+        return (0..len).map(work).collect();
+    }
+    let next = AtomicUsize::new(0);
+    let (sender, receiver) = mpsc::channel();
+    thread::scope(|scope| -> Result<()> {
+        for _ in 1..workers {
+            let sender = sender.clone();
+            let next = &next;
+            let work = &work;
+            thread::Builder::new()
+                .name("rgine-assets".into())
+                .spawn_scoped(scope, move || run(len, next, &sender, work))?;
+        }
+        run(len, &next, &sender, &work);
+        Ok(())
+    })?;
+    drop(sender);
+    let mut results = (0..len).map(|_| None).collect::<Vec<_>>();
+    for (index, result) in receiver {
+        results[index] = Some(result);
+    }
+    results
+        .into_iter()
+        .map(|result| result.context("asset worker stopped")?)
+        .collect()
+}
+
+#[cfg(test)]
+mod parallel_tests {
+    use super::*;
+
+    #[test]
+    fn independent_assets_overlap_and_results_keep_request_order() -> Result<()> {
+        let (release, wait) = mpsc::channel();
+        let wait = std::sync::Mutex::new(wait);
+        let results = parallel_map_with_workers(2, 2, |index| {
+            if index == 0 {
+                wait.lock().unwrap().recv_timeout(Duration::from_secs(2))?;
+            } else {
+                release.send(())?;
+            }
+            Ok(index)
+        })?;
+        assert_eq!(results, [0, 1]);
+        Ok(())
+    }
+}
 
 impl Job {
-    fn run(&self, read: &mut Reader) -> Result<Batch> {
+    fn run(&self, read: &Reader) -> Result<Batch> {
         let check = || {
             ensure!(!self.cancelled.load(Ordering::Relaxed), "load cancelled");
             Ok::<_, anyhow::Error>(())
         };
-        let mut load = |files: &[(String, blake3::Hash)]| {
+        let load = |files: &[(String, blake3::Hash)]| {
             let mut batch = Sources::new();
-            for (path, digest) in files {
+            let loaded = parallel_map(files.len(), |index| {
+                let (path, digest) = &files[index];
                 check()?;
                 let bytes = read(*digest).with_context(|| format!("loading {path}"))?;
                 check()?;
@@ -55,7 +132,10 @@ impl Job {
                     "content hash mismatch for {path}"
                 );
                 self.done.fetch_add(1, Ordering::Relaxed);
-                batch.insert(path.clone(), bytes);
+                Ok((path.clone(), bytes))
+            })?;
+            for (path, bytes) in loaded {
+                batch.insert(path, bytes);
             }
             Ok(batch)
         };
@@ -68,18 +148,21 @@ impl Job {
         };
         match &self.work {
             Work::Read(files) => load(files).map(Batch::Verified),
-            Work::Decode(files) => files
-                .iter()
-                .map(|(path, digest, source)| decode(path, digest, source))
-                .collect::<Result<_>>()
-                .map(Batch::Decoded),
+            Work::Decode(files) => parallel_map(files.len(), |index| {
+                let (path, digest, source) = &files[index];
+                decode(path, digest, source)
+            })
+            .map(Batch::Decoded),
             Work::Preload(files) => {
                 let sources = load(files)?;
-                let media = files
+                let media_files = files
                     .iter()
                     .filter(|(path, _)| path.ends_with(".png") || path.ends_with(".rgm"))
-                    .map(|(path, digest)| decode(path, digest, &sources[path]))
-                    .collect::<Result<_>>()?;
+                    .collect::<Vec<_>>();
+                let media = parallel_map(media_files.len(), |index| {
+                    let (path, digest) = media_files[index];
+                    decode(path, digest, &sources[path])
+                })?;
                 Ok(Batch::Preloaded(sources, media))
             }
         }
@@ -176,13 +259,13 @@ pub struct BundlePlayer {
 
 impl BundlePlayer {
     /// Read and compile the project documents on the caller, then move the
-    /// reader to a single worker for on-demand reads, verification and decoding.
+    /// reader to a background dispatcher for on-demand reads and decoding.
     pub fn open(
         index: &StreamIndex,
         seed: u32,
-        mut read: impl FnMut(blake3::Hash) -> Result<Arc<[u8]>> + Send + 'static,
+        read: impl Fn(blake3::Hash) -> Result<Arc<[u8]>> + Send + Sync + 'static,
     ) -> Result<Self> {
-        let mut project = Project::bundle_documents(index, &mut read)?;
+        let mut project = Project::bundle_documents(index, &mut |hash| read(hash))?;
         project.defer_decoding();
         let (worker, jobs) = mpsc::sync_channel::<Job>(1);
         thread::Builder::new()
@@ -190,7 +273,7 @@ impl BundlePlayer {
             .spawn(move || {
                 while let Ok(job) = jobs.recv() {
                     let start = Instant::now();
-                    let result = job.run(&mut read).map(|batch| (batch, start.elapsed()));
+                    let result = job.run(&read).map(|batch| (batch, start.elapsed()));
                     let _ = job.reply.send(result);
                 }
             })?;
@@ -268,6 +351,8 @@ impl BundlePlayer {
 
     pub fn report(&self) -> Value {
         let mut report = json!(self.counters);
+        report["workerCapacity"] =
+            json!(thread::available_parallelism().map_or(1, |count| count.get()));
         report["stagingBytes"] = json!(self.game.project.transfer_bytes());
         report["pending"] = json!(self.pending.is_some());
         report

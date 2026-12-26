@@ -872,7 +872,7 @@ room = "room.json"
         data: &std::path::Path,
         mode: BuildMode,
         files: BTreeMap<&str, &str>,
-        before: impl Fn(&str) + Send + 'static,
+        before: impl Fn(&str) + Send + Sync + 'static,
     ) -> Result<NativeHost> {
         let project = Project::read(|path| Ok(files[path].as_bytes().to_vec()))?;
         let hashes: BTreeMap<_, _> = files
