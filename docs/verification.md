@@ -1244,6 +1244,13 @@ tests exercised progress during transfer, retry, cancellation, live preview
 and error recovery. `tools/build-macos` and a development macOS gallery export
 also completed. No Unity batch mode was used.
 
+After integration at `ed61bad` (0.1.30), a clean detached worktree passed
+`tools/check`, `tools/build-web`, and the same six browser scripts in Chrome 159
+on WebGPU and WebGL2. A macOS development app exported, and an MCP
+`preview_snapshot` capture rendered the gallery entry scene with Metal on an
+Apple M3 Max. That MCP image captures the committed scene; it does not show the
+native host's loading overlay.
+
 Remaining verification: open the macOS app and observe a delayed startup and
 scene transition, including whether the indicator overlays the previous scene
 without an empty frame. The native unit test covers a delayed file read and

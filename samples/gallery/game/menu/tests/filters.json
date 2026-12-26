@@ -1,0 +1,14 @@
+{
+  "seed": 7,
+  "steps": [
+    {"expect":{"/scene":"menu","/state/active_all":true,"/state/show0":true,"/state/show7":true,"/state/show15":true}},
+    {"input":{"actions":["filter_2d"]},"expect":{"/state/active_2d":true,"/state/show0":false,"/state/show7":true,"/state/show14":false,"/state/pick":7}},
+    {"input":{"movement":[1,0]},"expect":{"/state/pick":8,"/state/pick8":true}},
+    {"input":{"actions":["filter_3d"]},"expect":{"/state/active_3d":true,"/state/show0":true,"/state/show7":false,"/state/pick":0}},
+    {"input":{"actions":["filter_fps"]},"expect":{"/state/active_fps":true,"/state/show0":false,"/state/show6":true,"/state/show9":true,"/state/pick":6}},
+    {"input":{"actions":["filter_fps"]},"expect":{"/state/active_all":true,"/state/show0":true,"/state/show7":true}},
+    {"input":{"actions":["filter_racing"]},"expect":{"/state/active_racing":true,"/state/show11":true,"/state/show14":true,"/state/show0":false,"/state/pick":11}},
+    {"input":{"actions":["retro_8"]},"expect":{"/scene":"kart"}},
+    {"input":{"actions":["Escape"]},"expect":{"/scene":"menu","/state/active_all":true,"/state/show0":true,"/state/show15":true}}
+  ]
+}

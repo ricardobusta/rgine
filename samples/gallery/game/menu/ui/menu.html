@@ -1,5 +1,5 @@
 <style>
-main{box-sizing:border-box;height:100%;display:flex;flex-direction:column;justify-content:space-between;gap:10px;padding:18px 4vw 30px;background:radial-gradient(ellipse at top,#34406e,#141830 72%);color:#f6f3ff;font:500 15px/1.4 system-ui,sans-serif;--g:min(9.2vw,16.5vh);--gap:calc((92vw - 9*var(--g))/8)}
+main{box-sizing:border-box;height:100%;display:flex;flex-direction:column;justify-content:space-between;gap:10px;padding:18px 4vw 30px;background:radial-gradient(ellipse at top,#34406e,#141830 72%);color:#f6f3ff;font:500 15px/1.4 system-ui,sans-serif;--g:min(10vw,16.5vh);--gap:calc((92vw - 8*var(--g))/7)}
 .bar{display:flex;align-items:center;justify-content:space-between}
 h1{margin:0;font:800 24px/1 system-ui}
 h2{margin:0 0 9px;font:700 13px/1 system-ui;letter-spacing:.14em;text-transform:uppercase;color:#b7bfe6}
@@ -11,24 +11,27 @@ h2{margin:0 0 9px;font:700 13px/1 system-ui;letter-spacing:.14em;text-transform:
 .hero p{margin:0 0 14px;max-width:44ch;color:#d5daf2}
 .hero button{padding:10px 26px;border:0;border-radius:22px;background:var(--ink);color:#1b1f3a;font:700 15px system-ui;cursor:pointer}
 .hero .art{width:27vh;height:27vh}
-/* Both rows share the same columns, so every cover has the same size and place. */
-.row{display:flex;gap:10px var(--gap)}
+.catalog{display:flex;flex-direction:column;gap:12px}
+.filters{display:flex;flex-wrap:wrap;gap:6px}
+.filters button{padding:6px 11px;border:1px solid #6f7bb0;border-radius:18px;background:#232a4c;color:#f6f3ff;font:600 12px/1.2 system-ui;cursor:pointer}
+.filters button:hover{background:#35416e}
+.filters .active{color:#ffe08a}
+.cards{display:flex;flex-wrap:wrap;gap:14px var(--gap)}
 .card{position:relative;display:flex;flex-direction:column;align-items:center;padding:0;border:0;background:none;color:#f6f3ff;flex:none;text-align:center;cursor:pointer;font:600 13px/1.2 system-ui;width:var(--g)}
 .card .art{width:var(--g);height:var(--g);background:#232a4c}
-.card span{display:block;margin-top:9px}
+.card .name{display:block;margin-top:9px}
 .card em{display:block;font:500 11px/1.2 system-ui;color:#b7bfe6}
 .card .ring{position:absolute;top:-5px;left:-5px;width:calc(var(--g) + 4px);height:calc(var(--g) + 4px);border:3px solid #fff2c9;border-radius:6px}
-.retro .card .art{image-rendering:pixelated}
-.retro .card span strong{color:#ffe08a}
+.card.pixel .art{image-rendering:pixelated}
+.card .name strong{color:#ffe08a}
 .label{display:flex;justify-content:space-between}
 .label p{margin:0;font:600 12px/1 system-ui;color:#b7bfe6}
-.games{margin-bottom:16px}
 .keys{position:absolute;right:4vw;bottom:9px;font:500 12px/1 system-ui;color:#b7bfe6}
 button:focus-visible{outline:3px solid #fff2c9;outline-offset:3px}
 @media(pointer:coarse){.keys{display:none}}
-@media(max-height:520px){.stage{display:none}main{--g:min(9.2vw,25vh);padding-top:10px;gap:6px}.card em{display:none}}
-@media(max-aspect-ratio:1/1){.stage,.keys{display:none}main{--g:min(21vw,12vh);--gap:calc((92vw - 4*var(--g))/3);justify-content:flex-start;gap:18px}.row{flex-wrap:wrap}.card em{display:none}}
-@media(max-aspect-ratio:1/1) and (max-height:620px){main{--g:min(21vw,9vh);padding:10px 4vw;gap:10px}.row{gap:6px var(--gap)}.card{font-size:10px}.card span{margin-top:4px}}
+@media(max-height:520px){.stage{display:none}main{--g:min(10vw,25vh);padding-top:10px;gap:6px}.card em{display:none}}
+@media(max-aspect-ratio:1/1){.stage,.keys{display:none}main{--g:min(21vw,12vh);--gap:calc((92vw - 4*var(--g))/3);justify-content:flex-start;gap:18px}.cards{gap:10px var(--gap)}.card em{display:none}}
+@media(max-aspect-ratio:1/1) and (max-height:620px){main{--g:min(21vw,9vh);padding:10px 4vw;gap:10px}.cards{gap:6px var(--gap)}.card{font-size:10px}.card .name{margin-top:4px}.filters button{padding:4px 8px}}
 </style>
 <div class="bar"><h1 data-l10n="sample_title">Rgine Gallery</h1><button class="settings" data-action="settings" data-l10n="settings">Settings</button></div>
 <div class="stage">
@@ -49,26 +52,36 @@ button:focus-visible{outline:3px solid #fff2c9;outline-offset:3px}
 <div data-visible="pick14"><div class="hero" style="--ink:#ffb467"><div class="art" data-image="cover-kart" style="image-rendering:pixelated"></div><div><small>3D Racing</small><strong>Ridge Rush</strong><p>Race three rivals over a canyon, green hills and a frozen pass.</p><button data-action="retro_8">Play</button></div></div></div>
 <div data-visible="pick15"><div class="hero" style="--ink:#a5f6bc"><div class="art" data-image="cover-grove" style="image-rendering:pixelated"></div><div><small>3D Action RPG</small><strong>Grove Quest</strong><p>Fight, grow stronger and open the way to the king of the grove.</p><button data-action="retro_9">Play</button></div></div></div>
 </div>
-<div class="grid">
-<div class="games"><h2 data-l10n="games">Games</h2><div class="row">
-<button class="card" data-action="1"><div class="ring" data-visible="pick0"></div><div class="art" data-image="cover-sunwake"></div><span>Sunwake</span><em data-l10n="genre_puzzle">Puzzle</em></button>
-<button class="card" data-action="2" data-capture><div class="ring" data-visible="pick1"></div><div class="art" data-image="cover-target-run"></div><span>Target Run</span><em data-l10n="genre_shooting">Shooting</em></button>
-<button class="card" data-action="3"><div class="ring" data-visible="pick2"></div><div class="art" data-image="cover-lantern-isles"></div><span>Lantern Isles</span><em data-l10n="genre_platformer_3d">3D Platformer</em></button>
-<button class="card" data-action="4"><div class="ring" data-visible="pick3"></div><div class="art" data-image="cover-rush-hour"></div><span>Rush Hour</span><em data-l10n="genre_strategy">Strategy</em></button>
-<button class="card" data-action="5"><div class="ring" data-visible="pick4"></div><div class="art" data-image="cover-verdant-walk"></div><span>Verdant Reach</span><em data-l10n="genre_exploration">Exploration</em></button>
-<button class="card" data-action="6"><div class="ring" data-visible="pick5"></div><div class="art" data-image="cover-pocket-orchard"></div><span>Pocket Orchard</span><em data-l10n="genre_farming">Farming</em></button>
-<button class="card" data-action="7" data-capture><div class="ring" data-visible="pick6"></div><div class="art" data-image="cover-ember-depths"></div><span>Ember Depths</span><em data-l10n="genre_fps">FPS</em></button>
-</div></div>
-<div class="retro"><div class="label"><h2 data-l10n="retro">Retro</h2><p><span data-l10n="stages_cleared">Stages cleared</span> <span data-bind="completionCount">0</span> / 9</p></div><div class="row">
-<button class="card" data-action="retro_1"><div class="ring" data-visible="pick7"></div><div class="art" data-image="cover-jump"></div><span><strong data-visible="done1">✓ </strong>Cloudstep</span><em data-l10n="genre_platformer">Platformer</em></button>
-<button class="card" data-action="retro_2"><div class="ring" data-visible="pick8"></div><div class="art" data-image="cover-push"></div><span><strong data-visible="done2">✓ </strong>Cargo Cove</span><em data-l10n="genre_puzzle">Puzzle</em></button>
-<button class="card" data-action="retro_3"><div class="ring" data-visible="pick9"></div><div class="art" data-image="cover-aim"></div><span><strong data-visible="done3">✓ </strong>Prism Rush</span><em data-l10n="genre_fps">FPS</em></button>
-<button class="card" data-action="retro_4"><div class="ring" data-visible="pick10"></div><div class="art" data-image="cover-command"></div><span><strong data-visible="done4">✓ </strong>Twin Posts</span><em data-l10n="genre_rts">RTS</em></button>
-<button class="card" data-action="retro_5"><div class="ring" data-visible="pick11"></div><div class="art" data-image="cover-drive"></div><span><strong data-visible="done5">✓ </strong>Pine Circuit</span><em data-l10n="genre_racing">Racing</em></button>
-<button class="card" data-action="retro_6"><div class="ring" data-visible="pick12"></div><div class="art" data-image="cover-quest"></div><span><strong data-visible="done6">✓ </strong>Foxglove</span><em data-l10n="genre_action_rpg">Action RPG</em></button>
-<button class="card" data-action="retro_7"><div class="ring" data-visible="pick13"></div><div class="art" data-image="cover-leap"></div><span><strong data-visible="done7">✓ </strong>Sky Steps</span><em data-l10n="genre_platformer_3d">3D Platformer</em></button>
-<button class="card" data-action="retro_8"><div class="ring" data-visible="pick14"></div><div class="art" data-image="cover-kart"></div><span><strong data-visible="done8">✓ </strong>Ridge Rush</span><em data-l10n="genre_racing_3d">3D Racing</em></button>
-<button class="card" data-action="retro_9"><div class="ring" data-visible="pick15"></div><div class="art" data-image="cover-grove"></div><span><strong data-visible="done9">✓ </strong>Grove Quest</span><em data-l10n="genre_action_rpg_3d">3D Action RPG</em></button>
-</div></div>
+<div class="catalog">
+<div class="filters" role="group" aria-label="Filter games by tag">
+<button data-action="filter_all"><span class="active" data-visible="active_all">✓ </span><span data-l10n="tag_all">All</span></button>
+<button data-action="filter_2d"><span class="active" data-visible="active_2d">✓ </span>2D</button>
+<button data-action="filter_3d"><span class="active" data-visible="active_3d">✓ </span>3D</button>
+<button data-action="filter_fps"><span class="active" data-visible="active_fps">✓ </span>FPS</button>
+<button data-action="filter_platformer"><span class="active" data-visible="active_platformer">✓ </span><span data-l10n="genre_platformer">Platformer</span></button>
+<button data-action="filter_puzzle"><span class="active" data-visible="active_puzzle">✓ </span><span data-l10n="genre_puzzle">Puzzle</span></button>
+<button data-action="filter_racing"><span class="active" data-visible="active_racing">✓ </span><span data-l10n="genre_racing">Racing</span></button>
+<button data-action="filter_first_person"><span class="active" data-visible="active_first_person">✓ </span><span data-l10n="tag_first_person">First Person</span></button>
+<button data-action="filter_third_person"><span class="active" data-visible="active_third_person">✓ </span><span data-l10n="tag_third_person">Third Person</span></button>
+<button data-action="filter_rpg"><span class="active" data-visible="active_rpg">✓ </span>RPG</button>
+<button data-action="filter_strategy"><span class="active" data-visible="active_strategy">✓ </span><span data-l10n="genre_strategy">Strategy</span></button>
 </div>
+<div class="grid"><div class="label"><h2 data-l10n="games">Games</h2><p><span data-l10n="stages_cleared">Stages cleared</span> <span data-bind="completionCount">0</span> / 9</p></div><div class="cards">
+<div data-visible="show0"><button class="card" data-action="1"><div class="ring" data-visible="pick0"></div><div class="art" data-image="cover-sunwake"></div><span class="name">Sunwake</span><em>3D · <span data-l10n="genre_puzzle">Puzzle</span></em></button></div>
+<div data-visible="show1"><button class="card" data-action="2" data-capture><div class="ring" data-visible="pick1"></div><div class="art" data-image="cover-target-run"></div><span class="name">Target Run</span><em>3D · <span data-l10n="genre_shooting">Shooting</span></em></button></div>
+<div data-visible="show2"><button class="card" data-action="3"><div class="ring" data-visible="pick2"></div><div class="art" data-image="cover-lantern-isles"></div><span class="name">Lantern Isles</span><em>3D · <span data-l10n="genre_platformer">Platformer</span></em></button></div>
+<div data-visible="show3"><button class="card" data-action="4"><div class="ring" data-visible="pick3"></div><div class="art" data-image="cover-rush-hour"></div><span class="name">Rush Hour</span><em>3D · <span data-l10n="genre_strategy">Strategy</span></em></button></div>
+<div data-visible="show4"><button class="card" data-action="5"><div class="ring" data-visible="pick4"></div><div class="art" data-image="cover-verdant-walk"></div><span class="name">Verdant Reach</span><em>3D · <span data-l10n="genre_exploration">Exploration</span></em></button></div>
+<div data-visible="show5"><button class="card" data-action="6"><div class="ring" data-visible="pick5"></div><div class="art" data-image="cover-pocket-orchard"></div><span class="name">Pocket Orchard</span><em>3D · <span data-l10n="genre_farming">Farming</span></em></button></div>
+<div data-visible="show6"><button class="card" data-action="7" data-capture><div class="ring" data-visible="pick6"></div><div class="art" data-image="cover-ember-depths"></div><span class="name">Ember Depths</span><em>3D · FPS</em></button></div>
+<div data-visible="show7"><button class="card pixel" data-action="retro_1"><div class="ring" data-visible="pick7"></div><div class="art" data-image="cover-jump"></div><span class="name"><strong data-visible="done1">✓ </strong>Cloudstep</span><em>2D · <span data-l10n="genre_platformer">Platformer</span></em></button></div>
+<div data-visible="show8"><button class="card pixel" data-action="retro_2"><div class="ring" data-visible="pick8"></div><div class="art" data-image="cover-push"></div><span class="name"><strong data-visible="done2">✓ </strong>Cargo Cove</span><em>2D · <span data-l10n="genre_puzzle">Puzzle</span></em></button></div>
+<div data-visible="show9"><button class="card pixel" data-action="retro_3"><div class="ring" data-visible="pick9"></div><div class="art" data-image="cover-aim"></div><span class="name"><strong data-visible="done3">✓ </strong>Prism Rush</span><em>3D · FPS</em></button></div>
+<div data-visible="show10"><button class="card pixel" data-action="retro_4"><div class="ring" data-visible="pick10"></div><div class="art" data-image="cover-command"></div><span class="name"><strong data-visible="done4">✓ </strong>Twin Posts</span><em>2D · <span data-l10n="genre_rts">RTS</span></em></button></div>
+<div data-visible="show11"><button class="card pixel" data-action="retro_5"><div class="ring" data-visible="pick11"></div><div class="art" data-image="cover-drive"></div><span class="name"><strong data-visible="done5">✓ </strong>Pine Circuit</span><em>2D · <span data-l10n="genre_racing">Racing</span></em></button></div>
+<div data-visible="show12"><button class="card pixel" data-action="retro_6"><div class="ring" data-visible="pick12"></div><div class="art" data-image="cover-quest"></div><span class="name"><strong data-visible="done6">✓ </strong>Foxglove</span><em>2D · RPG</em></button></div>
+<div data-visible="show13"><button class="card pixel" data-action="retro_7"><div class="ring" data-visible="pick13"></div><div class="art" data-image="cover-leap"></div><span class="name"><strong data-visible="done7">✓ </strong>Sky Steps</span><em>3D · <span data-l10n="genre_platformer">Platformer</span></em></button></div>
+<div data-visible="show14"><button class="card pixel" data-action="retro_8"><div class="ring" data-visible="pick14"></div><div class="art" data-image="cover-kart"></div><span class="name"><strong data-visible="done8">✓ </strong>Ridge Rush</span><em>3D · <span data-l10n="genre_racing">Racing</span></em></button></div>
+<div data-visible="show15"><button class="card pixel" data-action="retro_9"><div class="ring" data-visible="pick15"></div><div class="art" data-image="cover-grove"></div><span class="name"><strong data-visible="done9">✓ </strong>Grove Quest</span><em>3D · RPG</em></button></div>
+</div></div></div>
 <div class="keys">Arrows choose · Enter plays · Escape returns here</div>

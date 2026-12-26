@@ -1,9 +1,9 @@
 version = 1
 name = "Rgine Gallery"
-description = "Seven games and nine small Retro games in one project. Choose a cover in the menu. Escape returns to it."
+description = "Sixteen games in one project. Choose a cover or filter the gallery by tag. Escape returns to the menu."
 entry = "menu"
 save_id = "rgine.gallery"
-actions = ["1", "2", "3", "4", "5", "6", "7", "retro_1", "retro_2", "retro_3", "retro_4", "retro_5", "retro_6", "retro_7", "retro_8", "retro_9", "level_prev", "level_next", "touch_jump", "settings", "Escape", "start", "restart", "interact", "jump", "p", "claim", "upgrade", "service_request", "review_request", "next", "shift_1", "shift_2", "shift_3", "sell_1", "sell_2", "sell_3", "dig", "bees", "gift", "close"]
+actions = ["1", "2", "3", "4", "5", "6", "7", "retro_1", "retro_2", "retro_3", "retro_4", "retro_5", "retro_6", "retro_7", "retro_8", "retro_9", "filter_all", "filter_2d", "filter_3d", "filter_fps", "filter_platformer", "filter_puzzle", "filter_racing", "filter_first_person", "filter_third_person", "filter_rpg", "filter_strategy", "level_prev", "level_next", "touch_jump", "settings", "Escape", "start", "restart", "interact", "jump", "p", "claim", "upgrade", "service_request", "review_request", "next", "shift_1", "shift_2", "shift_3", "sell_1", "sell_2", "sell_3", "dig", "bees", "gift", "close"]
 
 [loading]
 indicator = "bar"
@@ -29,6 +29,9 @@ language = "Language"
 back = "Back"
 games = "Games"
 retro = "Retro"
+tag_all = "All"
+tag_first_person = "First Person"
+tag_third_person = "Third Person"
 stages_cleared = "Stages cleared"
 genre_platformer = "Platformer"
 genre_puzzle = "Puzzle"
@@ -54,6 +57,9 @@ language = "اللغة"
 back = "رجوع"
 games = "الألعاب"
 retro = "ريترو"
+tag_all = "الكل"
+tag_first_person = "منظور الشخص الأول"
+tag_third_person = "منظور الشخص الثالث"
 stages_cleared = "المراحل المكتملة"
 
 [localization.locales.ja]
@@ -66,6 +72,9 @@ language = "言語"
 back = "戻る"
 games = "ゲーム"
 retro = "レトロ"
+tag_all = "すべて"
+tag_first_person = "一人称視点"
+tag_third_person = "三人称視点"
 stages_cleared = "クリアしたステージ"
 
 [scenes]
@@ -110,6 +119,7 @@ traffic = "game/rush-hour/tests/traffic.json"
 evening = "game/rush-hour/tests/evening.json"
 gridlock = "game/rush-hour/tests/gridlock.json"
 tour = "game/menu/tests/tour.json"
+filters = "game/menu/tests/filters.json"
 crossing = "game/sunwake/tests/crossing.json"
 resume = "game/sunwake/tests/resume.json"
 first_save = "game/sunwake/tests/first-save.json"

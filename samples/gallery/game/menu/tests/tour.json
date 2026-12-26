@@ -7,7 +7,7 @@
     {"input":{"movement":[1,0]},"expect":{"/state/pick":2}},
     {"input":{"movement":[0,-1]},"expect":{"/state/pick":2}},
     {"input":{"movement":[0,0]}},
-    {"input":{"movement":[0,-1]},"expect":{"/state/pick":9,"/state/pick9":true,"/state/pick2":false}},
+    {"input":{"movement":[0,-1]},"expect":{"/state/pick":10,"/state/pick10":true,"/state/pick2":false}},
     {"input":{"movement":[0,0]}},
     {"input":{"movement":[0,1]},"expect":{"/state/pick":2}},
     {"input":{"movement":[0,0]}},

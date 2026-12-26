@@ -140,6 +140,17 @@ try {
             const dimensions=()=>page.evaluate(()=>[document.querySelector("canvas").width,document.querySelector("canvas").height]);
             assert.deepEqual(await dimensions(),[768,672],"the canvas keeps the display resolution");
             assert.equal(await page.locator("canvas").getAttribute("data-backend"), mode==="webgl2"?"Gl":"BrowserWebGpu");
+            const cards=()=>page.locator(".cards .card:visible").count();
+            assert.equal(await cards(),16,"the gallery starts with every game in one grid");
+            await page.locator('[data-action="filter_2d"]').click();await step(1);
+            assert.equal(await cards(),5,"2D covers only the two-dimensional games");
+            assert.equal(await page.locator('.cards [data-action="retro_1"]:visible').count(),1);
+            assert.equal(await page.locator('.cards [data-action="retro_8"]:visible').count(),0);
+            await page.locator('[data-action="filter_racing"]').click();await step(1);
+            assert.equal(await cards(),2,"a new tag replaces the previous filter");
+            assert.equal(await page.locator('.cards [data-action="retro_8"]:visible').count(),1);
+            await page.locator('[data-action="filter_racing"]').click();await step(1);
+            assert.equal(await cards(),16,"toggling the selected tag restores all games");
             await shot("menu");
             for(let i=1;i<=9;i++){
                 await openSample(page,"retro_"+i,step);
@@ -315,7 +326,7 @@ try {
         assert.equal(await page.locator("html").getAttribute("lang"),tag);
         assert.equal(await page.locator("main").getAttribute("dir"),direction);
         assert.equal(await page.locator("h1").textContent(),title);
-        assert.equal(await page.locator('[data-l10n="genre_platformer"]').textContent(),"Platformer",
+        assert.equal(await page.locator('.filters [data-l10n="genre_platformer"]').textContent(),"Platformer",
             "missing locale key should use the configured fallback catalog");
         await page.close();
     }

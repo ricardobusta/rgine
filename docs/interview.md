@@ -2,6 +2,12 @@
 
 Decisions so far: keep the engine, shipped samples, and tests game-agnostic; use open-source dependencies with permissive commercial-use licenses; defer the visual editor; and start with a Mac development preview plus desktop browser export. Keep engine and game code in separate repositories. During development, sibling checkouts are sufficient when Codex's MCP connection explicitly points the engine CLI at the game project. Commit the canonical engine repository and full Git commit ID as the project's version pin; machine-local checkout paths stay ignored. The first installable target, parity budgets, and device matrix remain open.
 
+**Gallery menu tags.** Show all sixteen games in one grid, including games
+rendered on a pixel grid. A single selected tag filters the covers; choosing
+it again or choosing All restores the full list. Offer only tags that match a
+current game. Sandbox can be added when a game fits it. Keep the keyboard and
+controller choice within the visible covers.
+
 ## Round 1 · Workflow and authoring
 
 **Development agent roles.** Coordinate one acceptance case from the main
@@ -271,3 +277,9 @@ which is now implemented. A later change needs a new decision from the owner.
 movable actors. All views share the selected distance level of the main
 camera. Keep screen-space and crowd residency unchanged until the pilot
 provides a workload to evaluate their loading policy.
+
+**Home page gallery footage.** The owner chose a 30-second loop with five seconds
+each from Sunwake, Verdant Reach, Ember Depths, Rush Hour, Lantern Isles and Ridge
+Rush. Record gameplay from the versioned gallery in `play/` with
+`tools/capture-home-video.mjs`. Keep the Sunwake image visible when the video
+cannot play or the visitor prefers reduced motion.

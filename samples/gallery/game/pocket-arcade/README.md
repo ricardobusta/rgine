@@ -1,6 +1,6 @@
 # Pocket Arcade
 
-Nine small, complete games in the **Retro** row of the gallery menu, one per genre. Eight have three, five or ten levels, and Foxglove is one large land. The artwork, sounds and small 3D meshes are original to this sample.
+Nine small, complete games in the gallery grid, with 2D, 3D and genre tags. Eight have three, five or ten levels, and Foxglove is one large land. The artwork, sounds and small 3D meshes are original to this sample.
 
 From the engine checkout, build once and open the URL printed by preview.
 

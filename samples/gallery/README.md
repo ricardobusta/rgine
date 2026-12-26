@@ -1,6 +1,6 @@
 # Rgine Gallery
 
-One project with seven games and nine small Retro games behind a menu. Use it to
+One project with sixteen games behind a menu. Use it to
 try the engine and check features together, including scene changes, saves and
 asset release from one game to the next. All content is original to the engine.
 
@@ -16,8 +16,10 @@ tools/build-web
 target/debug/rgine --project samples/gallery preview --port 8731
 ```
 
-The menu shows a cover for each game. Click one to play it, or choose with the
-arrow keys and press **Enter**. The keys 1 to 7 open the larger games at once.
+The menu shows every cover in one grid. Choose a tag such as **2D**, **3D**,
+**Puzzle** or **Racing** to narrow it; choose the same tag or **All** to show
+every game again. Click a cover to play it, or choose with the arrow keys and
+press **Enter**. The keys 1 to 7 open the larger games at once.
 **Escape** or the **Menu** button returns to the menu. If the browser captured
 the mouse, the first Escape releases it.
 
@@ -33,9 +35,10 @@ stays after a restart.
 | 5 | [Verdant Reach](game/verdant-walk/README.md), the graphics benchmark | `meadow` | `walk` |
 | 6 | [Pocket Orchard](game/pocket-orchard/README.md), a small island with trees to tend, offline growth and fake services | `orchard` | `growth`, `fair`, `offline`, `provider`, `clock_rollback`, `save_migration` |
 | 7 | [Ember Depths](game/ember-depths/README.md), a fast shooter with three keys, three guns and enemies that fight back | `depths` | `escape`, `fallen` |
-| Retro | [Pocket Arcade](game/pocket-arcade/README.md), nine small games with levels on a pixel grid | one per game, or one per level in Prism Rush, Sky Steps and Grove Quest | `arcade_migration` and one per game |
+| — | [Pocket Arcade](game/pocket-arcade/README.md), nine small games with levels on a pixel grid | one per game, or one per level in Prism Rush, Sky Steps and Grove Quest | `arcade_migration` and one per game |
 
-The `tour` replay moves through the menu and opens several games in turn. It
+The `filters` replay checks tag selection, visible covers and navigation. The
+`tour` replay moves through the menu and opens several games in turn. It
 checks that the menu returns to the same live assets after each visit and that
 saved progress survives the other games.
 
@@ -85,8 +88,9 @@ overwritten.
    `game/shared/`.
 2. Register its scenes, assets and replays in `game.toml`. IDs are shared by the
    whole project, so add the game's name if one is taken.
-3. Add its first scene to `game/menu/scripts/menu.rhai`, a cover and its texts to
-   `game/menu/ui/menu.html` and its action to `actions`.
+3. Add its first scene and tags to `game/menu/scripts/menu.rhai`, a cover and
+   its texts to `game/menu/ui/menu.html` and its action to `actions`. Each
+   tag button needs a declared action and a visible match in the grid.
 4. Handle `Escape` in each script, return to `menu` and keep `state.saves`.
 5. Start each replay with the menu action. A replay cannot choose its scene.
    Add a visit to `tour`.
