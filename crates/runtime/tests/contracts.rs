@@ -183,6 +183,27 @@ fn invalid_mesh_and_cyclic_assets_are_rejected() -> Result<()> {
     assert_eq!(mesh.vertices[0][6..], [0., 0.]);
     textured[4 + 28..4 + 32].copy_from_slice(&1.1_f32.to_le_bytes());
     assert!(rgine_runtime::Mesh::decode(&textured).is_err());
+    let mut sectioned = b"RGM3".to_vec();
+    sectioned.extend(1_u32.to_le_bytes());
+    sectioned.extend(7_u32.to_le_bytes());
+    sectioned.extend(1_u32.to_le_bytes());
+    let vertex: [f32; 15] = [
+        0., 0., 0., 1., 1., 1., 0.5, 0.5, 0., 0., 1., 1., 0., 0., -1.,
+    ];
+    for _ in 0..3 {
+        for value in vertex {
+            sectioned.extend(value.to_le_bytes());
+        }
+    }
+    let mesh = rgine_runtime::Mesh::decode(&sectioned)?;
+    assert_eq!(mesh.sections.len(), 1);
+    assert_eq!(mesh.sections[0].material_id, 7);
+    assert_eq!(mesh.sections[0].vertices, 0..3);
+    assert_eq!(mesh.normals[0], [0., 0., 1.]);
+    assert_eq!(mesh.tangents[0], [1., 0., 0., -1.]);
+    assert!(rgine_runtime::Mesh::decode(&sectioned[..sectioned.len() - 4]).is_err());
+    sectioned[8 + 4..8 + 8].copy_from_slice(&0_u32.to_le_bytes());
+    assert!(rgine_runtime::Mesh::decode(&sectioned).is_err());
     let mut project = fixture()?;
     project
         .manifest

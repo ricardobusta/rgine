@@ -840,7 +840,9 @@ blend on their logical grid before nearest enlargement.
 
 ### Realistic materials
 
-Status **Accepted, not implemented** · RGM meshes currently store position, color and UV without normals, lighting uses face normals, and a scene has one material atlas. This work comes before global illumination.
+Status **In progress** · The runtime reads RGM3 material sections, normals and tangents while retaining RGM1 and RGM2. The renderer still uses face normals and one material atlas. This work comes before global illumination.
+
+RGM3 starts with `RGM3`, a little-endian `u32` section count (1–4096), and one `(material ID: u32, triangle count: u32)` pair per section. Sections are consecutive and nonempty. Their triangle vertices follow as 15 little-endian `f32` values: position XYZ, linear RGB, UV, normal XYZ, and tangent XYZW with handedness ±1. The loader rejects truncated tables, mismatched payload lengths, non-finite values and invalid normals or tangents. CPU residency charges the decoded vertex arrays and section ranges. Imported models and rendering of these fields remain open.
 
 - A new mesh format version stores normals, tangents and a material ID per mesh section. RGM1 and RGM2 remain supported.
 - A scene can use multiple PBR materials with base color, normal, metallic-roughness, occlusion and emissive textures. Model import preserves them and reports what it cannot convert.

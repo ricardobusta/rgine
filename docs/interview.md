@@ -84,6 +84,12 @@ and [realistic materials](architecture.md#realistic-materials). Complete the
 materials before global illumination. Accept web features only after a hosted
 itch.io check.
 
+**RGM3 format decision.** Store consecutive material sections with explicit
+triangle counts, followed by position, linear color, UV, smooth normal and
+handed tangent per vertex. Keep RGM1 and RGM2 decoders. The material-ID
+namespace, source texture mapping and target-specific tangent generation
+remain open until model import and PBR materials are implemented.
+
 **Sprite authoring defaults.** Keep the six-integer rectangle and use a
 map for optional transforms. The sprite camera scrolls scripted sprites
 in whole logical pixels independently of the tilemap and HUD. The 16-sheet

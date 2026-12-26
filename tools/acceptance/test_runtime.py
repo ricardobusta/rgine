@@ -25,6 +25,26 @@ class Runtime(ProjectCase):
         self.assertEqual(packed["bundleStreaming"]["decodedFiles"], 2)
         self.assertGreaterEqual(packed["bundleStreaming"]["workerCapacity"], 1)
 
+    def test_m3_9_mesh_sections(self):
+        self.manifest += '\n[assets.surface]\npath = "surface.rgm"\n'
+        self.scene["required"] = ["surface"]
+        self.scene["entities"] = [dict(id="surface", position=[0, 0, -5],
+                                       components=dict(asset="surface"))]
+        self.write()
+        vertex = (0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.5, 0.5,
+                  0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0)
+        sections = struct.pack("<I", 2) + struct.pack("<II", 3, 1) + struct.pack("<II", 7, 1)
+        mesh = b"RGM3" + sections + struct.pack("<15f", *vertex) * 6
+        path = self.root / "surface.rgm"
+        path.write_bytes(mesh)
+        self.invoke("validate")
+        self.assertEqual(self.invoke("test", "--scenario", "probe")["assertions"], 1)
+        self.assertEqual(self.invoke("test", "--scenario", "probe", "--target", "web")["assertions"], 1)
+        for broken in (mesh[:-4], mesh[:8] + struct.pack("<II", 3, 0) + mesh[16:],
+                       mesh[:8] + struct.pack("<II", 3, 3) + mesh[16:]):
+            path.write_bytes(broken)
+            self.invoke("validate", reject="surface.rgm")
+
     def test_m2_20_script_output_reaches_logs(self):
         self.script = '''fn helper(n) { debug(#{n:n}); }
 fn update(s,e) {
