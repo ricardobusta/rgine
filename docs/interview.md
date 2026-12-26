@@ -91,6 +91,12 @@ namespace and source texture mapping remain open until PBR materials are
 implemented. Blender and FBX import use authored normals and tangents when
 present, and derive them from triangle geometry and UVs otherwise.
 
+**Smooth-basis rendering decision.** Keep the 36-byte legacy GPU vertex and
+allocate a separate normal/tangent buffer only for scenes that use RGM3.
+Legacy scenes keep their prior geometry budget and face-normal shader path.
+The new path has passed a Metal capture; browser backends and GPU memory
+across scene changes still need verification.
+
 **Sprite authoring defaults.** Keep the six-integer rectangle and use a
 map for optional transforms. The sprite camera scrolls scripted sprites
 in whole logical pixels independently of the tilemap and HUD. The 16-sheet

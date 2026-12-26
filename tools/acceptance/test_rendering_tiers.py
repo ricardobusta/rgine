@@ -1,12 +1,38 @@
 """A project's rendering tier: what it may export to and what it draws with."""
 import json
+import hashlib
 from pathlib import Path
+import struct
 import tomllib
 
 from project import ProjectCase
 
 
 class RenderingTiers(ProjectCase):
+    def test_m3_9_smooth_normals(self):
+        self.manifest += '\n[assets.surface]\npath = "surface.rgm"\n'
+        self.scene["fixed_camera"] = True
+        self.scene["lighting"] = dict(ambient=[0.1, 0.1, 0.1], sunlight=[1, 1, 1],
+                                       direction=[0, 0, 1])
+        self.scene["entities"] = [dict(id="surface", position=[0, 0, -4],
+                                       components=dict(asset="surface"))]
+        self.write()
+        points = [(-1.5, -1.5, 0), (1.5, -1.5, 0), (0, 1.5, 0)]
+
+        def capture(normal, name):
+            mesh = b"RGM3" + struct.pack("<III", 1, 0, 1)
+            for position in points:
+                mesh += struct.pack("<15f", *position, 1, 1, 1, 0.5, 0.5,
+                                    *normal, 1, 0, 0, 1)
+            (self.root / "surface.rgm").write_bytes(mesh)
+            path = self.root.parent / f"{name}.png"
+            self.invoke("capture", "--output", path)
+            return path.read_bytes()
+
+        facing = capture((0, 0, 1), "facing")
+        side = capture((0, 1, 0), "side")
+        self.assertNotEqual(hashlib.sha256(facing).digest(), hashlib.sha256(side).digest())
+
     def require(self, tier):
         self.manifest = f'tier = "{tier}"\n' + self.plain
         self.write()

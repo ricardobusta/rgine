@@ -572,7 +572,9 @@ impl Renderer {
             pass.set_pipeline(&solid.pipeline);
             pass.set_bind_group(1, shadows, &[]);
             pass.set_bind_group(2, &solid.local_lights.bindings, &[]);
-            submitted += self.geometry(&mut pass, view, &r.geometry).vertices;
+            submitted += self
+                .geometry(&mut pass, view, &r.geometry, Some(&solid.smooth))
+                .vertices;
         }
 
         let materials = self.materials.as_ref().filter(|_| camera.world);
@@ -653,7 +655,7 @@ impl Renderer {
                     pass.set_pipeline(&solid.pipeline);
                     pass.set_bind_group(1, shadows, &[]);
                     pass.set_bind_group(2, &solid.local_lights.bindings, &[]);
-                    let stats = self.geometry(&mut pass, view, material);
+                    let stats = self.geometry(&mut pass, view, material, Some(&solid.smooth));
                     submitted += stats.vertices;
                     self.mesh_draw_calls += stats.draws;
                     self.mesh_instances += stats.instances;

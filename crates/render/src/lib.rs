@@ -103,6 +103,13 @@ struct Vertex {
     material: [u8; 4],
 }
 
+#[repr(C)]
+#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+struct Basis {
+    normal: [f32; 3],
+    tangent: [f32; 4],
+}
+
 /// Mesh vertices and the actor instances that place them.
 fn geometry_layout() -> [wgpu::VertexBufferLayout<'static>; 2] {
     const VERTEX: [wgpu::VertexAttribute; 4] =
@@ -119,6 +126,20 @@ fn geometry_layout() -> [wgpu::VertexBufferLayout<'static>; 2] {
             array_stride: 20,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &INSTANCE,
+        },
+    ]
+}
+
+fn geometry_basis_layout() -> [wgpu::VertexBufferLayout<'static>; 3] {
+    const BASIS: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![6=>Float32x3,7=>Float32x4];
+    let [vertex, instance] = geometry_layout();
+    [
+        vertex,
+        instance,
+        wgpu::VertexBufferLayout {
+            array_stride: size_of::<Basis>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &BASIS,
         },
     ]
 }
@@ -143,6 +164,13 @@ fn surface(components: &rgine_runtime::Components, has_uv: bool) -> [u8; 4] {
     }
 }
 
+fn mesh_basis(mesh: &rgine_runtime::Mesh) -> impl Iterator<Item = Basis> + '_ {
+    (0..mesh.vertices.len()).map(|index| Basis {
+        normal: mesh.normals.get(index).copied().unwrap_or([0.; 3]),
+        tangent: mesh.tangents.get(index).copied().unwrap_or([0.; 4]),
+    })
+}
+
 struct MaterialTexture {
     view: wgpu::TextureView,
     sampler: wgpu::Sampler,
@@ -151,6 +179,7 @@ struct MaterialTexture {
 
 struct ActorBatch {
     vertices: std::ops::Range<u32>,
+    smooth: bool,
     asset: String,
     skin_entity: Option<usize>,
     skin_tick: Option<u64>,
@@ -162,6 +191,7 @@ struct ActorBatch {
 struct StaticPart {
     entity: usize,
     vertices: std::ops::Range<u32>,
+    smooth: bool,
     bounds: OnceCell<lod::Bounds>,
 }
 
@@ -405,6 +435,7 @@ struct Renderer {
     shadows: ShadowMap,
     caster: Option<Caster>,
     vertices: Option<wgpu::Buffer>,
+    basis: Option<wgpu::Buffer>,
     water_vertices: Option<wgpu::Buffer>,
     water_count: u32,
     static_count: u32,
@@ -415,6 +446,7 @@ struct Renderer {
     actor_plans: Vec<ActorPlan>,
     crowd_plans: Vec<CrowdPlan>,
     skin_vertices: Vec<Vertex>,
+    skin_basis: Vec<Basis>,
     skin_upload_bytes: u64,
     mesh_draw_calls: u32,
     mesh_instances: u32,
@@ -441,6 +473,7 @@ impl Renderer {
             self.sprites.as_ref().map_or((0, 0), sprites::Batch::sizes);
         GpuAssets {
             geometry_bytes: self.vertices.as_ref().map_or(0, wgpu::Buffer::size)
+                + self.basis.as_ref().map_or(0, wgpu::Buffer::size)
                 + self.water_vertices.as_ref().map_or(0, wgpu::Buffer::size)
                 + self.patterned_water.as_ref().map_or(0, |w| w.bytes())
                 + self.materials.as_ref().map_or(0, |m| m.bytes()),
@@ -561,6 +594,7 @@ impl Renderer {
             shadows,
             caster: None,
             vertices: None,
+            basis: None,
             water_vertices: None,
             water_count: 0,
             patterned_water: None,
@@ -572,6 +606,7 @@ impl Renderer {
             actor_plans: Vec::new(),
             crowd_plans: Vec::new(),
             skin_vertices: Vec::new(),
+            skin_basis: Vec::new(),
             skin_upload_bytes: 0,
             mesh_draw_calls: 0,
             mesh_instances: 0,
@@ -591,22 +626,41 @@ impl Renderer {
         pass: &mut wgpu::RenderPass<'_>,
         view: &View,
         bindings: &wgpu::BindGroup,
+        smooth_pipeline: Option<&wgpu::RenderPipeline>,
     ) -> GeometryStats {
         let mut stats = GeometryStats::default();
         if let (Some(vertices), Some(poses)) = (&self.vertices, &view.poses) {
             pass.set_bind_group(0, bindings, &[]);
             pass.set_vertex_buffer(0, vertices.slice(..));
             pass.set_vertex_buffer(1, poses.slice(..));
+            let smooth_pipeline = smooth_pipeline.filter(|_| self.basis.is_some());
+            if let (Some(_), Some(basis)) = (smooth_pipeline, &self.basis) {
+                pass.set_vertex_buffer(2, basis.slice(..));
+            }
             if self.static_count > 0 {
                 pass.set_vertex_buffer(1, poses.slice(..20));
-                pass.draw(0..self.static_count, 0..1);
-                stats.vertices += self.static_count;
-                stats.draws += 1;
+                if let Some(smooth) = smooth_pipeline {
+                    let legacy = &self.solid.as_ref().expect("solid scene").pipeline;
+                    for part in &self.static_parts {
+                        pass.set_pipeline(if part.smooth { smooth } else { legacy });
+                        pass.draw(part.vertices.clone(), 0..1);
+                        stats.vertices += part.vertices.len() as u32;
+                        stats.draws += 1;
+                    }
+                } else {
+                    pass.draw(0..self.static_count, 0..1);
+                    stats.vertices += self.static_count;
+                    stats.draws += 1;
+                }
             }
             pass.set_vertex_buffer(1, poses.slice(..));
             for (batch, instances) in self.actors.iter().zip(&view.instances) {
                 if instances.is_empty() {
                     continue;
+                }
+                if let Some(smooth) = smooth_pipeline {
+                    let legacy = &self.solid.as_ref().expect("solid scene").pipeline;
+                    pass.set_pipeline(if batch.smooth { smooth } else { legacy });
                 }
                 pass.draw(batch.vertices.clone(), instances.clone());
                 let count = instances.end - instances.start;
@@ -656,6 +710,32 @@ impl Renderer {
                 bytemuck::cast_slice(vertices.as_slice()),
             );
             self.skin_upload_bytes += (vertices.len() * size_of::<Vertex>()) as u64;
+            if batch.smooth
+                && let Some(basis_buffer) = &self.basis
+            {
+                let basis = &mut self.skin_basis;
+                basis.clear();
+                basis.extend(entity.skin_weights.iter().enumerate().map(|(i, weights)| {
+                    let normal =
+                        Vec3::from_array(weights.transform_vector(mesh.normals[i], palette))
+                            .normalize_or_zero();
+                    let tangent = Vec3::from_array(weights.transform_vector(
+                        mesh.tangents[i][..3].try_into().expect("tangent xyz"),
+                        palette,
+                    ));
+                    let tangent = (tangent - normal * tangent.dot(normal)).normalize_or_zero();
+                    Basis {
+                        normal: normal.to_array(),
+                        tangent: [tangent.x, tangent.y, tangent.z, mesh.tangents[i][3]],
+                    }
+                }));
+                self.queue.write_buffer(
+                    basis_buffer,
+                    u64::from(batch.vertices.start) * size_of::<Basis>() as u64,
+                    bytemuck::cast_slice(basis.as_slice()),
+                );
+                self.skin_upload_bytes += (basis.len() * size_of::<Basis>()) as u64;
+            }
             batch.skin_tick = Some(tick);
         }
     }
@@ -708,6 +788,7 @@ impl Renderer {
                 .transpose()?;
         }
         let mut vertices = Vec::new();
+        let mut basis = Vec::new();
         let mut water_vertices = Vec::new();
         if let Some(water) = &mut self.patterned_water {
             water.rebuild(&self.device, &self.queue, game, hidden);
@@ -725,6 +806,7 @@ impl Renderer {
                 continue;
             }
             let start = vertices.len() as u32;
+            let mut smooth = false;
             if let Some(mesh) = entity
                 .components
                 .asset
@@ -748,6 +830,10 @@ impl Renderer {
                             material,
                         }),
                 );
+                if entity.components.material != Material::Water {
+                    smooth = !mesh.normals.is_empty();
+                    basis.extend(mesh_basis(mesh));
+                }
             } else if let (Some(size), Some(rgb)) =
                 (entity.components.bounds, entity.components.color)
             {
@@ -765,12 +851,20 @@ impl Renderer {
                     })),
                     surface(&entity.components, false),
                 );
+                basis.resize(
+                    vertices.len(),
+                    Basis {
+                        normal: [0.; 3],
+                        tangent: [0.; 4],
+                    },
+                );
             }
             let end = vertices.len() as u32;
             if end > start {
                 self.static_parts.push(StaticPart {
                     entity: index,
                     vertices: start..end,
+                    smooth,
                     bounds: OnceCell::new(),
                 });
             }
@@ -779,6 +873,7 @@ impl Renderer {
         self.actors.clear();
         self.actor_plans.clear();
         self.skin_vertices = Vec::new();
+        self.skin_basis = Vec::new();
         let mut actor_lookup = HashMap::new();
         let mut lod_bounds = HashMap::new();
         let mut mesh_batch =
@@ -797,9 +892,11 @@ impl Renderer {
                                 material,
                             }
                         }));
+                        basis.extend(mesh_basis(mesh));
                         let batch_index = self.actors.len();
                         self.actors.push(ActorBatch {
                             vertices: start..vertices.len() as u32,
+                            smooth: !mesh.normals.is_empty(),
                             asset: asset.to_owned(),
                             skin_entity,
                             skin_tick: None,
@@ -865,6 +962,7 @@ impl Renderer {
             })
             .collect();
         self.vertices = None;
+        self.basis = None;
         self.water_vertices = None;
         self.water_count = water_vertices.len() as u32;
         if !vertices.is_empty() {
@@ -875,6 +973,17 @@ impl Renderer {
                     usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 },
             ));
+            if self.static_parts.iter().any(|part| part.smooth)
+                || self.actors.iter().any(|batch| batch.smooth)
+            {
+                self.basis = Some(self.device.create_buffer_init(
+                    &wgpu::util::BufferInitDescriptor {
+                        label: Some("smooth mesh basis"),
+                        contents: bytemuck::cast_slice(&basis),
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    },
+                ));
+            }
         }
         if !water_vertices.is_empty() {
             self.water_vertices = Some(self.device.create_buffer_init(

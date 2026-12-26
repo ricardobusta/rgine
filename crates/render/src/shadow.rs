@@ -172,6 +172,6 @@ impl Renderer {
             ..Default::default()
         });
         pass.set_pipeline(&solid.shadow);
-        self.geometry(&mut pass, view, &caster.bindings)
+        self.geometry(&mut pass, view, &caster.bindings, None)
     }
 }

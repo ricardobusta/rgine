@@ -31,12 +31,12 @@ struct Output {
     @location(1) world: vec3<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) @interpolate(flat) material: vec4<u32>,
+    @location(4) normal: vec3<f32>,
+    @location(5) tangent: vec4<f32>,
 };
 
-@vertex
-fn vertex(@location(0) p: vec3<f32>, @location(1) color: vec3<f32>, @location(4) uv: vec2<f32>,
-          @location(5) material: vec4<u32>,
-          @location(2) offset: vec3<f32>, @location(3) yaw: vec2<f32>) -> Output {
+fn vertex_core(p: vec3<f32>, color: vec3<f32>, uv: vec2<f32>, material: vec4<u32>,
+               offset: vec3<f32>, yaw: vec2<f32>, normal: vec3<f32>, tangent: vec4<f32>) -> Output {
     var output: Output;
     let rotated = vec3<f32>(p.x*yaw.y-p.z*yaw.x, p.y, p.x*yaw.x+p.z*yaw.y);
     output.world = rotated + offset;
@@ -49,7 +49,26 @@ fn vertex(@location(0) p: vec3<f32>, @location(1) color: vec3<f32>, @location(4)
     output.color = color;
     output.uv = uv;
     output.material = material;
+    output.normal = vec3<f32>(normal.x*yaw.y-normal.z*yaw.x, normal.y,
+                              normal.x*yaw.x+normal.z*yaw.y);
+    output.tangent = vec4<f32>(tangent.x*yaw.y-tangent.z*yaw.x, tangent.y,
+                               tangent.x*yaw.x+tangent.z*yaw.y, tangent.w);
     return output;
+}
+
+@vertex
+fn vertex(@location(0) p: vec3<f32>, @location(1) color: vec3<f32>, @location(4) uv: vec2<f32>,
+          @location(5) material: vec4<u32>,
+          @location(2) offset: vec3<f32>, @location(3) yaw: vec2<f32>) -> Output {
+    return vertex_core(p, color, uv, material, offset, yaw, vec3<f32>(0.), vec4<f32>(0.));
+}
+
+@vertex
+fn vertex_smooth(@location(0) p: vec3<f32>, @location(1) color: vec3<f32>,
+                 @location(4) uv: vec2<f32>, @location(5) material: vec4<u32>,
+                 @location(2) offset: vec3<f32>, @location(3) yaw: vec2<f32>,
+                 @location(6) normal: vec3<f32>, @location(7) tangent: vec4<f32>) -> Output {
+    return vertex_core(p, color, uv, material, offset, yaw, normal, tangent);
 }
 
 // The vertex entry is shared so moving actors and wind stay aligned.
@@ -138,24 +157,27 @@ fn shade(input: Output) -> vec3<f32> {
     let n = cross(dx, dy);
     let facing = select(-1., 1., dot(n,view) > 0.);
     let face = facing * n * inverseSqrt(max(dot(n,n), 1.e-30));
+    let smooth_normal = input.normal * inverseSqrt(max(dot(input.normal, input.normal), 1.e-30));
+    let shading_normal = select(face, smooth_normal * select(-1., 1., dot(smooth_normal, view) >= 0.),
+                                dot(input.normal, input.normal) > .25);
     let lum = dot(albedo, vec3<f32>(.2126, .7152, .0722));
-    let grad = dpdx(lum)*cross(dy,face) + dpdy(lum)*cross(face,dx);
+    let grad = dpdx(lum)*cross(dy,shading_normal) + dpdy(lum)*cross(shading_normal,dx);
     if scene.surface.z < 0. && input.world.y < scene.surface.y { discard; }
     if kind == 1u && texel.a < .42 { discard; }
 
     let fog = smoothstep(scene.fog.x, scene.fog.y, distance);
-    let diffuse = max(0., dot(face, scene.direction.xyz));
+    let diffuse = max(0., dot(shading_normal, scene.direction.xyz));
     var color = base * (scene.ambient.rgb + direct * (diffuse + select(0., .22, kind == 1u)));
     if input.material.y > 0u {
         let factors = vec3<f32>(input.material.yzw) / 255.;
         let relief = factors.z * factors.z;
-        let normal = normalize(face - grad * (facing*relief / max(length(n), 1.e-15)));
+        let normal = normalize(shading_normal - grad * (facing*relief / max(length(n), 1.e-15)));
         let bounded = clamp(base, vec3<f32>(0.), vec3<f32>(1.));
         color = direct_pbr(bounded, normal, view, scene.direction.xyz, direct, factors.x, factors.y)
             + ambient_pbr(bounded, normal, view, factors.x, factors.y)
             + shade_local(input.world, bounded, normal, view, true, factors.x, factors.y);
     } else if kind != 2u {
-        color += shade_local(input.world, base, face, view, false, 0., 0.);
+        color += shade_local(input.world, base, shading_normal, view, false, 0., 0.);
     }
     if kind == 2u {
         // The mesh V coordinate represents travel time along the falling sheet.

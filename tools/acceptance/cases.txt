@@ -1,6 +1,7 @@
 # Change pending to quick, native, migration or web once the implementation passes.
 quick m1_3_parallel_required_assets_join_before_commit
 quick m3_9_mesh_sections
+gpu m3_9_smooth_normals
 quick m1_3_gpu_texture_and_portable_fallback
 web m1_3_gpu_sprite_package
 web m1_3_live_sprite_selection

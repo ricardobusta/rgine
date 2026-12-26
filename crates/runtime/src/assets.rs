@@ -44,7 +44,7 @@ impl Mesh {
             );
             let mut sections = Vec::with_capacity(count);
             let mut first = 0_usize;
-            for entry in body[4..4 + table_len].chunks_exact(8) {
+            for entry in body[4..4 + table_len].as_chunks::<8>().0 {
                 let material_id = u32::from_le_bytes(entry[..4].try_into()?);
                 let triangles = u32::from_le_bytes(entry[4..].try_into()?) as usize;
                 ensure!(triangles > 0, "RGM3 section has no triangles");

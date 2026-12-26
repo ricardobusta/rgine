@@ -130,6 +130,18 @@ impl VertexWeights {
         }
         result.to_array()
     }
+
+    /// Blend a direction with the same joint weights as its position.
+    pub fn transform_vector(self, vector: [f32; 3], palette: &[Mat4]) -> [f32; 3] {
+        let vector = Vec3::from_array(vector);
+        let mut result = Vec3::ZERO;
+        for (index, weight) in self.indexes.into_iter().zip(self.weights) {
+            if weight > 0. {
+                result += palette[index].transform_vector3(vector) * weight;
+            }
+        }
+        result.to_array()
+    }
 }
 
 #[derive(Clone, Debug)]
