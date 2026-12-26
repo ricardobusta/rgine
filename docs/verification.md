@@ -1233,10 +1233,9 @@ rgine profile compare baseline.json .rgine/profiles/reflow.json
 
 At the first milestone record actual device models, OS/browser versions, resolutions, renderer profiles, and fixture sizes next to the initial results. Set mobile install size, web initial transfer, peak resident memory, and advanced 3D budgets from the standalone workloads and target audience.
 
-## Loading indicator verification in progress
+## Loading indicator verification
 
-The local `loading-feedback` branch (`9594eda`, based on `4038e6c`) adds the
-configurable loading indicator and enables its browser test for the gallery.
+The gallery uses the [loading bar](architecture.md#loading-indicator).
 On 2026-12-25, an isolated macOS arm64 worktree passed `tools/check` and
 `tools/build-web`. Development exports of the gallery and `fixtures/contracts`
 passed `test-loading`, `test-stream`, `test-decode`, `test-web`, `test-preview`
@@ -1250,7 +1249,4 @@ scene transition, including whether the indicator overlays the previous scene
 without an empty frame. The native unit test covers a delayed file read and
 indicator timing, but the packaged app has not been visually inspected. Other
 native platforms and physical mobile devices have not been tested for this
-change. The branch has not been merged or version-bumped. `main` advanced to
-`aad059a` during verification, after this branch was checked; rebase it onto
-the current `main` and review any gallery overlap before integration. Do not
-publish the gallery as part of this verification.
+change.
