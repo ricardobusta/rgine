@@ -87,8 +87,9 @@ itch.io check.
 **RGM3 format decision.** Store consecutive material sections with explicit
 triangle counts, followed by position, linear color, UV, smooth normal and
 handed tangent per vertex. Keep RGM1 and RGM2 decoders. The material-ID
-namespace, source texture mapping and target-specific tangent generation
-remain open until model import and PBR materials are implemented.
+namespace and source texture mapping remain open until PBR materials are
+implemented. Blender and FBX import use authored normals and tangents when
+present, and derive them from triangle geometry and UVs otherwise.
 
 **Sprite authoring defaults.** Keep the six-integer rectangle and use a
 map for optional transforms. The sprite camera scrolls scripted sprites

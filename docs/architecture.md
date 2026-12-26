@@ -842,7 +842,7 @@ blend on their logical grid before nearest enlargement.
 
 Status **In progress** · The runtime reads RGM3 material sections, normals and tangents while retaining RGM1 and RGM2. The renderer still uses face normals and one material atlas. This work comes before global illumination.
 
-RGM3 starts with `RGM3`, a little-endian `u32` section count (1–4096), and one `(material ID: u32, triangle count: u32)` pair per section. Sections are consecutive and nonempty. Their triangle vertices follow as 15 little-endian `f32` values: position XYZ, linear RGB, UV, normal XYZ, and tangent XYZW with handedness ±1. The loader rejects truncated tables, mismatched payload lengths, non-finite values and invalid normals or tangents. CPU residency charges the decoded vertex arrays and section ranges. Imported models and rendering of these fields remain open.
+RGM3 starts with `RGM3`, a little-endian `u32` section count (1–4096), and one `(material ID: u32, triangle count: u32)` pair per section. Sections are consecutive and nonempty. Their triangle vertices follow as 15 little-endian `f32` values: position XYZ, linear RGB, UV, normal XYZ, and tangent XYZW with handedness ±1. The loader rejects truncated tables, mismatched payload lengths, non-finite values and invalid normals or tangents. CPU residency charges the decoded vertex arrays and section ranges. Blender and FBX import now emit this layout; rendering of its smooth basis and material IDs remains open.
 
 - A new mesh format version stores normals, tangents and a material ID per mesh section. RGM1 and RGM2 remain supported.
 - A scene can use multiple PBR materials with base color, normal, metallic-roughness, occlusion and emissive textures. Model import preserves them and reports what it cannot convert.
@@ -1282,11 +1282,13 @@ Exports include the required RGM assets and run independently of Blender.
 A conversion failure keeps existing cache entries and the last good
 preview or published build available.
 
-The static RGM preserves mesh transforms, triangle winding, base color,
-vertex color and supported atlas UVs. The cached GLB can carry material
-textures. The RGM uses the engine's color and atlas path. Skeletal animation,
-shape keys, tiled UVs and a general material conversion need separate
-support. Conversion reports identify simplifications in the asset.
+The static RGM3 preserves mesh transforms, triangle winding, base color,
+vertex color, supported atlas UVs, transformed smooth normals, handed
+tangents and each primitive's material ID. Missing normals and tangents are
+generated and reported. The cached GLB can carry material textures. The
+renderer still uses the engine's color and single atlas path. Skeletal
+animation, shape keys, tiled UVs and material texture conversion need
+separate support. Conversion reports identify simplifications in the asset.
 
 ### Project profiles
 

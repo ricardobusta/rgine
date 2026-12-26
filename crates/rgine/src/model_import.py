@@ -68,6 +68,66 @@ def local_transform(node):
                               Quaternion((w, x, y, z)), Vector(node.get("scale", [1, 1, 1])))
 
 
+def vertex_basis(points, indices, uv, normals, tangents, world, reverse, warnings):
+    normal_matrix = world.to_3x3().inverted_safe().transposed()
+    if normals is None:
+        warnings.add("GLB omitted normals; RGM generated vertex normals")
+        result_normals = [Vector((0, 0, 0)) for _ in points]
+        for start in range(0, len(indices), 3):
+            a, b, c = indices[start:start + 3]
+            face = (Vector(points[b]) - Vector(points[a])).cross(
+                Vector(points[c]) - Vector(points[a]))
+            if reverse:
+                face.negate()
+            for index in (a, b, c):
+                result_normals[index] += face
+    else:
+        result_normals = [normal_matrix @ Vector(value) for value in normals]
+    if any(not all(math.isfinite(value) for value in normal) or normal.length < 0.5
+           for normal in result_normals):
+        raise ValueError("GLB contains an invalid or singular normal")
+    result_normals = [normal.normalized() for normal in result_normals]
+
+    if tangents is None:
+        accumulated = [Vector((0, 0, 0)) for _ in points]
+        bitangents = [Vector((0, 0, 0)) for _ in points]
+        if uv is not None:
+            warnings.add("GLB omitted tangents; RGM generated UV tangents")
+            for start in range(0, len(indices), 3):
+                a, b, c = indices[start:start + 3]
+                edge1 = Vector(points[b]) - Vector(points[a])
+                edge2 = Vector(points[c]) - Vector(points[a])
+                du1, dv1 = uv[b][0] - uv[a][0], uv[b][1] - uv[a][1]
+                du2, dv2 = uv[c][0] - uv[a][0], uv[c][1] - uv[a][1]
+                determinant = du1 * dv2 - du2 * dv1
+                if abs(determinant) < 1e-8:
+                    continue
+                direction = (edge1 * dv2 - edge2 * dv1) / determinant
+                bitangent = (edge2 * du1 - edge1 * du2) / determinant
+                for index in (a, b, c):
+                    accumulated[index] += direction
+                    bitangents[index] += bitangent
+        basis = zip(accumulated, bitangents)
+    else:
+        linear = world.to_3x3()
+        basis = ((linear @ Vector(tangent[:3]),
+                  normal.cross(linear @ Vector(tangent[:3])) * tangent[3] * (-1 if reverse else 1))
+                 for normal, tangent in zip(result_normals, tangents))
+
+    result_tangents = []
+    for normal, (direction, bitangent) in zip(result_normals, basis):
+        direction -= normal * direction.dot(normal)
+        if not all(math.isfinite(value) for value in direction):
+            raise ValueError("GLB contains an invalid tangent")
+        if direction.length < 1e-6:
+            axis = Vector((1, 0, 0)) if abs(normal.x) < 0.9 else Vector((0, 1, 0))
+            direction = axis - normal * axis.dot(normal)
+        direction.normalize()
+        handedness = -1.0 if normal.cross(direction).dot(bitangent) < 0 else 1.0
+        result_tangents.append((*direction, handedness))
+    return result_normals, result_tangents
+
+
 def convert_mesh(glb, mesh, warnings):
     doc, binary = glb_parts(glb)
     if doc.get("extensionsRequired"):
@@ -100,7 +160,10 @@ def convert_mesh(glb, mesh, warnings):
                 warnings.add("RGM omits tiling UVs outside the normalized atlas range")
                 uv = None
             all_uv = all_uv and uv is not None
-            material = materials[primitive["material"]] if "material" in primitive else {}
+            material_id = primitive.get("material", 0)
+            if material_id < 0 or material_id >= max(1, len(materials)):
+                raise ValueError("GLB primitive has an invalid material ID")
+            material = materials[material_id] if materials else {}
             pbr = material.get("pbrMetallicRoughness", {})
             if ("baseColorTexture" in pbr or "metallicRoughnessTexture" in pbr or any(
                     field in material for field in ("normalTexture", "occlusionTexture", "emissiveTexture"))):
@@ -114,17 +177,25 @@ def convert_mesh(glb, mesh, warnings):
                 raise ValueError("Invalid GLB triangle indices")
             if colors is not None and len(colors) != len(positions) or uv is not None and len(uv) != len(positions):
                 raise ValueError("GLB attribute vertex counts disagree")
+            normals = read_accessor(doc, binary, attributes["NORMAL"]) if "NORMAL" in attributes else None
+            tangents = read_accessor(doc, binary, attributes["TANGENT"]) if "TANGENT" in attributes else None
+            if normals is not None and len(normals) != len(positions) or tangents is not None and len(tangents) != len(positions):
+                raise ValueError("GLB normal or tangent count disagrees with positions")
             points = [tuple(world @ Vector(position)) for position in positions]
-            primitives.append((points, colors, uv, factor, indices, reverse))
+            basis = vertex_basis(points, indices, uv, normals, tangents, world, reverse, warnings)
+            primitives.append((points, colors, uv, factor, indices, reverse, *basis, material_id))
     if not primitives:
         raise ValueError("The active Blender scene has no mesh triangles")
-    if not all_uv and any(item[2] is not None for item in primitives):
-        warnings.add("RGM omits UVs when only some primitives have supported atlas coordinates")
-    vertex = struct.Struct("<8f" if all_uv else "<6f")
+    if len(primitives) > 4096:
+        raise ValueError("RGM3 supports at most 4096 material sections")
+    vertex = struct.Struct("<15f")
     count = 0
     with mesh.open("wb") as stream:
-        stream.write(b"RGM2" if all_uv else b"RGM1")
-        for positions, colors, uv, factor, indices, reverse in primitives:
+        stream.write(b"RGM3")
+        stream.write(struct.pack("<I", len(primitives)))
+        for item in primitives:
+            stream.write(struct.pack("<II", item[-1], len(item[4]) // 3))
+        for positions, colors, uv, factor, indices, reverse, normals, tangents, material_id in primitives:
             for start in range(0, len(indices), 3):
                 subset = indices[start:start + 3]
                 if reverse:
@@ -132,15 +203,16 @@ def convert_mesh(glb, mesh, warnings):
                 for index in subset:
                     rgb = colors[index][:3] if colors is not None else (1, 1, 1)
                     values = (*positions[index], *(value * base for value, base in zip(rgb, factor)))
-                    if all_uv:
-                        values += tuple(uv[index])
+                    values += tuple(uv[index]) if uv is not None else (0.0, 0.0)
+                    values += (*normals[index], *tangents[index])
                     if not all(math.isfinite(value) for value in values):
                         raise ValueError("GLB contains non-finite vertex data")
                     stream.write(vertex.pack(*values))
                     count += 1
     if not count:
         raise ValueError("The GLB has no mesh triangles")
-    return {"triangles": count // 3, "atlasUVs": all_uv, "warnings": sorted(warnings)}
+    return {"triangles": count // 3, "atlasUVs": all_uv,
+            "materialSections": len(primitives), "meshFormat": "RGM3", "warnings": sorted(warnings)}
 
 
 def main():
@@ -166,6 +238,7 @@ def main():
     result = bpy.ops.export_scene.gltf(
         filepath=str(glb), export_format="GLB", use_active_scene=True,
         export_apply=True, export_animations=False, export_skins=False,
+        export_normals=True, export_tangents=True,
         export_morph=False, export_cameras=False, export_lights=False,
         export_yup=True, export_vertex_color="ACTIVE", export_all_vertex_colors=False,
     )

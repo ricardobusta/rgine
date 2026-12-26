@@ -38,6 +38,10 @@ path = Path(sys.argv[-1])
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.mesh.primitive_cube_add(size=1)
 bpy.context.object.location.x = float(sys.argv[-2])
+for name in ("first", "second"):
+    bpy.context.object.data.materials.append(bpy.data.materials.new(name))
+for polygon in bpy.context.object.data.polygons:
+    polygon.material_index = polygon.index % 2
 bpy.ops.wm.save_as_mainfile(filepath=str(path / "shape.blend"))
 bpy.ops.export_scene.fbx(filepath=str(path / "shape.fbx"), use_selection=True)
 """)
@@ -94,9 +98,18 @@ path = "models/shape.fbx"
         index = json.loads((output / "project.json").read_bytes())
         for name in ("box", "copy"):
             mesh = (output / index["files"][f"derived/{name}.rgm"]).read_bytes()
-            self.assertIn(mesh[:4], (b"RGM1", b"RGM2"))
-            stride = 24 if mesh.startswith(b"RGM1") else 32
-            xs = [struct.unpack_from("<f", mesh, offset)[0] for offset in range(4, len(mesh), stride)]
+            self.assertEqual(mesh[:4], b"RGM3")
+            section_count = struct.unpack_from("<I", mesh, 4)[0]
+            self.assertGreaterEqual(section_count, 2)
+            sections = [struct.unpack_from("<II", mesh, 8 + i * 8) for i in range(section_count)]
+            self.assertIn(0, [material for material, _ in sections])
+            self.assertIn(1, [material for material, _ in sections])
+            start = 8 + 8 * section_count
+            self.assertEqual(len(mesh) - start, sum(triangles for _, triangles in sections) * 3 * 60)
+            xs = [struct.unpack_from("<f", mesh, offset)[0] for offset in range(start, len(mesh), 60)]
+            normals = [struct.unpack_from("<3f", mesh, offset + 32)
+                       for offset in range(start, len(mesh), 60)]
+            self.assertTrue(all(0.9 < sum(value * value for value in normal) < 1.1 for normal in normals))
             self.assertAlmostEqual(min(xs), 1.0, places=5)
             self.assertAlmostEqual(max(xs), 2.0, places=5)
         self.assertNotIn(b"model_import", (output / index["files"]["game.toml"]).read_bytes())
